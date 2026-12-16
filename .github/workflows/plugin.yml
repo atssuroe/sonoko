@@ -1,0 +1,40 @@
+name: plugin
+
+# Builds and tests the Shoko companion plugin, and packs the installable zip
+# (download it from the run's artifacts).
+
+on:
+  push:
+    paths: ["plugin/**", ".github/workflows/plugin.yml"]
+  pull_request:
+    paths: ["plugin/**", ".github/workflows/plugin.yml"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: plugin
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: plugin/global.json
+      - name: Build
+        run: dotnet build Sonoko.Plugin.slnx -c Release
+      - name: Test
+        run: dotnet test Sonoko.Plugin.slnx -c Release --no-build
+      - name: Restore the build tool
+        run: dotnet tool restore
+      - name: Pack
+        working-directory: plugin/src/Sonoko.Plugin
+        run: |
+          dotnet shoko-build --configuration Release --tag "dev-${GITHUB_SHA::7}" \
+            --output "${GITHUB_WORKSPACE}/dist/Sonoko-{tag}-{runtime}.zip" \
+            --url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shoko-plugin-sonoko
+          path: dist/*.zip

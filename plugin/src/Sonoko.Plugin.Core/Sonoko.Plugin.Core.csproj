@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Shoko-free half: relation walk, fetch planning, request ledger and franchise graph. No Shoko types, no I/O. -->
+  <PropertyGroup>
+    <RootNamespace>Sonoko.Plugin.Core</RootNamespace>
+    <AssemblyName>Sonoko.Plugin.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sonoko.Plugin.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sonoko.Plugin.Core/Sonoko.Plugin.Core.csproj" />
+    <Project Path="src/Sonoko.Plugin/Sonoko.Plugin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sonoko.Plugin.Core.Tests/Sonoko.Plugin.Core.Tests.csproj" />
+    <Project Path="tests/Sonoko.Plugin.Tests/Sonoko.Plugin.Tests.csproj" />
+  </Folder>
+</Solution>

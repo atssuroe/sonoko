@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonoko</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --border: #dde1e6; --text: #1d232b; --muted: #5c6673;
+    --accent: #2f6fde; --accent-text: #ffffff; --danger: #c43c3c; --ok: #24814b; --warn: #a76a00; --code: #f0f2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181d; --panel: #1d2128; --border: #2e343d; --text: #e3e7ec; --muted: #9aa4b1;
+      --accent: #5b8ff0; --accent-text: #0d1014; --danger: #ef7171; --ok: #5bc584; --warn: #e3b04b; --code: #13161b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  section h2 { margin: 0 0 4px; font-size: 16px; }
+  p.lead { margin: 0 0 12px; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat { border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  label.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; }
+  label.row + label.row { border-top: 1px solid var(--border); }
+  .hint { display: block; color: var(--muted); font-size: 12px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 14px; }
+  legend { font-weight: 600; margin-bottom: 4px; padding: 0; }
+  input[type=number], input[type=text] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  input[type=number] { width: 90px; }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  button { font: inherit; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button:disabled { opacity: .6; cursor: default; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .msg { color: var(--muted); }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; border-top: 0; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); color: var(--muted); }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .badge.err { color: var(--danger); border-color: var(--danger); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  .banner { border-color: var(--warn); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Sonoko</h1>
+    <p>Keeps Shoko stocked with the AniDB data of every prequel, sequel, side story and summary of what you import, so Sonoko always sees whole franchises.</p>
+  </header>
+
+  <section id="keybox" class="banner hidden">
+    <h2>API key needed</h2>
+    <p class="lead">Open this page from Shoko's Web UI (Settings, Plugins), or paste an admin API key.</p>
+    <div class="actions"><input id="apikey" type="text" placeholder="API key" autocomplete="off"><button class="primary" id="use-key">Use key</button></div>
+  </section>
+
+  <section>
+    <h2>Status</h2>
+    <p class="lead" id="status-line">Loading…</p>
+    <div class="grid" id="stats"></div>
+    <div class="actions" style="margin-top:12px">
+      <button id="backfill">Fetch related anime for the whole collection</button>
+      <span class="msg" id="backfill-msg"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <p class="lead">Leave Shoko's own "Always download related anime" off while this plugin is on: it follows every relation type, "Other" and "Same setting" included.</p>
+    <form id="settings">
+      <fieldset>
+        <legend>General</legend>
+        <label class="row"><span>Enabled<span class="hint">Fetch related anime when a series is imported or refreshed.</span></span><input type="checkbox" name="enabled"></label>
+        <label class="row"><span>Dry run<span class="hint">Log what would be fetched; queue nothing.</span></span><input type="checkbox" name="dryRun"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Relations to follow</legend>
+        <label class="row"><span>Sequel</span><input type="checkbox" name="followSequel"></label>
+        <label class="row"><span>Prequel</span><input type="checkbox" name="followPrequel"></label>
+        <label class="row"><span>Side story</span><input type="checkbox" name="followSideStory"></label>
+        <label class="row"><span>Parent story<span class="hint">Up from a side story to its main story.</span></span><input type="checkbox" name="followParentStory"></label>
+        <label class="row"><span>Summary</span><input type="checkbox" name="followSummary"></label>
+        <label class="row"><span>Full story<span class="hint">Up from a summary to the story it summarises.</span></span><input type="checkbox" name="followFullStory"></label>
+        <label class="row"><span>Alternative version<span class="hint">Remakes and re-tellings. Off by default.</span></span><input type="checkbox" name="followAlternativeVersion"></label>
+        <span class="hint">Alternative setting, same setting, character and other relations are never followed.</span>
+      </fieldset>
+      <fieldset>
+        <legend>Limits</legend>
+        <label class="row"><span>Chain depth<span class="hint">Prequel and sequel hops from an imported anime (0–10).</span></span><input type="number" name="chainDepth" min="0" max="10"></label>
+        <label class="row"><span>Side depth<span class="hint">Side story, parent story, summary and full story hops (0–3).</span></span><input type="number" name="sideDepth" min="0" max="3"></label>
+        <label class="row"><span>Stale after (days)<span class="hint">Refresh a related anime older than this; never ask twice within it.</span></span><input type="number" name="staleDays" min="1" max="365"></label>
+        <label class="row"><span>Max requests per import</span><input type="number" name="maxPerImport" min="1" max="500"></label>
+      </fieldset>
+      <div class="actions"><button class="primary" type="submit">Save</button><span class="msg" id="settings-msg"></span></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Franchise graph</h2>
+    <p class="lead">What Sonoko sees for an anime: <code>GET /api/plugin/sonoko/v1/franchise-graph?aid=…</code></p>
+    <div class="actions"><input id="graph-aid" type="text" inputmode="numeric" placeholder="AniDB anime ID"><button id="graph-show">Show</button><button id="graph-fetch">Fetch missing</button><span class="msg" id="graph-msg"></span></div>
+    <div id="graph" style="margin-top:10px"></div>
+  </section>
+
+  <section>
+    <h2>Waiting for AniDB data</h2>
+    <p class="lead">Anime the plugin asked Shoko for that have not arrived yet.</p>
+    <div id="pending"></div>
+  </section>
+
+  <section>
+    <h2>Recent walks</h2>
+    <p class="lead">Since Shoko started. Shoko's log has every decision, prefixed <code>[Sonoko]</code>.</p>
+    <div id="recent"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const API = "/api/plugin/sonoko/v1";
+const $ = id => document.getElementById(id);
+let apiKey = findKey();
+
+function findKey() {
+  try { const s = JSON.parse(sessionStorage.getItem("state") || "{}"); if (s.apiSession && s.apiSession.apikey) return s.apiSession.apikey; } catch (_) {}
+  try { const l = JSON.parse(localStorage.getItem("apiSession") || "{}"); if (l.apikey) return l.apikey; } catch (_) {}
+  try { return sessionStorage.getItem("sonoko-key") || ""; } catch (_) { return ""; }
+}
+
+async function call(path, method = "GET", body) {
+  const response = await fetch(API + path, {
+    method,
+    headers: Object.assign({ apikey: apiKey }, body === undefined ? {} : { "Content-Type": "application/json" }),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 401 || response.status === 403) { $("keybox").classList.remove("hidden"); throw new Error("Not allowed: an admin API key is needed."); }
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) throw new Error(data && data.errors ? Object.values(data.errors).flat().join(" ") : response.statusText);
+  return data;
+}
+
+function esc(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+function when(value) { return value ? new Date(value).toLocaleString() : "never"; }
+function say(id, text, kind) { const el = $(id); el.textContent = text; el.className = "msg" + (kind ? " " + kind : ""); }
+function anidb(aid) { return `<a href="https://anidb.net/anime/${aid}" target="_blank" rel="noopener">${aid}</a>`; }
+
+async function loadStatus() {
+  const s = await call("/status");
+  const state = !s.enabled ? '<span class="badge err">disabled</span>' : s.dryRun ? '<span class="badge warn">dry run</span>' : '<span class="badge ok">enabled</span>';
+  const pause = s.anidb.paused ? ` <span class="badge warn">AniDB suspended until ${esc(s.anidb.pausedUntil ? when(s.anidb.pausedUntil) : "lifted")}</span>` : "";
+  $("status-line").innerHTML = `${state}${pause} · plugin ${esc(s.version)} · API v${s.apiVersion} · follows ${esc(s.settings.relationTypes.join(", ") || "nothing")}`;
+  const stats = [
+    [s.queue.requested24h, "requested in 24 h"], [s.queue.pending, "waiting on Shoko"], [s.queue.deferred, "deferred (AniDB suspended)"],
+    [s.queue.done24h, "arrived in 24 h"], [s.index.anime, "cached anime indexed"], [s.index.relations, "relations indexed"],
+  ];
+  $("stats").innerHTML = stats.map(([n, label]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(label)}</span></div>`).join("")
+    + `<div class="stat"><b>${s.backfillRunning ? "running" : esc(when(s.lastBackfillAt))}</b><span>last backfill</span></div>`;
+  $("backfill").disabled = s.backfillRunning;
+}
+
+async function loadSettings() {
+  const settings = await call("/settings");
+  for (const input of $("settings").elements) {
+    if (!input.name || !(input.name in settings)) continue;
+    if (input.type === "checkbox") input.checked = !!settings[input.name]; else input.value = settings[input.name];
+  }
+}
+
+$("settings").addEventListener("submit", async event => {
+  event.preventDefault();
+  const body = {};
+  for (const input of event.target.elements) {
+    if (!input.name) continue;
+    body[input.name] = input.type === "checkbox" ? input.checked : Number(input.value);
+  }
+  try { const r = await call("/settings", "PUT", body); say("settings-msg", r.changed ? "Saved." : "Nothing changed.", "ok"); loadStatus(); }
+  catch (e) { say("settings-msg", e.message, "err"); }
+});
+
+$("backfill").addEventListener("click", async () => {
+  if (!confirm("Walk every series in the collection and queue the related anime Shoko lacks? Shoko spreads the requests out within AniDB's limits.")) return;
+  try { await call("/backfill", "POST"); say("backfill-msg", "Started on Shoko's queue.", "ok"); setTimeout(loadStatus, 1500); }
+  catch (e) { say("backfill-msg", e.message, "err"); }
+});
+
+async function showGraph() {
+  const aid = parseInt($("graph-aid").value, 10);
+  if (!(aid > 0)) { say("graph-msg", "Enter an AniDB anime ID.", "err"); return; }
+  try {
+    const g = await call("/franchise-graph?aid=" + aid);
+    say("graph-msg", `${g.nodes.length} anime, ${g.edges.length} joining relations, ${g.links.length} other${g.truncated ? " (cut short)" : ""}.`);
+    const rows = g.nodes.map(n => `<tr><td class="num">${anidb(n.aid)}</td><td>${esc(n.title)}</td><td>${esc(n.type || "")}</td>
+      <td>${esc(n.startDate || "")}${n.endDate ? " – " + esc(n.endDate) : ""}</td><td class="num">${n.episodes ? n.episodes.regular + " + " + n.episodes.special + " sp" : ""}</td>
+      <td>${n.cached ? (n.shokoSeriesId ? '<span class="badge ok">in collection</span>' : '<span class="badge">cached</span>') : n.pending ? '<span class="badge warn">waiting</span>' : '<span class="badge err">not cached</span>'}</td></tr>`).join("");
+    const edges = g.edges.map(e => `${e.aid} → ${e.relatedAid} <span class="badge">${esc(e.type)}</span>`).join("<br>");
+    const links = g.links.map(e => `${e.aid} → ${anidb(e.relatedAid)} <span class="badge">${esc(e.type)}</span>`).join("<br>");
+    $("graph").innerHTML = `<table><thead><tr><th>AID</th><th>Title</th><th>Type</th><th>Aired</th><th>Episodes</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      <p><b>Relations</b><br>${edges || "none"}</p><p><b>Not followed</b><br>${links || "none"}</p>`;
+  } catch (e) { say("graph-msg", e.message, "err"); }
+}
+$("graph-show").addEventListener("click", showGraph);
+$("graph-aid").addEventListener("keydown", e => { if (e.key === "Enter") showGraph(); });
+$("graph-fetch").addEventListener("click", async () => {
+  const aid = parseInt($("graph-aid").value, 10);
+  if (!(aid > 0)) { say("graph-msg", "Enter an AniDB anime ID.", "err"); return; }
+  try { await call("/fetch?aid=" + aid, "POST"); say("graph-msg", "Queued. The anime appear here as Shoko fetches them.", "ok"); setTimeout(() => { loadPending(); loadRecent(); }, 1500); }
+  catch (e) { say("graph-msg", e.message, "err"); }
+});
+
+async function loadPending() {
+  const list = await call("/pending");
+  $("pending").innerHTML = list.length === 0 ? '<p class="msg">Nothing waiting.</p>'
+    : `<table><thead><tr><th>AID</th><th>Title</th><th>State</th><th>Requested</th><th>For</th></tr></thead><tbody>${list.map(p =>
+      `<tr><td class="num">${anidb(p.aid)}</td><td>${esc(p.title)}</td><td>${esc(p.status)}</td><td>${esc(when(p.requestedAt))}</td><td class="num">${anidb(p.seedAid)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+async function loadRecent() {
+  const list = await call("/recent?limit=50");
+  $("recent").innerHTML = list.length === 0 ? '<p class="msg">No walks yet.</p>'
+    : `<table><thead><tr><th>When</th><th>Why</th><th>Anime</th><th>Queued</th><th>Cached / asked</th><th>Followed</th><th>Skipped</th></tr></thead><tbody>${list.map(r =>
+      `<tr><td>${esc(when(r.at))}</td><td>${esc(r.trigger)}${r.dryRun ? ' <span class="badge warn">dry run</span>' : ""}</td><td>${anidb(r.aid)} ${esc(r.title)}</td>
+       <td>${esc(r.queued.join(", ") || "–")}${r.deferred.length ? ` <span class="badge warn">deferred ${esc(r.deferred.join(", "))}</span>` : ""}${r.overLimit.length ? ` <span class="badge err">over limit ${r.overLimit.length}</span>` : ""}</td>
+       <td class="num">${r.alreadyCached} / ${r.alreadyRequested}</td><td>${esc(r.followed)}</td><td>${esc(r.skipped)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+async function loadAll() {
+  try {
+    await Promise.all([loadStatus(), loadSettings(), loadPending(), loadRecent()]);
+    $("keybox").classList.add("hidden");
+  } catch (e) { $("status-line").textContent = e.message; }
+}
+
+$("use-key").addEventListener("click", () => {
+  apiKey = $("apikey").value.trim();
+  try { sessionStorage.setItem("sonoko-key", apiKey); } catch (_) {}
+  loadAll();
+});
+
+if (!apiKey) $("keybox").classList.remove("hidden");
+loadAll();
+setInterval(() => { if (apiKey && !document.hidden) { loadStatus().catch(() => {}); loadPending().catch(() => {}); } }, 15000);
+</script>
+</body>
+</html>
