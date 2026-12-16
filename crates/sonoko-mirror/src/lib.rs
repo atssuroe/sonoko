@@ -11,7 +11,7 @@ mod mirror;
 mod service;
 mod status;
 
-pub use live::apply_event;
+pub use live::{apply_event, refresh_anime};
 pub use map::*;
 pub use mirror::{MirrorError, MirrorKind, MirrorOptions, MirrorReport, run_mirror};
 pub use service::{Fetcher, ServiceOptions, ShokoService};

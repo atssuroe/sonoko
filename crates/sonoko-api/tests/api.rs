@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::Value;
@@ -21,20 +19,14 @@ async fn state(url_base: &str) -> AppState {
     tx.commit().await.unwrap();
     let status = StatusBoard::new();
     status.update(|status| status.configured = true);
-    AppState {
-        library: Library::new(store.clone()),
-        store,
-        shoko: None,
-        fetcher: None,
-        status,
-        info: Arc::new(AppInfo {
-            version: "0.1.0".into(),
-            start_time: "2026-12-16T09:00:00.000000Z".into(),
-            app_data: "/config".into(),
-            url_base: url_base.into(),
-        }),
-        api_key: Arc::from("secret-key"),
-    }
+    let info = AppInfo {
+        version: "0.1.0".into(),
+        start_time: "2026-12-16T09:00:00.000000Z".into(),
+        app_data: "/config".into(),
+        url_base: url_base.into(),
+    };
+    let media = std::env::temp_dir().join(format!("sonoko-api-test-{}", std::process::id()));
+    AppState::new(store.clone(), Library::new(store), status, info, "secret-key", media)
 }
 
 async fn get(state: &AppState, uri: &str, key: Option<&str>) -> (StatusCode, Value) {
@@ -66,7 +58,7 @@ async fn system_status_reports_the_app_shoko_and_the_mirror() {
     assert_eq!(body["appName"], "Sonoko");
     assert_eq!(body["version"], "0.1.0");
     assert_eq!(body["databaseType"], "sqLite");
-    assert_eq!(body["schemaVersion"], 2);
+    assert_eq!(body["schemaVersion"], 3);
     assert!(body["databaseVersion"].as_str().unwrap().starts_with('3'));
     assert_eq!(body["shoko"]["configured"], true);
     assert_eq!(body["shoko"]["reachable"], false);
@@ -273,16 +265,4 @@ async fn series_are_franchises_with_entries_as_seasons() {
 
     assert_eq!(send(&state, "DELETE", &format!("/api/v3/series/{id}"), None).await.0, StatusCode::OK);
     assert_eq!(send(&state, "GET", &format!("/api/v3/series/{id}"), None).await.0, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn the_view_is_served_without_the_key_and_holds_no_data() {
-    let state = state("/sonoko").await;
-    let response = router(state.clone()).oneshot(Request::builder().uri("/sonoko/").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    let page = String::from_utf8(bytes.to_vec()).unwrap();
-    assert!(page.contains("<title>Sonoko</title>"));
-    assert!(!page.contains("secret-key"));
-    assert_eq!(get(&state, "/sonoko/api/v3/series", None).await.0, StatusCode::UNAUTHORIZED);
 }

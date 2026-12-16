@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use sonoko_franchise::OverrideAction;
 use sonoko_library::{AddOptions, Added, LibraryError};
-use sonoko_store::{AnimeFactsRow, EntryRow, EpisodeView, FranchiseEdit, FranchiseRow, FranchiseStats, LinkRow};
+use sonoko_store::{AnimeFactsRow, AnimeMedia, EntryRow, EntryStats, FranchiseEdit, FranchiseRow, LinkRow};
 
 use crate::{ApiError, AppState};
 
@@ -37,9 +37,32 @@ pub struct Statistics {
     /// Regular episodes that aired.
     pub episode_count: i64,
     pub total_episode_count: i64,
+    pub monitored_episode_count: i64,
     pub size_on_disk: i64,
     pub percent_of_episodes: f64,
     pub monitored_missing: i64,
+    pub previous_airing: Option<String>,
+    pub next_airing: Option<String>,
+    pub release_groups: Vec<String>,
+    pub release_types: Vec<String>,
+    pub episode_file_qualities: Vec<Value>,
+}
+
+impl Statistics {
+    fn add(&mut self, entry: &EntryStats) {
+        self.episode_file_count += entry.have;
+        self.episode_count += entry.aired;
+        self.total_episode_count += entry.total;
+        self.monitored_episode_count += entry.monitored;
+        self.size_on_disk += entry.size_on_disk;
+        self.monitored_missing += entry.monitored_missing;
+        self.previous_airing = self.previous_airing.take().max(entry.previous_airing.clone());
+        self.next_airing = match (self.next_airing.take(), entry.next_airing.clone()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.percent_of_episodes = percent(self.episode_file_count, self.episode_count);
+    }
 }
 
 fn percent(have: i64, of: i64) -> f64 {
@@ -53,6 +76,16 @@ pub struct AirRange {
     pub end: Option<String>,
     /// The start date lacks its day.
     pub approx: bool,
+}
+
+/// Sonarr's image entry: `url` is served by Sonoko (with the URL base), `remoteUrl` likewise (Shoko's own URL would
+/// need its key).
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageResource {
+    pub cover_type: &'static str,
+    pub url: String,
+    pub remote_url: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,9 +104,11 @@ pub struct SeasonResource {
     pub hidden: bool,
     pub merged_into_aid: Option<i64>,
     pub air_range: AirRange,
-    pub episode_count: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub statistics: Option<Statistics>,
+    /// Regular episodes, as AniDB counts them (None while unknown).
+    pub anidb_episode_count: Option<i64>,
+    pub shoko_series_id: Option<i64>,
+    pub images: Vec<ImageResource>,
+    pub statistics: Statistics,
 }
 
 #[derive(Debug, Serialize)]
@@ -101,13 +136,29 @@ impl From<LinkRow> for LinkResource {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LanguageResource {
+    pub id: i64,
+    pub name: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SeriesResource {
     pub id: i64,
     pub title: String,
-    pub sort_title: Option<String>,
-    /// continuing | ended
+    pub sort_title: String,
+    pub clean_title: String,
+    /// `{slug}-{id}`: unique, and the franchise page's address.
+    pub title_slug: String,
+    /// continuing | ended | upcoming
     pub status: &'static str,
-    pub year: Option<i64>,
+    pub ended: bool,
+    pub overview: String,
+    pub year: i64,
+    pub first_aired: Option<String>,
+    pub last_aired: Option<String>,
+    pub previous_airing: Option<String>,
+    pub next_airing: Option<String>,
     pub monitored: bool,
     /// Sonarr's two-way switch: `all` unless new entries are left unmonitored.
     pub monitor_new_items: &'static str,
@@ -116,11 +167,30 @@ pub struct SeriesResource {
     pub quality_profile_id: i64,
     pub series_type: &'static str,
     pub season_folder: bool,
+    pub use_scene_numbering: bool,
+    /// Shoko owns the files; there is no series folder.
+    pub path: String,
+    pub root_folder_path: String,
+    pub network: String,
+    pub runtime: i64,
+    pub certification: String,
+    pub genres: Vec<String>,
+    pub tags: Vec<i64>,
+    pub images: Vec<ImageResource>,
+    pub ratings: Value,
+    pub alternate_titles: Vec<Value>,
+    pub original_language: LanguageResource,
+    pub tvdb_id: i64,
+    pub tv_rage_id: i64,
+    pub tv_maze_id: i64,
+    pub tmdb_id: i64,
     pub added: String,
     pub anchor_aid: i64,
     pub title_override: Option<String>,
     pub sort_direction: Option<String>,
     pub needs_review: bool,
+    /// The franchise's first entry in Shoko's web UI, when Shoko is configured.
+    pub shoko_url: Option<String>,
     pub seasons: Vec<SeasonResource>,
     pub statistics: Statistics,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,100 +201,172 @@ fn year_of(date: Option<&str>) -> Option<i64> {
     date.and_then(|date| date.get(..4)).and_then(|year| year.parse().ok())
 }
 
-fn season(entry: &EntryRow, facts: &HashMap<i64, AnimeFactsRow>, statistics: Option<Statistics>) -> SeasonResource {
-    let anime = facts.get(&entry.aid);
-    SeasonResource {
-        season_number: entry.sort_order,
-        monitored: entry.monitored,
-        aid: entry.aid,
-        title: anime.map(|anime| anime.title.clone()).unwrap_or_else(|| format!("AniDB {}", entry.aid)),
-        kind: entry.kind.clone(),
-        relation_badge: entry.relation_badge.clone(),
-        main_line_season: entry.season_number,
-        hidden: entry.visibility == "hidden",
-        merged_into_aid: entry.merged_into_aid,
-        air_range: AirRange {
-            start: anime.and_then(|anime| anime.start_date.clone()),
-            end: anime.and_then(|anime| anime.end_date.clone()),
-            approx: entry.approx_date,
-        },
-        episode_count: anime.and_then(|anime| anime.eps_regular),
-        statistics,
+/// Lower-case ASCII words joined by dashes.
+fn slug(title: &str) -> String {
+    let mut slug = String::new();
+    for c in title.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
     }
+    slug.trim_end_matches('-').chars().take(80).collect()
 }
 
-fn series(
-    franchise: FranchiseRow,
-    entries: &[&EntryRow],
-    facts: &HashMap<i64, AnimeFactsRow>,
-    stats: FranchiseStats,
-    seasons: Vec<SeasonResource>,
-) -> SeriesResource {
-    let first_dated = entries.iter().filter_map(|entry| facts.get(&entry.aid)).find_map(|anime| anime.start_date.as_deref());
-    // Ongoing while any shown entry has no end date yet or episodes still to air.
-    let open = entries
-        .iter()
-        .filter(|entry| entry.visibility == "shown")
-        .any(|entry| facts.get(&entry.aid).is_some_and(|anime| anime.end_date.is_none()));
-    let continuing = open || stats.total_episode_count > stats.episode_count;
-    SeriesResource {
-        id: franchise.id,
-        title: franchise.title,
-        sort_title: franchise.sort_title,
-        status: if continuing { "continuing" } else { "ended" },
-        year: year_of(first_dated),
-        monitored: franchise.monitored,
-        monitor_new_items: if franchise.monitor_new_entries == "none" { "none" } else { "all" },
-        monitor_new_entries: franchise.monitor_new_entries,
-        quality_profile_id: franchise.quality_profile_id,
-        series_type: "anime",
-        season_folder: true,
-        added: franchise.added_at,
-        anchor_aid: franchise.anchor_aid,
-        title_override: franchise.title_override,
-        sort_direction: franchise.sort_direction,
-        needs_review: franchise.needs_review,
-        seasons,
-        statistics: Statistics {
-            season_count: stats.entry_count,
-            episode_file_count: stats.episode_file_count,
-            episode_count: stats.episode_count,
-            total_episode_count: stats.total_episode_count,
-            size_on_disk: stats.size_on_disk,
-            percent_of_episodes: percent(stats.episode_file_count, stats.episode_count),
-            monitored_missing: stats.monitored_missing,
-        },
-        links: None,
-    }
+/// The resource's `titleSlug` (`{slug}-{id}`, or the ID alone for titles with no ASCII letters).
+pub fn title_slug(title: &str, id: i64) -> String {
+    let slug = slug(title);
+    if slug.is_empty() { id.to_string() } else { format!("{slug}-{id}") }
 }
 
-/// One franchise with per-season statistics and cross-links.
-async fn series_detail(state: &AppState, id: i64) -> Result<Option<SeriesResource>, ApiError> {
-    let Some(franchise) = state.store.franchise(id).await? else { return Ok(None) };
-    let facts = state.store.anime_facts().await?;
-    let entries = state.store.entries(id).await?;
-    let episodes = state.store.franchise_episodes(id).await?;
-    let stats = state.store.franchise_stats().await?.remove(&id).unwrap_or_default();
-    let seasons = entries
-        .iter()
-        .map(|entry| {
-            let own: Vec<&EpisodeView> = episodes.iter().filter(|episode| episode.aid == entry.aid && episode.ep_type == 1).collect();
-            let aired = own.iter().filter(|episode| episode.status != "unaired").count() as i64;
-            let have = own.iter().filter(|episode| episode.status == "have").count() as i64;
-            let statistics = Statistics {
-                season_count: 1,
-                episode_file_count: have,
-                episode_count: aired,
-                total_episode_count: own.len() as i64,
-                size_on_disk: 0,
-                percent_of_episodes: percent(have, aired),
-                monitored_missing: own.iter().filter(|episode| episode.monitored && episode.status == "missing").count() as i64,
-            };
-            season(entry, &facts, Some(statistics))
+/// Everything the series resources are made from, read once per request.
+pub struct Catalog {
+    facts: HashMap<i64, AnimeFactsRow>,
+    media: HashMap<i64, AnimeMedia>,
+    stats: HashMap<(i64, i64), EntryStats>,
+    tags: HashMap<i64, Vec<i64>>,
+    base: String,
+    shoko_web: Option<String>,
+}
+
+impl Catalog {
+    pub async fn load(state: &AppState) -> Result<Self, ApiError> {
+        Ok(Self {
+            facts: state.store.anime_facts().await?,
+            media: state.store.anime_media().await?,
+            stats: state.store.entry_stats(&sonoko_library::today()).await?,
+            tags: state.store.franchise_tags().await?,
+            base: state.info.url_base.trim_end_matches('/').to_string(),
+            shoko_web: state.shoko.as_ref().map(|shoko| shoko.base_url().as_str().trim_end_matches('/').to_string()),
         })
-        .collect();
+    }
+
+    fn poster(&self, aid: i64) -> Vec<ImageResource> {
+        if self.media.get(&aid).and_then(|media| media.poster_url.as_ref()).is_none() {
+            return Vec::new();
+        }
+        let url = format!("{}/MediaCover/anime/{aid}/poster.jpg", self.base);
+        vec![ImageResource { cover_type: "poster", remote_url: url.clone(), url }]
+    }
+
+    fn season(&self, entry: &EntryRow) -> SeasonResource {
+        let anime = self.facts.get(&entry.aid);
+        let mut statistics = Statistics { season_count: 1, ..Statistics::default() };
+        if let Some(stats) = self.stats.get(&(entry.franchise_id, entry.aid)) {
+            statistics.add(stats);
+        }
+        SeasonResource {
+            season_number: entry.sort_order,
+            monitored: entry.monitored,
+            aid: entry.aid,
+            title: anime.map(|anime| anime.title.clone()).unwrap_or_else(|| format!("AniDB {}", entry.aid)),
+            kind: entry.kind.clone(),
+            relation_badge: entry.relation_badge.clone(),
+            main_line_season: entry.season_number,
+            hidden: entry.visibility == "hidden",
+            merged_into_aid: entry.merged_into_aid,
+            air_range: AirRange {
+                start: anime.and_then(|anime| anime.start_date.clone()),
+                end: anime.and_then(|anime| anime.end_date.clone()),
+                approx: entry.approx_date,
+            },
+            anidb_episode_count: anime.and_then(|anime| anime.eps_regular),
+            shoko_series_id: anime.and_then(|anime| anime.shoko_series_id),
+            images: self.poster(entry.aid),
+            statistics,
+        }
+    }
+
+    pub fn series(&self, franchise: FranchiseRow, entries: &[&EntryRow]) -> SeriesResource {
+        let seasons: Vec<SeasonResource> = entries.iter().map(|entry| self.season(entry)).collect();
+        let shown: Vec<&SeasonResource> = seasons.iter().filter(|season| !season.hidden).collect();
+        let mut statistics = Statistics { season_count: shown.len() as i64, ..Statistics::default() };
+        for entry in entries.iter().filter(|entry| entry.visibility == "shown") {
+            if let Some(stats) = self.stats.get(&(entry.franchise_id, entry.aid)) {
+                statistics.add(stats);
+            }
+        }
+        // The poster and overview come from the main line's first entry, else the first entry, else the anchor.
+        let lead = shown
+            .iter()
+            .find(|season| season.main_line_season.is_some() && !season.images.is_empty())
+            .or_else(|| shown.iter().find(|season| !season.images.is_empty()))
+            .map(|season| season.aid)
+            .unwrap_or(franchise.anchor_aid);
+        let first_aired = shown.iter().filter_map(|season| season.air_range.start.clone()).min();
+        let last_aired = shown.iter().filter_map(|season| season.air_range.end.clone().or(season.statistics.previous_airing.clone())).max();
+        let open = shown.iter().any(|season| season.air_range.end.is_none());
+        let upcoming = !shown.is_empty() && statistics.episode_count == 0 && statistics.total_episode_count > 0;
+        let continuing = open || statistics.total_episode_count > statistics.episode_count;
+        let status = if upcoming {
+            "upcoming"
+        } else if continuing {
+            "continuing"
+        } else {
+            "ended"
+        };
+        let shoko_url = self.shoko_web.as_ref().and_then(|web| {
+            let series = shown.iter().find_map(|season| season.shoko_series_id)?;
+            Some(format!("{web}/webui/collection/series/{series}"))
+        });
+        let sort_title = franchise.sort_title.clone().unwrap_or_else(|| franchise.title.to_lowercase());
+        SeriesResource {
+            id: franchise.id,
+            title_slug: title_slug(&franchise.title, franchise.id),
+            clean_title: slug(&franchise.title).replace('-', ""),
+            title: franchise.title,
+            sort_title,
+            status,
+            ended: status == "ended",
+            overview: self.media.get(&lead).and_then(|media| media.description.clone()).unwrap_or_default(),
+            year: year_of(first_aired.as_deref()).unwrap_or(0),
+            first_aired,
+            last_aired,
+            previous_airing: statistics.previous_airing.clone(),
+            next_airing: statistics.next_airing.clone(),
+            monitored: franchise.monitored,
+            monitor_new_items: if franchise.monitor_new_entries == "none" { "none" } else { "all" },
+            monitor_new_entries: franchise.monitor_new_entries,
+            quality_profile_id: franchise.quality_profile_id,
+            series_type: "anime",
+            season_folder: true,
+            use_scene_numbering: false,
+            path: String::new(),
+            root_folder_path: String::new(),
+            network: String::new(),
+            runtime: 0,
+            certification: String::new(),
+            genres: Vec::new(),
+            tags: self.tags.get(&franchise.id).cloned().unwrap_or_default(),
+            images: self.poster(lead),
+            ratings: json!({ "votes": 0, "value": 0 }),
+            alternate_titles: Vec::new(),
+            original_language: LanguageResource { id: 8, name: "Japanese" },
+            tvdb_id: 0,
+            tv_rage_id: 0,
+            tv_maze_id: 0,
+            tmdb_id: 0,
+            added: franchise.added_at,
+            anchor_aid: franchise.anchor_aid,
+            title_override: franchise.title_override,
+            sort_direction: franchise.sort_direction,
+            needs_review: franchise.needs_review,
+            shoko_url,
+            seasons,
+            statistics,
+            links: None,
+        }
+    }
+}
+
+/// One franchise as a series, with its cross-links.
+pub async fn series_detail(state: &AppState, id: i64) -> Result<Option<SeriesResource>, ApiError> {
+    let Some(franchise) = state.store.franchise(id).await? else { return Ok(None) };
+    let catalog = Catalog::load(state).await?;
+    let entries = state.store.entries(id).await?;
     let refs: Vec<&EntryRow> = entries.iter().collect();
-    let mut resource = series(franchise, &refs, &facts, stats, seasons);
+    let mut resource = catalog.series(franchise, &refs);
     resource.links = Some(state.store.links(id).await?.into_iter().map(LinkResource::from).collect());
     Ok(Some(resource))
 }
@@ -232,8 +374,7 @@ async fn series_detail(state: &AppState, id: i64) -> Result<Option<SeriesResourc
 // ── Series ──────────────────────────────────────────────────────────────────
 
 pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<SeriesResource>>, ApiError> {
-    let facts = state.store.anime_facts().await?;
-    let mut stats = state.store.franchise_stats().await?;
+    let catalog = Catalog::load(&state).await?;
     let all = state.store.all_entries().await?;
     let mut by_franchise: HashMap<i64, Vec<&EntryRow>> = HashMap::new();
     for entry in &all {
@@ -246,9 +387,7 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<SeriesResour
         .into_iter()
         .map(|franchise| {
             let entries = by_franchise.remove(&franchise.id).unwrap_or_default();
-            let seasons = entries.iter().map(|entry| season(entry, &facts, None)).collect();
-            let stats = stats.remove(&franchise.id).unwrap_or_default();
-            series(franchise, &entries, &facts, stats, seasons)
+            catalog.series(franchise, &entries)
         })
         .collect();
     Ok(Json(resources))
@@ -329,6 +468,9 @@ pub struct EditSeries {
     #[serde(default, deserialize_with = "some_option")]
     pub sort_direction: Option<Option<String>>,
     pub seasons: Option<Vec<SeasonEdit>>,
+    pub tags: Option<Vec<i64>>,
+    /// Sonarr's switch, used when `monitorNewEntries` is not given: `none`, or `all` (which keeps `main_only`).
+    pub monitor_new_items: Option<String>,
 }
 
 pub async fn edit(
@@ -348,12 +490,13 @@ pub async fn edit(
         return Err(ApiError::bad_request("sortDirection must be asc or desc"));
     }
     let title_override = body.title_override.map(|title| title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty()));
-    let edit = FranchiseEdit {
-        monitored: body.monitored,
-        monitor_new_entries: body.monitor_new_entries,
-        title_override,
-        sort_direction: body.sort_direction,
-    };
+    let Some(current) = state.store.franchise(id).await? else { return Err(ApiError::not_found()) };
+    let monitor_new_entries = body.monitor_new_entries.or_else(|| match body.monitor_new_items.as_deref() {
+        Some("none") => Some("none".to_string()),
+        Some("all") if current.monitor_new_entries == "none" => Some("all".to_string()),
+        _ => None,
+    });
+    let edit = FranchiseEdit { monitored: body.monitored, monitor_new_entries, title_override, sort_direction: body.sort_direction };
     if !state.library.edit(id, edit).await? {
         return Err(ApiError::not_found());
     }
@@ -372,7 +515,13 @@ pub async fn edit(
         }
         tx.commit().await?;
     }
-    series_detail(&state, id).await?.map(Json).ok_or_else(ApiError::not_found)
+    if let Some(tags) = &body.tags {
+        state.store.set_franchise_tags(id, tags).await?;
+    }
+    let resource = series_detail(&state, id).await?.ok_or_else(ApiError::not_found)?;
+    // Season monitoring and tags change outside the library; tell the other browsers.
+    state.hub.send("series", "updated", json!(&resource));
+    Ok(Json(resource))
 }
 
 pub async fn delete(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
@@ -411,6 +560,11 @@ pub struct LookupResult {
     pub collected: bool,
     /// The series already holding it.
     pub series_id: Option<i64>,
+    /// That series' address.
+    pub series_title_slug: Option<String>,
+    pub overview: Option<String>,
+    /// A poster, for cached anime that have one.
+    pub images: Vec<ImageResource>,
 }
 
 pub async fn lookup(State(state): State<AppState>, Query(query): Query<LookupQuery>) -> Result<Json<Vec<LookupResult>>, ApiError> {
@@ -426,12 +580,21 @@ pub async fn lookup(State(state): State<AppState>, Query(query): Query<LookupQue
         found.push(anime);
     }
     found.extend(state.store.search_anime(term, 25).await?);
+    let catalog = Catalog::load(&state).await?;
     let mut results: Vec<LookupResult> = Vec::new();
     for anime in found {
         if results.iter().any(|result| result.aid == anime.aid) {
             continue;
         }
+        let series_id = state.store.franchise_of(anime.aid).await?;
+        let series_title_slug = match series_id {
+            Some(id) => state.store.franchise(id).await?.map(|franchise| title_slug(&franchise.title, id)),
+            None => None,
+        };
         results.push(LookupResult {
+            series_title_slug,
+            overview: catalog.media.get(&anime.aid).and_then(|media| media.description.clone()),
+            images: catalog.poster(anime.aid),
             aid: anime.aid,
             year: year_of(anime.start_date.as_deref()),
             title: anime.title,
@@ -440,7 +603,7 @@ pub async fn lookup(State(state): State<AppState>, Query(query): Query<LookupQue
             episode_count: anime.eps_regular,
             cached: true,
             collected: anime.shoko_series_id.is_some(),
-            series_id: state.store.franchise_of(anime.aid).await?,
+            series_id,
         });
     }
     // AniDB's title dump through Shoko finds anime Shoko has not cached yet.
@@ -462,6 +625,9 @@ pub async fn lookup(State(state): State<AppState>, Query(query): Query<LookupQue
                         cached: false,
                         collected: hit.shoko_id.is_some(),
                         series_id: None,
+                        series_title_slug: None,
+                        overview: None,
+                        images: Vec::new(),
                     });
                 }
             }

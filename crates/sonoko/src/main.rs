@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use sonoko_api::{AppInfo, AppState};
+use sonoko_api::{AppInfo, AppState, UiSource};
 use sonoko_library::Library;
 use sonoko_mirror::{Fetcher, ServiceOptions, ShokoService, StatusBoard};
 use sonoko_shoko::ShokoClient;
@@ -103,26 +103,31 @@ async fn main() -> Result<()> {
         }
     };
 
-    let state = AppState {
-        store: store.clone(),
-        library,
-        shoko,
-        fetcher,
-        status,
-        info: Arc::new(AppInfo {
-            version: env!("CARGO_PKG_VERSION").into(),
-            start_time: sonoko_store::now(),
-            app_data: dir.display().to_string(),
-            url_base: config.url_base.clone(),
-        }),
-        api_key: Arc::from(config.api_key.as_str()),
+    let info = AppInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        start_time: sonoko_store::now(),
+        app_data: dir.display().to_string(),
+        url_base: config.url_base.clone(),
     };
+    let mut state = AppState::new(store.clone(), library, status, info, &config.api_key, dir.join("MediaCover"));
+    state.shoko = shoko;
+    state.fetcher = fetcher;
+    // For UI development: serve a front-end build from a folder instead of the one built in.
+    if let Some(ui_dir) = std::env::var_os("SONOKO_UI_DIR") {
+        info!(folder = %PathBuf::from(&ui_dir).display(), "serving the web UI from a folder");
+        state.ui = UiSource::Dir(ui_dir.into());
+    }
+    if !state.ui.is_built() {
+        warn!("this build has no web UI (ui/dist was missing); serving the basic franchise view");
+    }
+    let live_updates = sonoko_api::spawn_live_updates(state.clone());
     let address = format!("{}:{}", config.bind_address, config.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("cannot listen on {address}"))?;
     info!(address = %listener.local_addr()?, url_base = %config.url_base, "listening");
     axum::serve(listener, sonoko_api::router(state)).with_graceful_shutdown(shutdown_signal()).await?;
 
     info!("stopping");
+    live_updates.abort();
     if let Some(service) = service {
         service.abort();
     }

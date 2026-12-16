@@ -6,3 +6,6 @@ obj/
 TestResults/
 target/
 node_modules/
+ui/node_modules/
+ui/dist/
+ui/frontend/src/**/*.module.css.d.ts

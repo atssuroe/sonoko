@@ -1,0 +1,234 @@
+//! What Sonarr's UI asks for before it shows a page: translations, settings, tags, custom filters, languages,
+//! quality profiles, commands, and the small status resources. Most are stored for real (settings, tags, filters);
+//! the ones whose features come in later milestones answer with an empty or fixed value.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use std::sync::OnceLock;
+
+use crate::{ApiError, AppState};
+
+// ── Translations ────────────────────────────────────────────────────────────
+
+/// Sonarr's English strings, with Sonoko's changes laid over them.
+fn strings() -> &'static Value {
+    static STRINGS: OnceLock<Value> = OnceLock::new();
+    STRINGS.get_or_init(|| {
+        let mut strings: Map<String, Value> =
+            serde_json::from_str(include_str!("../../../ui/localization/en.json")).expect("the English strings parse");
+        let ours: Map<String, Value> =
+            serde_json::from_str(include_str!("../../../ui/localization/sonoko-en.json")).expect("Sonoko's strings parse");
+        strings.extend(ours);
+        Value::Object(strings)
+    })
+}
+
+pub async fn localization() -> Json<Value> {
+    Json(json!({ "strings": strings() }))
+}
+
+pub async fn localization_language() -> Json<Value> {
+    Json(json!({ "identifier": "en" }))
+}
+
+pub async fn languages() -> Json<Value> {
+    // Release languages arrive with the parser (M3); until then the UI needs only a list to pick from.
+    Json(json!([
+        { "id": -1, "name": "Any" },
+        { "id": 0, "name": "Unknown" },
+        { "id": 1, "name": "English" },
+        { "id": 8, "name": "Japanese" },
+    ]))
+}
+
+// ── Settings sections ───────────────────────────────────────────────────────
+
+fn default_section(section: &str) -> Option<Value> {
+    match section {
+        "ui" => Some(json!({
+            "theme": "auto",
+            "showRelativeDates": true,
+            "shortDateFormat": "MMM D YYYY",
+            "longDateFormat": "dddd, MMMM D YYYY",
+            "timeFormat": "h(:mm)a",
+            "timeZone": "",
+            "firstDayOfWeek": 0,
+            "enableColorImpairedMode": false,
+            "headerColor": "fullColor",
+            "calendarWeekColumnHeader": "ddd M/D",
+            "uiLanguage": 1,
+            // Sonoko: the franchise page's default block order (bible, "Sort direction").
+            "franchiseSort": "desc",
+        })),
+        "metadata" => Some(json!({ "preferredMetadataLanguage": 1 })),
+        _ => None,
+    }
+}
+
+async fn read_section(state: &AppState, section: &str) -> Result<Value, ApiError> {
+    let mut value = default_section(section).ok_or_else(ApiError::not_found)?;
+    if let Some(stored) = state.store.setting(section).await?
+        && let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&stored)
+        && let Value::Object(fields) = &mut value
+    {
+        fields.extend(stored);
+    }
+    value["id"] = json!(1);
+    Ok(value)
+}
+
+pub async fn get_section(State(state): State<AppState>, Path(section): Path<String>) -> Result<Json<Value>, ApiError> {
+    read_section(&state, &section).await.map(Json)
+}
+
+/// Saves the fields the section knows; anything else in the body is ignored.
+pub async fn put_section(
+    State(state): State<AppState>,
+    Path(section): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(Value::Object(defaults)) = default_section(&section) else { return Err(ApiError::not_found()) };
+    let Value::Object(body) = body else { return Err(ApiError::bad_request("expected an object")) };
+    let mut current = match read_section(&state, &section).await? {
+        Value::Object(current) => current,
+        _ => Map::new(),
+    };
+    for (key, value) in body {
+        if let Some(default) = defaults.get(&key) {
+            let same_kind = std::mem::discriminant(default) == std::mem::discriminant(&value);
+            if !same_kind {
+                return Err(ApiError::bad_request(format!("{key} has the wrong type")));
+            }
+            current.insert(key, value);
+        }
+    }
+    current.remove("id");
+    state.store.set_setting(&section, &Value::Object(current).to_string()).await?;
+    read_section(&state, &section).await.map(Json)
+}
+
+// ── Tags ────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct TagBody {
+    label: String,
+}
+
+fn tag_label(body: &TagBody) -> Result<String, ApiError> {
+    let label = body.label.trim().to_lowercase();
+    if label.is_empty() || label.len() > 64 {
+        return Err(ApiError::bad_request("a tag needs a label of 1 to 64 characters"));
+    }
+    Ok(label)
+}
+
+pub async fn tags(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(state.store.tags().await?)))
+}
+
+pub async fn add_tag(State(state): State<AppState>, Json(body): Json<TagBody>) -> Result<Response, ApiError> {
+    let tag = state.store.add_tag(&tag_label(&body)?).await?;
+    Ok((StatusCode::CREATED, Json(json!(tag))).into_response())
+}
+
+pub async fn edit_tag(State(state): State<AppState>, Path(id): Path<i64>, Json(body): Json<TagBody>) -> Result<Response, ApiError> {
+    let label = tag_label(&body)?;
+    if !state.store.rename_tag(id, &label).await? {
+        return Err(ApiError::not_found());
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "id": id, "label": label }))).into_response())
+}
+
+pub async fn delete_tag(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+    if state.store.delete_tag(id).await? { Ok(Json(json!({}))) } else { Err(ApiError::not_found()) }
+}
+
+/// `GET /tag/detail`: each tag with what uses it (only franchises so far).
+pub async fn tag_details(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let by_franchise = state.store.franchise_tags().await?;
+    let details: Vec<Value> = state
+        .store
+        .tags()
+        .await?
+        .into_iter()
+        .map(|tag| {
+            let mut series: Vec<i64> = by_franchise.iter().filter(|(_, tags)| tags.contains(&tag.id)).map(|(id, _)| *id).collect();
+            series.sort_unstable();
+            json!({
+                "id": tag.id, "label": tag.label, "seriesIds": series, "delayProfileIds": [], "importListIds": [],
+                "notificationIds": [], "releaseProfileIds": [], "indexerIds": [], "downloadClientIds": [], "autoTagIds": [],
+            })
+        })
+        .collect();
+    Ok(Json(json!(details)))
+}
+
+// ── Custom filters ──────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct FilterBody {
+    #[serde(rename = "type")]
+    kind: String,
+    label: String,
+    filters: Value,
+}
+
+fn filter_json(id: i64, kind: &str, label: &str, filters: &str) -> Value {
+    json!({ "id": id, "type": kind, "label": label, "filters": serde_json::from_str::<Value>(filters).unwrap_or(json!([])) })
+}
+
+pub async fn custom_filters(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let filters: Vec<Value> =
+        state.store.custom_filters().await?.iter().map(|row| filter_json(row.id, &row.kind, &row.label, &row.filters_json)).collect();
+    Ok(Json(json!(filters)))
+}
+
+async fn save_filter(state: &AppState, id: Option<i64>, body: FilterBody) -> Result<Json<Value>, ApiError> {
+    if body.label.trim().is_empty() || !body.filters.is_array() {
+        return Err(ApiError::bad_request("a custom filter needs a label and a list of filters"));
+    }
+    let filters = body.filters.to_string();
+    let id = state.store.save_custom_filter(id, &body.kind, body.label.trim(), &filters).await?.ok_or_else(ApiError::not_found)?;
+    Ok(Json(filter_json(id, &body.kind, body.label.trim(), &filters)))
+}
+
+pub async fn add_custom_filter(State(state): State<AppState>, Json(body): Json<FilterBody>) -> Result<Json<Value>, ApiError> {
+    save_filter(&state, None, body).await
+}
+
+pub async fn edit_custom_filter(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<FilterBody>,
+) -> Result<Json<Value>, ApiError> {
+    save_filter(&state, Some(id), body).await
+}
+
+pub async fn delete_custom_filter(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+    if state.store.delete_custom_filter(id).await? { Ok(Json(json!({}))) } else { Err(ApiError::not_found()) }
+}
+
+// ── Fixed until their milestones ────────────────────────────────────────────
+
+/// One profile until quality profiles arrive (M2); every franchise uses ID 1.
+pub async fn quality_profiles() -> Json<Value> {
+    Json(json!([{
+        "id": 1, "name": "Any", "upgradeAllowed": false, "cutoff": 0, "items": [],
+        "minFormatScore": 0, "cutoffFormatScore": 0, "minUpgradeFormatScore": 0, "formatItems": [],
+    }]))
+}
+
+pub async fn empty_list() -> Json<Value> {
+    Json(json!([]))
+}
+
+pub async fn queue_status() -> Json<Value> {
+    Json(json!({
+        "totalCount": 0, "count": 0, "unknownCount": 0, "errors": false, "warnings": false,
+        "unknownErrors": false, "unknownWarnings": false,
+    }))
+}

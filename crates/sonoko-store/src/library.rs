@@ -758,3 +758,92 @@ impl Store {
             .collect())
     }
 }
+
+/// Counts for one entry of a franchise (regular episodes only).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryStats {
+    /// Episodes that aired.
+    pub aired: i64,
+    pub total: i64,
+    /// Episodes Shoko has a whole file for.
+    pub have: i64,
+    pub monitored: i64,
+    pub monitored_missing: i64,
+    pub size_on_disk: i64,
+    /// The latest air date on or before today.
+    pub previous_airing: Option<String>,
+    /// The earliest air date after today.
+    pub next_airing: Option<String>,
+}
+
+/// What the UI shows of an anime beyond the engine's facts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AnimeMedia {
+    pub description: Option<String>,
+    /// The poster's route in Shoko's image API.
+    pub poster_url: Option<String>,
+    pub shoko_series_id: Option<i64>,
+}
+
+impl Store {
+    /// Counts for every entry, by `(franchise_id, aid)`. `today` is `YYYY-MM-DD`.
+    pub async fn entry_stats(&self, today: &str) -> Result<HashMap<(i64, i64), EntryStats>> {
+        let rows = sqlx::query(
+            "SELECT fe.franchise_id, fe.aid,
+               SUM(CASE WHEN es.status <> 'unaired' THEN 1 ELSE 0 END),
+               COUNT(es.eid),
+               SUM(CASE WHEN es.status = 'have' THEN 1 ELSE 0 END),
+               SUM(CASE WHEN es.monitored THEN 1 ELSE 0 END),
+               SUM(CASE WHEN es.monitored AND es.status = 'missing' THEN 1 ELSE 0 END),
+               MAX(CASE WHEN e.air_date <= ?1 THEN e.air_date END),
+               MIN(CASE WHEN e.air_date > ?1 THEN e.air_date END)
+             FROM franchise_entry fe
+             JOIN anidb_episode e ON e.aid = fe.aid AND e.ep_type = 1
+             JOIN episode_state es ON es.eid = e.eid AND es.franchise_id = fe.franchise_id
+             GROUP BY fe.franchise_id, fe.aid",
+        )
+        .bind(today)
+        .fetch_all(self.pool())
+        .await?;
+        let mut stats: HashMap<(i64, i64), EntryStats> = rows
+            .iter()
+            .map(|row| {
+                (
+                    (row.get(0), row.get(1)),
+                    EntryStats {
+                        aired: row.get::<Option<i64>, _>(2).unwrap_or(0),
+                        total: row.get(3),
+                        have: row.get::<Option<i64>, _>(4).unwrap_or(0),
+                        monitored: row.get::<Option<i64>, _>(5).unwrap_or(0),
+                        monitored_missing: row.get::<Option<i64>, _>(6).unwrap_or(0),
+                        size_on_disk: 0,
+                        previous_airing: row.get(7),
+                        next_airing: row.get(8),
+                    },
+                )
+            })
+            .collect();
+        let sizes = sqlx::query(
+            "SELECT fe.franchise_id, fe.aid, SUM(f.size) FROM (SELECT DISTINCT shoko_file_id, aid FROM local_file_episode) x
+             JOIN franchise_entry fe ON fe.aid = x.aid
+             JOIN (SELECT shoko_file_id, MAX(size) AS size FROM local_file GROUP BY shoko_file_id) f ON f.shoko_file_id = x.shoko_file_id
+             GROUP BY fe.franchise_id, fe.aid",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        for row in sizes {
+            stats.entry((row.get(0), row.get(1))).or_default().size_on_disk = row.get::<Option<i64>, _>(2).unwrap_or(0);
+        }
+        Ok(stats)
+    }
+
+    /// Description, poster and Shoko series of every mirrored anime.
+    pub async fn anime_media(&self) -> Result<HashMap<i64, AnimeMedia>> {
+        let rows = sqlx::query("SELECT aid, description, poster_url, shoko_series_id FROM anidb_anime").fetch_all(self.pool()).await?;
+        Ok(rows
+            .iter()
+            .map(|row| (row.get(0), AnimeMedia { description: row.get(1), poster_url: row.get(2), shoko_series_id: row.get(3) }))
+            .collect())
+    }
+}

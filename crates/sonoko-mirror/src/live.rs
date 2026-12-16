@@ -68,8 +68,8 @@ pub async fn apply_event(client: &ShokoClient, store: &Store, status: &StatusBoa
     Ok(())
 }
 
-/// Re-reads one anime with its relations and episodes; removes it when Shoko no longer has it.
-async fn refresh_anime(client: &ShokoClient, store: &Store, aid: i64) -> Result<(), MirrorError> {
+/// Re-reads one anime, its relations and its episodes from Shoko (or removes it when Shoko no longer has it).
+pub async fn refresh_anime(client: &ShokoClient, store: &Store, aid: i64) -> Result<(), MirrorError> {
     let Some(anime) = client.anidb_anime(aid).await? else {
         let mut tx = store.begin().await?;
         sonoko_store::delete_anime(&mut tx, aid).await?;

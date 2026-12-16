@@ -1,0 +1,380 @@
+//! The web UI's side of the server: sign-in, the session cookie, `initialize.json`, the app shell and its files,
+//! the resources Sonarr's UI loads first, commands, the SignalR hub and posters.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use sonoko_api::{AppInfo, AppState, UiSource, router, spawn_live_updates, ui};
+use sonoko_library::{AddOptions, Library};
+use sonoko_mirror::StatusBoard;
+use sonoko_store::{AnimeRow, Store};
+use tokio_tungstenite::tungstenite::Message;
+use tower::ServiceExt;
+
+const KEY: &str = "secret-key";
+
+/// A folder that looks like a front-end build.
+fn fake_build(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sonoko-ui-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        r#"<html><head><link href="/Content/theme.css"><script>window.Sonarr = { urlBase: '__URL_BASE__' }; var theme = '_THEME_';</script>__MINI_PROFILER__</head><body><script src="/assets/app.js"></script></body></html>"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("login.html"), r#"<html><body><img src="/Content/Images/logo.svg"><form method="POST"></form></body></html>"#)
+        .unwrap();
+    std::fs::write(dir.join("assets/app.js"), "console.log('app');").unwrap();
+    dir
+}
+
+async fn state(url_base: &str, ui: UiSource) -> AppState {
+    let store = Store::open_in_memory().await.unwrap();
+    let info = AppInfo {
+        version: "0.2.0".into(),
+        start_time: "2026-12-16T09:00:00.000000Z".into(),
+        app_data: "/config".into(),
+        url_base: url_base.into(),
+    };
+    let media = std::env::temp_dir().join(format!("sonoko-media-{}-{}", url_base.replace('/', ""), std::process::id()));
+    let mut state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, media);
+    state.ui = ui;
+    state
+}
+
+struct Answer {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    body: String,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+
+    fn location(&self) -> &str {
+        self.headers.get(header::LOCATION).and_then(|value| value.to_str().ok()).unwrap_or("")
+    }
+}
+
+async fn call(state: &AppState, method: &str, uri: &str, headers: &[(&str, &str)], body: Option<(&str, String)>) -> Answer {
+    let mut request = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let body = match body {
+        Some((kind, body)) => {
+            request = request.header(header::CONTENT_TYPE, kind);
+            Body::from(body)
+        }
+        None => Body::empty(),
+    };
+    let response = router(state.clone()).oneshot(request.body(body).unwrap()).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 24).await.unwrap();
+    Answer { status, headers, body: String::from_utf8_lossy(&bytes).into_owned() }
+}
+
+async fn api(state: &AppState, method: &str, uri: &str, body: Option<Value>) -> Answer {
+    call(state, method, uri, &[("X-Api-Key", KEY)], body.map(|body| ("application/json", body.to_string()))).await
+}
+
+fn cookie() -> String {
+    format!("{}={}", ui::COOKIE, ui::session_token(KEY))
+}
+
+#[tokio::test]
+async fn without_a_build_the_basic_view_is_served() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+    let answer = call(&state, "GET", "/", &[], None).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert!(answer.body.contains("<title>Sonoko</title>"));
+    assert!(!answer.body.contains(KEY));
+    // The sign-in page still works, without the build's styling.
+    assert!(call(&state, "GET", "/login", &[], None).await.body.contains("name=\"apiKey\""));
+}
+
+#[tokio::test]
+async fn signing_in_with_the_api_key_opens_the_app() {
+    let state = state("/sonoko", UiSource::Dir(fake_build("sign-in"))).await;
+
+    // Pages need the session; the app's files do not.
+    let page = call(&state, "GET", "/sonoko/series/some-show-3?x=1", &[], None).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
+    assert_eq!(page.location(), "/sonoko/login?returnUrl=/sonoko/series/some-show-3%3Fx%3D1");
+    assert_eq!(call(&state, "GET", "/sonoko/", &[], None).await.location(), "/sonoko/login");
+    let script = call(&state, "GET", "/sonoko/assets/app.js", &[], None).await;
+    assert_eq!(script.status, StatusCode::OK);
+    assert!(script.headers[header::CONTENT_TYPE].to_str().unwrap().contains("javascript"));
+    assert!(script.headers[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
+    assert_eq!(call(&state, "GET", "/sonoko/assets/missing.js", &[], None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&state, "GET", "/sonoko/assets/../index.html", &[], None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&state, "GET", "/sonoko/initialize.json", &[], None).await.status, StatusCode::UNAUTHORIZED);
+
+    let login = call(&state, "GET", "/sonoko/login", &[], None).await;
+    assert!(login.body.contains(r#"src="/sonoko/Content/Images/logo.svg""#), "{}", login.body);
+
+    let wrong = call(
+        &state,
+        "POST",
+        "/sonoko/login?returnUrl=/sonoko/series",
+        &[],
+        Some(("application/x-www-form-urlencoded", "apiKey=nope".into())),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::SEE_OTHER);
+    assert_eq!(wrong.location(), "/sonoko/login?loginFailed=true&returnUrl=/sonoko/series");
+    assert!(wrong.headers.get(header::SET_COOKIE).is_none());
+
+    let form = format!("apiKey={KEY}&rememberMe=true");
+    let right =
+        call(&state, "POST", "/sonoko/login?returnUrl=/sonoko/series", &[], Some(("application/x-www-form-urlencoded", form.clone())))
+            .await;
+    assert_eq!(right.location(), "/sonoko/series");
+    let set = right.headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(set.starts_with(&cookie()), "{set}");
+    assert!(set.contains("HttpOnly") && set.contains("Path=/sonoko") && set.contains("Max-Age="), "{set}");
+    // Never back to another site.
+    let away =
+        call(&state, "POST", "/sonoko/login?returnUrl=//evil.example/x", &[], Some(("application/x-www-form-urlencoded", form))).await;
+    assert_eq!(away.location(), "/sonoko/");
+
+    let with = [("Cookie", cookie())];
+    let with: Vec<(&str, &str)> = with.iter().map(|(name, value)| (*name, value.as_str())).collect();
+    let shell = call(&state, "GET", "/sonoko/series/some-show-3", &with, None).await;
+    assert_eq!(shell.status, StatusCode::OK);
+    assert!(shell.body.contains(r#"href="/sonoko/Content/theme.css""#));
+    assert!(shell.body.contains(r#"src="/sonoko/assets/app.js""#));
+    assert!(shell.body.contains("urlBase: '/sonoko'") && shell.body.contains("var theme = 'auto'"));
+    assert!(!shell.body.contains("__MINI_PROFILER__") && !shell.body.contains(KEY));
+
+    let init = call(&state, "GET", "/sonoko/initialize.json", &with, None).await.json();
+    assert_eq!(init["apiKey"], KEY);
+    assert_eq!(init["apiRoot"], "/sonoko/api/v3");
+    assert_eq!(init["urlBase"], "/sonoko");
+    assert_eq!(init["instanceName"], "Sonoko");
+
+    // The cookie does not open the API: that takes the key.
+    assert_eq!(call(&state, "GET", "/sonoko/api/v3/series", &with, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(api(&state, "GET", "/sonoko/api/v3/nothing", None).await.json()["message"], "NotFound");
+
+    let out = call(&state, "GET", "/sonoko/logout", &with, None).await;
+    assert_eq!(out.location(), "/sonoko/login");
+    assert!(out.headers[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+}
+
+#[tokio::test]
+async fn the_resources_the_ui_loads_first() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+
+    let strings = api(&state, "GET", "/api/v3/localization", None).await.json();
+    assert_eq!(strings["strings"]["AddNew"], "Add New");
+    assert_eq!(api(&state, "GET", "/api/v3/localization/language", None).await.json()["identifier"], "en");
+    assert!(
+        api(&state, "GET", "/api/v3/language", None).await.json().as_array().unwrap().iter().any(|language| language["name"] == "Japanese")
+    );
+    assert_eq!(api(&state, "GET", "/api/v3/qualityprofile", None).await.json()[0]["id"], 1);
+    for empty in ["/api/v3/indexerFlag", "/api/v3/diskspace", "/api/v3/command", "/api/v3/customFilter", "/api/v3/tag"] {
+        assert_eq!(api(&state, "GET", empty, None).await.json(), json!([]), "{empty}");
+    }
+    assert_eq!(api(&state, "GET", "/api/v3/queue/status", None).await.json()["totalCount"], 0);
+    let status = api(&state, "GET", "/api/v3/system/status", None).await.json();
+    assert_eq!((status["appName"].as_str(), status["migrationVersion"].as_i64()), (Some("Sonoko"), Some(3)));
+
+    // Settings sections: defaults, then saved fields; unknown fields are ignored and wrong types refused.
+    let ui = api(&state, "GET", "/api/v3/settings/ui", None).await.json();
+    assert_eq!((ui["id"].as_i64(), ui["theme"].as_str(), ui["franchiseSort"].as_str()), (Some(1), Some("auto"), Some("desc")));
+    let saved = api(&state, "PUT", "/api/v3/settings/ui", Some(json!({ "id": 1, "theme": "dark", "bogus": 1 }))).await.json();
+    assert_eq!(saved["theme"], "dark");
+    assert!(saved.get("bogus").is_none());
+    assert_eq!(api(&state, "GET", "/api/v3/settings/ui", None).await.json()["theme"], "dark");
+    assert_eq!(api(&state, "PUT", "/api/v3/settings/ui", Some(json!({ "theme": 3 }))).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(api(&state, "GET", "/api/v3/settings/metadata", None).await.json()["preferredMetadataLanguage"], 1);
+    assert_eq!(api(&state, "GET", "/api/v3/settings/nothing", None).await.status, StatusCode::NOT_FOUND);
+
+    // Tags.
+    let tag = api(&state, "POST", "/api/v3/tag", Some(json!({ "label": " Seasonal " }))).await;
+    assert_eq!(tag.status, StatusCode::CREATED);
+    let tag_id = tag.json()["id"].as_i64().unwrap();
+    assert_eq!(tag.json()["label"], "seasonal");
+    assert_eq!(api(&state, "POST", "/api/v3/tag", Some(json!({ "label": "SEASONAL" }))).await.json()["id"].as_i64(), Some(tag_id));
+    assert_eq!(
+        api(&state, "PUT", &format!("/api/v3/tag/{tag_id}"), Some(json!({ "id": tag_id, "label": "airing" }))).await.status,
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(api(&state, "GET", "/api/v3/tag/detail", None).await.json()[0]["label"], "airing");
+    assert_eq!(api(&state, "DELETE", &format!("/api/v3/tag/{tag_id}"), None).await.status, StatusCode::OK);
+    assert_eq!(api(&state, "POST", "/api/v3/tag", Some(json!({ "label": "" }))).await.status, StatusCode::BAD_REQUEST);
+
+    // Custom filters.
+    let filter = json!({ "type": "series", "label": "Missing", "filters": [{ "key": "missing", "value": true, "type": "equal" }] });
+    let saved = api(&state, "POST", "/api/v3/customFilter", Some(filter)).await.json();
+    let filter_id = saved["id"].as_i64().unwrap();
+    assert_eq!(saved["filters"][0]["key"], "missing");
+    let edited = json!({ "type": "series", "label": "Still missing", "filters": [] });
+    assert_eq!(api(&state, "PUT", &format!("/api/v3/customFilter/{filter_id}"), Some(edited)).await.json()["label"], "Still missing");
+    assert_eq!(api(&state, "GET", "/api/v3/customFilter", None).await.json().as_array().unwrap().len(), 1);
+    assert_eq!(api(&state, "DELETE", &format!("/api/v3/customFilter/{filter_id}"), None).await.status, StatusCode::OK);
+    assert_eq!(
+        api(&state, "PUT", "/api/v3/customFilter/999", Some(json!({ "type": "series", "label": "x", "filters": [] }))).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+async fn seed_anime(state: &AppState, aid: i64, title: &str, poster: Option<&str>) {
+    let mut tx = state.store.begin().await.unwrap();
+    let row = AnimeRow {
+        aid,
+        kind: "tv_series".into(),
+        main_title: title.into(),
+        eps_regular: Some(1),
+        start_date: Some("2020-04-01".into()),
+        end_date: Some("2020-06-30".into()),
+        restricted: false,
+        description: Some(format!("About {title}.")),
+        poster_url: poster.map(str::to_string),
+        shoko_series_id: Some(aid + 1000),
+        titles: vec![],
+    };
+    sonoko_store::upsert_anime(&mut tx, &row).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn refresh_runs_as_a_command_and_series_carry_sonarr_fields() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+    seed_anime(&state, 7, "Hoshizora Relay", Some("/api/v3/Image/abc")).await;
+    let sonoko_library::Added::Created(outcome) = state.library.add(7, AddOptions::default()).await.unwrap() else { panic!() };
+    let id = outcome.franchise_id;
+
+    let series = api(&state, "GET", &format!("/api/v3/series/{id}"), None).await.json();
+    assert_eq!(series["titleSlug"], format!("hoshizora-relay-{id}"));
+    assert_eq!(series["overview"], "About Hoshizora Relay.");
+    assert_eq!(series["year"], 2020);
+    assert_eq!(series["status"], "ended");
+    assert_eq!(series["images"][0]["url"], "/MediaCover/anime/7/poster.jpg");
+    assert_eq!(series["seasons"][0]["images"][0]["coverType"], "poster");
+    assert_eq!(series["tags"], json!([]));
+
+    // Tags through PUT, as Sonarr's editor sends them.
+    let tag = api(&state, "POST", "/api/v3/tag", Some(json!({ "label": "keep" }))).await.json()["id"].as_i64().unwrap();
+    let edited =
+        api(&state, "PUT", &format!("/api/v3/series/{id}"), Some(json!({ "tags": [tag, 999], "monitorNewItems": "none" }))).await.json();
+    assert_eq!(edited["tags"], json!([tag]));
+    assert_eq!(edited["monitorNewEntries"], "none");
+
+    let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RefreshSeries", "seriesId": id }))).await;
+    assert_eq!(started.status, StatusCode::CREATED);
+    let command_id = started.json()["id"].as_i64().unwrap();
+    let mut command = Value::Null;
+    for _ in 0..100 {
+        command = api(&state, "GET", &format!("/api/v3/command/{command_id}"), None).await.json();
+        if command["status"] != "started" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(command["status"], "completed", "{command}");
+    assert_eq!(command["message"], "Recomputed (Shoko is not configured)");
+
+    let other = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RssSync" }))).await.json();
+    assert_eq!(other["status"], "failed");
+    assert_eq!(api(&state, "GET", "/api/v3/command", None).await.json().as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn posters_come_from_shoko_and_are_kept() {
+    let shoko = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/api/v3/Image/abc"))
+        .respond_with(wiremock::ResponseTemplate::new(200).insert_header("content-type", "image/png").set_body_bytes(vec![1u8, 2, 3]))
+        .expect(1)
+        .mount(&shoko)
+        .await;
+    let mut state = state("/p", UiSource::Dir("/nonexistent".into())).await;
+    let _ = std::fs::remove_dir_all(&state.media_dir);
+    let settings = sonoko_shoko::ShokoSettings {
+        base_url: shoko.uri().parse().unwrap(),
+        auth: sonoko_shoko::ShokoAuth::ApiKey("shoko-key".into()),
+        device: "sonoko".into(),
+    };
+    state.shoko = Some(std::sync::Arc::new(sonoko_shoko::ShokoClient::new(settings).unwrap()));
+    seed_anime(&state, 7, "Hoshizora Relay", Some("/api/v3/Image/abc")).await;
+    seed_anime(&state, 8, "No Poster", None).await;
+
+    assert_eq!(call(&state, "GET", "/p/MediaCover/anime/7/poster-250.jpg", &[], None).await.status, StatusCode::UNAUTHORIZED);
+    let with = cookie();
+    for _ in 0..2 {
+        let image = call(&state, "GET", "/p/MediaCover/anime/7/poster-250.jpg", &[("Cookie", &with)], None).await;
+        assert_eq!(image.status, StatusCode::OK);
+        assert_eq!(image.headers[header::CONTENT_TYPE], "image/png");
+        assert_eq!(image.body.as_bytes(), [1, 2, 3]);
+    }
+    let by_key = call(&state, "GET", &format!("/p/MediaCover/anime/7/poster.jpg?apikey={KEY}"), &[], None).await;
+    assert_eq!(by_key.status, StatusCode::OK);
+    assert_eq!(call(&state, "GET", "/p/MediaCover/anime/8/poster.jpg", &[("Cookie", &with)], None).await.status, StatusCode::NOT_FOUND);
+    // Fetched once (the mock expects one call), then read from disk.
+    shoko.verify().await;
+    let _ = std::fs::remove_dir_all(&state.media_dir);
+}
+
+#[tokio::test]
+async fn the_hub_sends_library_changes_to_the_browser() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+    seed_anime(&state, 7, "Hoshizora Relay", None).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = router(state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let _updates = spawn_live_updates(state.clone());
+
+    let http = reqwest::Client::new();
+    let refused = http.post(format!("http://{address}/signalr/messages/negotiate?negotiateVersion=1")).send().await.unwrap();
+    assert_eq!(refused.status(), 401);
+    let negotiated: Value = http
+        .post(format!("http://{address}/signalr/messages/negotiate?negotiateVersion=1&access_token={KEY}"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(negotiated["availableTransports"][0]["transport"], "WebSockets");
+    let token = negotiated["connectionToken"].as_str().unwrap();
+
+    let url = format!("ws://{address}/signalr/messages?id={token}&access_token={KEY}");
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    socket.send(Message::text("{\"protocol\":\"json\",\"version\":1}\u{1e}")).await.unwrap();
+    let mut next = async || -> Value {
+        loop {
+            let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.expect("a message").unwrap().unwrap();
+            if let Message::Text(text) = message {
+                return serde_json::from_str(text.trim_end_matches('\u{1e}')).unwrap();
+            }
+        }
+    };
+    assert_eq!(next().await, json!({}));
+    let hello = next().await;
+    assert_eq!(hello["arguments"][0]["name"], "version");
+    assert_eq!(hello["arguments"][0]["body"]["version"], "0.2.0");
+
+    state.library.add(7, AddOptions::default()).await.unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let message = next().await;
+        let body = &message["arguments"][0];
+        seen.push((body["name"].as_str().unwrap_or("").to_string(), body["body"]["action"].as_str().unwrap_or("").to_string()));
+        if body["name"] == "series" && body["body"]["action"] == "updated" {
+            assert_eq!(body["body"]["resource"]["title"], "Hoshizora Relay");
+            assert_eq!(body["version"], 5);
+            return;
+        }
+    }
+    panic!("no series update: {seen:?}");
+}

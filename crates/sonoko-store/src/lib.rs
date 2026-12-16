@@ -5,6 +5,7 @@
 
 mod library;
 mod mirror;
+mod ui;
 
 use std::path::Path;
 use std::str::FromStr;
@@ -19,6 +20,7 @@ use time::macros::format_description;
 pub use library::*;
 pub use mirror::*;
 pub use sqlx::{Error as SqlError, SqliteConnection, Transaction};
+pub use ui::*;
 
 #[derive(Debug, Error)]
 pub enum StoreError {

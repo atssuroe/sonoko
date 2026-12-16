@@ -254,6 +254,23 @@ impl ShokoClient {
         check(&route, response).await
     }
 
+    /// An image from Shoko's image API (`route` as [`crate::models::Image::route`] gives it): the bytes and their
+    /// content type, or `None` when Shoko has no such image.
+    pub async fn image(&self, route: &str) -> Result<Option<(Vec<u8>, String)>, ShokoError> {
+        let route = route.trim_start_matches('/');
+        let response = self.send(Method::GET, route, &[]).await?;
+        let status = response.status();
+        if status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(ShokoError::Status { status: status.as_u16(), route: route.to_string(), body: String::new() });
+        }
+        let kind =
+            response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).unwrap_or("image/jpeg").to_string();
+        Ok(Some((response.bytes().await?.to_vec(), kind)))
+    }
+
     /// The SignalR aggregate hub's URL for the given feeds, as a WebSocket URL carrying the API key.
     pub async fn aggregate_hub_url(&self, feeds: &[&str]) -> Result<Url, ShokoError> {
         let key = self.api_key().await?;

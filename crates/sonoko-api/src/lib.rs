@@ -1,28 +1,38 @@
-//! Sonoko's HTTP API. Routes live under `/api/v3` and follow Sonarr's shapes
-//! where Sonarr has the same resource, so the ported UI works unchanged.
+//! Sonoko's HTTP API and web UI. API routes live under `/api/v3` and follow Sonarr's shapes where Sonarr has the
+//! same resource, so the ported UI works with few changes.
 //!
-//! Every `/api` route needs the API key, sent as the `X-Api-Key` header or the
-//! `apikey` query parameter. `/ping` is open, for container health checks, and
-//! so is `/`, the read-only franchise view, which holds no data itself.
+//! Every `/api` route needs the API key, sent as the `X-Api-Key` header or the `apikey` query parameter. `/ping` is
+//! open, for container health checks. The UI's pages need a session cookie, set by signing in with the API key
+//! (see [`ui`]); its scripts and images are open, as in Sonarr.
 
+mod app;
+mod commands;
+mod hub;
 mod series;
+pub mod ui;
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::Html;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::json;
-use sonoko_library::Library;
+use sonoko_library::{Library, LibraryEvent};
 use sonoko_mirror::{Fetcher, StatusBoard};
 use sonoko_shoko::ShokoClient;
 use sonoko_store::Store;
+use tokio::task::JoinHandle;
 use tower_http::trace::TraceLayer;
+
+pub use commands::Commands;
+pub use hub::Hub;
+pub use ui::UiSource;
 
 /// Facts about this process, fixed at start.
 #[derive(Debug, Clone)]
@@ -37,13 +47,39 @@ pub struct AppInfo {
 pub struct AppState {
     pub store: Store,
     pub library: Library,
-    /// Shoko, when configured: for AniDB search.
+    /// Shoko, when configured: for AniDB search, posters and refreshes.
     pub shoko: Option<Arc<ShokoClient>>,
     /// Asks Shoko for anime it has not cached, when configured.
     pub fetcher: Option<Fetcher>,
     pub status: StatusBoard,
     pub info: Arc<AppInfo>,
     pub api_key: Arc<str>,
+    /// Where the web UI's files come from.
+    pub ui: UiSource,
+    /// Where posters fetched from Shoko are kept.
+    pub media_dir: PathBuf,
+    /// Live updates to the browsers.
+    pub hub: Hub,
+    pub commands: Commands,
+}
+
+impl AppState {
+    /// A state with the defaults for everything beyond the essentials.
+    pub fn new(store: Store, library: Library, status: StatusBoard, info: AppInfo, api_key: &str, media_dir: PathBuf) -> Self {
+        Self {
+            store,
+            library,
+            shoko: None,
+            fetcher: None,
+            status,
+            info: Arc::new(info),
+            api_key: Arc::from(api_key),
+            ui: UiSource::default(),
+            media_dir,
+            hub: Hub::new(),
+            commands: Commands::default(),
+        }
+    }
 }
 
 /// The whole HTTP app, mounted under the URL base.
@@ -61,12 +97,104 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/override/{id}", delete(series::delete_override))
         .route("/api/v3/episode", get(series::episodes))
         .route("/api/v3/episode/monitor", put(series::monitor_episodes))
+        .route("/api/v3/command", get(commands::list).post(commands::start))
+        .route("/api/v3/command/{id}", get(commands::get_one))
+        .route("/api/v3/localization", get(app::localization))
+        .route("/api/v3/localization/language", get(app::localization_language))
+        .route("/api/v3/language", get(app::languages))
+        .route("/api/v3/settings/{section}", get(app::get_section).put(app::put_section))
+        .route("/api/v3/tag", get(app::tags).post(app::add_tag))
+        .route("/api/v3/tag/detail", get(app::tag_details))
+        .route("/api/v3/tag/{id}", put(app::edit_tag).delete(app::delete_tag))
+        .route("/api/v3/customFilter", get(app::custom_filters).post(app::add_custom_filter))
+        .route("/api/v3/customFilter/{id}", put(app::edit_custom_filter).delete(app::delete_custom_filter))
+        .route("/api/v3/qualityprofile", get(app::quality_profiles))
+        .route("/api/v3/indexerFlag", get(app::empty_list))
+        .route("/api/v3/diskspace", get(app::empty_list))
+        .route("/api/v3/queue/status", get(app::queue_status))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key));
-    let app = Router::new().route("/ping", get(ping)).route("/", get(view)).merge(api).fallback(not_found).with_state(state.clone());
+    let app = Router::new()
+        .route("/ping", get(ping))
+        .route("/login", get(ui::login_page).post(ui::login))
+        .route("/logout", get(ui::logout))
+        .route("/initialize.json", get(ui::initialize))
+        .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
+        .route("/signalr/messages/negotiate", post(hub::negotiate))
+        .route("/signalr/messages", get(hub::connect))
+        .merge(api)
+        .fallback(fallback)
+        .with_state(state.clone());
     let base = state.info.url_base.trim_end_matches('/');
-    // `nest` answers `/base` but not `/base/`; the view is served at both.
-    let app = if base.is_empty() { app } else { Router::new().route(&format!("{base}/"), get(view)).nest(base, app) };
+    // `nest` answers `/base` but not `/base/`; the app is served at both.
+    let app = if base.is_empty() {
+        app
+    } else {
+        Router::new().route(&format!("{base}/"), get(ui::shell).with_state(state.clone())).nest(base, app)
+    };
     app.layer(TraceLayer::new_for_http())
+}
+
+/// Unknown API routes are JSON 404s; every other GET is a file of the UI or one of its pages.
+async fn fallback(state: State<AppState>, request: Request) -> Response {
+    let path = request.uri().path().to_string();
+    if path.starts_with("/api/") || path == "/api" {
+        return not_found().await;
+    }
+    if request.method() != Method::GET && request.method() != Method::HEAD {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let looks_like_file = path.rsplit('/').next().is_some_and(|name| name.contains('.'));
+    if looks_like_file || path.starts_with("/assets/") || path.starts_with("/Content/") {
+        return ui::asset(state, request.uri().clone()).await;
+    }
+    let headers = request.headers().clone();
+    ui::shell(state, headers, request).await
+}
+
+/// Sends the library's changes to the browsers, a burst at a time.
+pub fn spawn_live_updates(state: AppState) -> JoinHandle<()> {
+    let mut events = state.library.subscribe();
+    tokio::spawn(async move {
+        loop {
+            let first = match events.recv().await {
+                Ok(event) => Some(event),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            };
+            let mut burst: Vec<Option<LibraryEvent>> = vec![first];
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+            while let Ok(Ok(event)) = tokio::time::timeout_at(deadline, events.recv()).await {
+                burst.push(Some(event));
+            }
+            publish(&state, burst).await;
+        }
+    })
+}
+
+async fn publish(state: &AppState, burst: Vec<Option<LibraryEvent>>) {
+    // A missed event or a status refresh touches any franchise: the browsers reload the list.
+    if burst.iter().any(|event| matches!(event, None | Some(LibraryEvent::StatusRefreshed))) {
+        state.hub.send("series", "sync", json!({}));
+    }
+    let mut changed: Vec<i64> = Vec::new();
+    let mut removed: Vec<i64> = Vec::new();
+    for event in burst.into_iter().flatten() {
+        match event {
+            LibraryEvent::Changed(id) if !changed.contains(&id) => changed.push(id),
+            LibraryEvent::Removed(id) if !removed.contains(&id) => removed.push(id),
+            _ => {}
+        }
+    }
+    for id in removed {
+        state.hub.send("series", "deleted", json!({ "id": id }));
+    }
+    for id in changed {
+        match series::series_detail(state, id).await {
+            Ok(Some(resource)) => state.hub.send("series", "updated", json!(resource)),
+            Ok(None) => state.hub.send("series", "deleted", json!({ "id": id })),
+            Err(_) => tracing::warn!(id, "could not send a franchise update"),
+        }
+    }
 }
 
 async fn require_api_key(State(state): State<AppState>, request: Request, next: Next) -> Response {
@@ -82,7 +210,7 @@ async fn require_api_key(State(state): State<AppState>, request: Request, next: 
     }
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -93,35 +221,52 @@ async fn ping() -> Json<serde_json::Value> {
     Json(json!({ "status": "OK" }))
 }
 
-/// The read-only franchise view. It asks for the API key and reads everything through the API.
-async fn view() -> Html<&'static str> {
-    Html(include_str!("view.html"))
-}
-
 async fn not_found() -> Response {
     (StatusCode::NOT_FOUND, Json(json!({ "message": "NotFound" }))).into_response()
 }
 
+/// Sonarr's status resource, plus Shoko's connection and the mirror's counts.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SystemStatus {
     app_name: &'static str,
     instance_name: &'static str,
     version: String,
-    start_time: String,
+    build_time: String,
+    is_debug: bool,
+    is_production: bool,
+    is_admin: bool,
+    is_user_interactive: bool,
+    startup_path: String,
     app_data: String,
-    url_base: String,
     os_name: &'static str,
+    os_version: String,
+    is_net_core: bool,
+    is_linux: bool,
+    is_osx: bool,
+    is_windows: bool,
+    is_docker: bool,
+    is_containerized: bool,
+    mode: &'static str,
+    branch: &'static str,
+    authentication: &'static str,
+    sqlite_version: String,
+    migration_version: i64,
+    url_base: String,
     runtime_name: &'static str,
+    runtime_version: String,
+    start_time: String,
+    package_version: String,
+    package_author: &'static str,
+    package_update_mechanism: &'static str,
+    package_update_mechanism_message: &'static str,
     database_type: &'static str,
     database_version: String,
     schema_version: i64,
-    authentication: &'static str,
     shoko: sonoko_mirror::ShokoStatus,
     mirror: sonoko_store::MirrorCounts,
 }
 
-/// An error answer: `{"message": ...}` plus any extra fields.
 struct ApiError {
     status: StatusCode,
     body: serde_json::Map<String, serde_json::Value>,
@@ -175,19 +320,44 @@ impl From<sonoko_store::SqlError> for ApiError {
 
 async fn system_status(State(state): State<AppState>) -> Result<Json<SystemStatus>, ApiError> {
     let database_version = state.store.sqlite_version().await?;
+    let schema_version = state.store.schema_version().await?;
+    let containerized = std::path::Path::new("/.dockerenv").exists() || std::env::var_os("container").is_some();
+    let startup_path = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.display().to_string())).unwrap_or_default();
     Ok(Json(SystemStatus {
         app_name: "Sonoko",
         instance_name: "Sonoko",
         version: state.info.version.clone(),
-        start_time: state.info.start_time.clone(),
+        build_time: state.info.start_time.clone(),
+        is_debug: cfg!(debug_assertions),
+        is_production: !cfg!(debug_assertions),
+        is_admin: false,
+        is_user_interactive: false,
+        startup_path,
         app_data: state.info.app_data.clone(),
-        url_base: state.info.url_base.clone(),
         os_name: std::env::consts::OS,
+        os_version: String::new(),
+        is_net_core: false,
+        is_linux: cfg!(target_os = "linux"),
+        is_osx: cfg!(target_os = "macos"),
+        is_windows: cfg!(windows),
+        is_docker: containerized,
+        is_containerized: containerized,
+        mode: "console",
+        branch: "main",
+        authentication: "forms",
+        sqlite_version: database_version.clone(),
+        migration_version: schema_version,
+        url_base: state.info.url_base.clone(),
         runtime_name: "rust",
+        runtime_version: String::new(),
+        start_time: state.info.start_time.clone(),
+        package_version: state.info.version.clone(),
+        package_author: "Sonoko",
+        package_update_mechanism: "external",
+        package_update_mechanism_message: "",
         database_type: "sqLite",
         database_version,
-        schema_version: state.store.schema_version().await?,
-        authentication: "apikey",
+        schema_version,
         shoko: state.status.snapshot(),
         mirror: state.store.mirror_counts().await?,
     }))

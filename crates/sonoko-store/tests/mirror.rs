@@ -47,7 +47,7 @@ fn file(id: i64, locations: &[i64], episodes: &[(i64, i64)]) -> FileRow {
 #[tokio::test]
 async fn migrates_and_counts_an_empty_mirror() {
     let store = Store::open_in_memory().await.unwrap();
-    assert_eq!(store.schema_version().await.unwrap(), 2);
+    assert_eq!(store.schema_version().await.unwrap(), 3);
     assert_eq!(store.mirror_counts().await.unwrap(), MirrorCounts::default());
 }
 
@@ -62,7 +62,7 @@ async fn opens_a_file_database_in_wal_mode() {
     drop(store);
     // Opening again re-runs no migration.
     let again = Store::open(&path).await.unwrap();
-    assert_eq!(again.schema_version().await.unwrap(), 2);
+    assert_eq!(again.schema_version().await.unwrap(), 3);
     again.pool().close().await;
     std::fs::remove_dir_all(&dir).unwrap();
 }

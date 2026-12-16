@@ -17,7 +17,7 @@ use sonoko_franchise::{
 };
 use sonoko_store::{FranchiseEdit, NewEntry, SqliteConnection, Store, StoreError};
 use thiserror::Error;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, broadcast};
 use tracing::{info, warn};
 
 pub use sonoko_franchise::{Layout as FranchiseLayout, OverrideAction as Action};
@@ -170,6 +170,17 @@ impl OverrideSet {
     }
 }
 
+/// What changed in the library, for live updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryEvent {
+    /// A franchise was created or its layout, settings or episodes changed.
+    Changed(i64),
+    /// A franchise was merged away or deleted.
+    Removed(i64),
+    /// Episode statuses were recomputed (files came or went): any franchise's counts may differ.
+    StatusRefreshed,
+}
+
 /// The id used for a franchise's title override, applied after every stored override.
 const TITLE_OVERRIDE_ID: i64 = i64::MAX;
 
@@ -179,6 +190,7 @@ pub struct Library {
     store: Store,
     policy: Arc<Policy>,
     lock: Arc<Mutex<()>>,
+    events: broadcast::Sender<LibraryEvent>,
 }
 
 enum Target {
@@ -188,7 +200,18 @@ enum Target {
 
 impl Library {
     pub fn new(store: Store) -> Self {
-        Self { store, policy: Arc::new(Policy::default()), lock: Arc::new(Mutex::new(())) }
+        let (events, _) = broadcast::channel(256);
+        Self { store, policy: Arc::new(Policy::default()), lock: Arc::new(Mutex::new(())), events }
+    }
+
+    /// Live changes to the library. A receiver that falls behind misses events (and should reload everything).
+    pub fn subscribe(&self) -> broadcast::Receiver<LibraryEvent> {
+        self.events.subscribe()
+    }
+
+    fn emit(&self, event: LibraryEvent) {
+        // Nobody listening is fine.
+        let _ = self.events.send(event);
     }
 
     pub fn store(&self) -> &Store {
@@ -332,6 +355,7 @@ impl Library {
     async fn refresh_status_locked(&self) -> Result<()> {
         let mut conn = self.store.pool().acquire().await?;
         sonoko_store::refresh_episode_status(&mut conn, &today()).await?;
+        self.emit(LibraryEvent::StatusRefreshed);
         Ok(())
     }
 
@@ -421,6 +445,7 @@ impl Library {
             sonoko_store::edit_franchise(&mut tx, franchise_id, &edit).await?;
             tx.commit().await?;
         }
+        self.emit(LibraryEvent::Changed(franchise_id));
         if edit.title_override.is_some() {
             self.recompute(franchise_id).await?;
         }
@@ -433,6 +458,9 @@ impl Library {
         let mut tx = self.store.begin().await?;
         let deleted = sonoko_store::delete_franchise(&mut tx, franchise_id).await?;
         tx.commit().await?;
+        if deleted {
+            self.emit(LibraryEvent::Removed(franchise_id));
+        }
         Ok(deleted)
     }
 
@@ -558,6 +586,10 @@ impl Library {
                 continue;
             }
             tx.commit().await?;
+            for &gone in &merged {
+                self.emit(LibraryEvent::Removed(gone));
+            }
+            self.emit(LibraryEvent::Changed(id));
             return Ok(Outcome { franchise_id: id, created: created && merged.is_empty(), missing: layout.missing, merged, removed });
         }
         Err(LibraryError::Invalid("franchise layout did not settle after merges".into()))
