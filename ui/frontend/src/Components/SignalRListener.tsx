@@ -274,6 +274,11 @@ function SignalRListener() {
         repopulatePage('seriesUpdated');
       } else if (body.action === 'deleted') {
         removeQueryClientItem(queryClient, ['/series'], body.resource.id);
+      } else if (body.action === 'sync') {
+        // Sonoko: many franchises changed at once (a bulk recompute, or missed updates).
+        queryClient.invalidateQueries({ queryKey: ['/series'] });
+        queryClient.invalidateQueries({ queryKey: ['/episode'] });
+        repopulatePage('seriesUpdated');
       }
 
       return;
@@ -329,12 +334,12 @@ function SignalRListener() {
   useEffect(() => {
     console.log('[signalR] starting');
 
-    const url = `${window.Sonarr.urlBase}/signalr/messages`;
+    const url = `${window.Sonoko.urlBase}/signalr/messages`;
 
     connection.current = new HubConnectionBuilder()
       .configureLogging(new SignalRLogger(LogLevel.Information))
       .withUrl(
-        `${url}?access_token=${encodeURIComponent(window.Sonarr.apiKey)}`
+        `${url}?access_token=${encodeURIComponent(window.Sonoko.apiKey)}`
       )
       .withAutomaticReconnect({
         nextRetryDelayInMilliseconds: (retryContext) => {

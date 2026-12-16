@@ -1,34 +1,75 @@
+// Sonoko: Add New searches Shoko's AniDB titles, previews the franchise layout, then adds the franchise.
 import { useQueryClient } from '@tanstack/react-query';
-import AddSeries from 'AddSeries/AddSeries';
-import { AddSeriesOptions } from 'AddSeries/addSeriesOptionsStore';
 import useApiMutation, {
   addOrUpdateQueryClientItem,
 } from 'Helpers/Hooks/useApiMutation';
 import useApiQuery from 'Helpers/Hooks/useApiQuery';
-import Language from 'Language/Language';
-import Series from 'Series/Series';
+import Series, { AirRange, Image, MonitorNewEntries } from 'Series/Series';
 
-interface AddSeriesPayload
-  extends AddSeries,
-    Omit<
-      AddSeriesOptions,
-      'monitor' | 'searchForMissingEpisodes' | 'searchForCutoffUnmetEpisodes'
-    > {
-  language: Language;
+/** One AniDB anime from the lookup. */
+export interface LookupResult {
+  aid: number;
+  title: string;
+  kind?: string | null;
+  year?: number | null;
+  startDate?: string | null;
+  episodeCount?: number | null;
+  /** Sonoko's mirror holds it, so the layout can be previewed. */
+  cached: boolean;
+  /** It is in Shoko's collection. */
+  collected: boolean;
+  /** The franchise already holding it. */
+  seriesId?: number | null;
+  seriesTitleSlug?: string | null;
+  overview?: string | null;
+  images: Image[];
 }
 
-const DEFAULT_SERIES: AddSeries[] = [];
+export interface PreviewEntry {
+  aid: number;
+  seasonNumber: number;
+  title?: string | null;
+  kind?: string | null;
+  relationBadge?: string | null;
+  mainLineSeason?: number | null;
+  hidden: boolean;
+  airRange?: AirRange | null;
+}
 
-export const useLookupSeries = (
-  query: string,
-  language: Language,
-  isEnabled = true
-) => {
-  const result = useApiQuery<AddSeries[]>({
+/** The franchise an anime would land in, before it is added. */
+export interface FranchisePreview {
+  aid: number;
+  title: string;
+  seasons: PreviewEntry[];
+  links: { aid: number; relatedAid: number; type: string }[];
+  /** Related anime Sonoko does not have yet; adding asks Shoko for them. */
+  missing: number[];
+  needsReview: boolean;
+  /** The franchise it already belongs to. */
+  seriesId?: number | null;
+}
+
+export interface AddFranchisePayload {
+  aid: number;
+  monitored: boolean;
+  monitorNewEntries: MonitorNewEntries;
+  tags: number[];
+}
+
+/** What adding answers when Shoko first has to fetch the anime. */
+export interface AddFranchiseQueued {
+  message: string;
+  aid: number;
+  requested: boolean;
+}
+
+const DEFAULT_RESULTS: LookupResult[] = [];
+
+export const useLookupSeries = (query: string, isEnabled = true) => {
+  const result = useApiQuery<LookupResult[]>({
     path: '/series/lookup',
     queryParams: {
       term: query,
-      language: language.id,
     },
     queryOptions: {
       enabled: isEnabled && !!query,
@@ -39,30 +80,46 @@ export const useLookupSeries = (
 
   return {
     ...result,
-    data: result.data ?? DEFAULT_SERIES,
+    data: result.data ?? DEFAULT_RESULTS,
   };
+};
+
+export const useFranchisePreview = (aid: number, isEnabled = true) => {
+  return useApiQuery<FranchisePreview>({
+    path: '/series/preview',
+    queryParams: { aid },
+    queryOptions: {
+      enabled: isEnabled,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+  });
 };
 
 export const useAddSeries = () => {
   const queryClient = useQueryClient();
 
-  const { isPending, error, mutate } = useApiMutation<Series, AddSeriesPayload>(
-    {
-      path: '/series',
-      method: 'POST',
-      mutationOptions: {
-        onSuccess: (newSeries) => {
+  const { isPending, error, mutate, data } = useApiMutation<
+    Series | AddFranchiseQueued,
+    AddFranchisePayload
+  >({
+    path: '/series',
+    method: 'POST',
+    mutationOptions: {
+      onSuccess: (added) => {
+        if ('id' in added) {
           queryClient.setQueryData<Series[]>(['/series'], (oldSeries = []) =>
-            addOrUpdateQueryClientItem(oldSeries, newSeries, 'id')
+            addOrUpdateQueryClientItem(oldSeries, added, 'id')
           );
-        },
+        }
       },
-    }
-  );
+    },
+  });
 
   return {
     isAdding: isPending,
     addError: error,
     addSeries: mutate,
+    added: data,
   };
 };

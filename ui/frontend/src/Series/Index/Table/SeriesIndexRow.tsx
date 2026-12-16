@@ -574,7 +574,7 @@ function SeriesIndexRow(props: SeriesIndexRowProps) {
         if (name === 'seasonType') {
           return (
             <VirtualTableRowCell key={name} className={styles[name]}>
-              {seasonTypes.find((s) => s.type === seasonType)?.name ??
+              {seasonTypes?.find((s) => s.type === seasonType)?.name ??
                 seasonType}
             </VirtualTableRowCell>
           );

@@ -1,12 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import SeriesMonitorNewItemsOptionsPopoverContent from 'AddSeries/SeriesMonitorNewItemsOptionsPopoverContent';
+// Sonoko: a franchise's settings. Sonarr's path, quality profile, series type and season type have no use here.
+import React, { useCallback, useEffect, useMemo } from 'react';
 import Form from 'Components/Form/Form';
 import FormInput from 'Components/Form/FormInput';
-import FormInputButton from 'Components/Form/FormInputButton';
 import FormInputHelpText from 'Components/Form/FormInputHelpText';
 import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
-import Icon from 'Components/Icon';
 import Button from 'Components/Link/Button';
 import SpinnerErrorButton from 'Components/Link/SpinnerErrorButton';
 import ModalBody from 'Components/Modal/ModalBody';
@@ -14,27 +12,17 @@ import ModalContent from 'Components/Modal/ModalContent';
 import ModalFooter from 'Components/Modal/ModalFooter';
 import ModalHeader from 'Components/Modal/ModalHeader';
 import PendingChangesModal from 'Components/Modal/PendingChangesModal';
-import Popover from 'Components/Tooltip/Popover';
 import useModalCloseGuard from 'Helpers/Hooks/useModalCloseGuard';
 import { usePendingChangesStore } from 'Helpers/Hooks/usePendingChangesStore';
 import usePrevious from 'Helpers/Hooks/usePrevious';
 import useUnsavedChanges from 'Helpers/Hooks/useUnsavedChanges';
-import {
-  icons,
-  inputTypes,
-  kinds,
-  sizes,
-  tooltipPositions,
-} from 'Helpers/Props';
-import MoveSeriesModal from 'Series/MoveSeries/MoveSeriesModal';
-import Series, { Statistics } from 'Series/Series';
-import SeriesMovePending from 'Series/SeriesMovePending';
+import { inputTypes, kinds, sizes } from 'Helpers/Props';
+import { monitorNewEntriesOptions } from 'Series/Franchise/franchise';
+import Series from 'Series/Series';
 import { useSaveSeries, useSingleSeries } from 'Series/useSeries';
 import { InputChanged } from 'typings/inputs';
 import selectSettings from 'Utilities/selectSettings';
 import translate from 'Utilities/String/translate';
-import RootFolderModal from './RootFolder/RootFolderModal';
-import { RootFolderUpdated } from './RootFolder/RootFolderModalContent';
 import styles from './EditSeriesModalContent.module.css';
 
 export interface EditSeriesModalContentProps {
@@ -53,21 +41,10 @@ function EditSeriesModalContent({
   const {
     title,
     monitored,
-    monitorNewItems,
-    seasonFolder,
-    qualityProfileId,
-    seriesType,
-    seasonType,
-    seasonTypes,
-    language,
-    path,
-    pendingPath,
+    monitorNewEntries = 'all',
+    titleOverride,
     tags,
-    rootFolderPath: initialRootFolderPath,
-    statistics = {} as Statistics,
   } = series;
-
-  const { episodeFileCount = 0 } = statistics;
 
   const { pendingChanges, setPendingChange, hasPendingChanges } =
     usePendingChangesStore<Series>({}, series);
@@ -78,13 +55,6 @@ function EditSeriesModalContent({
 
   useModalCloseGuard(onClose);
 
-  const [isRootFolderModalOpen, setIsRootFolderModalOpen] = useState(false);
-  const [rootFolderPath, setRootFolderPath] = useState(initialRootFolderPath);
-  const isPathChanging = !!(
-    pendingChanges.path && path !== pendingChanges.path
-  );
-  const [isConfirmMoveModalOpen, setIsConfirmMoveModalOpen] = useState(false);
-
   const { saveSeries, isSaving, saveError } = useSaveSeries();
   const wasSaving = usePrevious(isSaving);
 
@@ -92,13 +62,8 @@ function EditSeriesModalContent({
     return selectSettings(
       {
         monitored,
-        monitorNewItems,
-        seasonFolder,
-        qualityProfileId,
-        seriesType,
-        seasonType,
-        language,
-        path,
+        monitorNewEntries,
+        titleOverride: titleOverride ?? '',
         tags,
       },
       pendingChanges,
@@ -106,13 +71,8 @@ function EditSeriesModalContent({
     );
   }, [
     monitored,
-    monitorNewItems,
-    seasonFolder,
-    qualityProfileId,
-    seriesType,
-    seasonType,
-    language,
-    path,
+    monitorNewEntries,
+    titleOverride,
     tags,
     pendingChanges,
     saveError,
@@ -126,59 +86,11 @@ function EditSeriesModalContent({
     [setPendingChange]
   );
 
-  const handleRootFolderPress = useCallback(() => {
-    setIsRootFolderModalOpen(true);
-  }, []);
-
-  const handleRootFolderModalClose = useCallback(() => {
-    setIsRootFolderModalOpen(false);
-  }, []);
-
-  const handleRootFolderChange = useCallback(
-    ({
-      path: newPath,
-      rootFolderPath: newRootFolderPath,
-    }: RootFolderUpdated) => {
-      setIsRootFolderModalOpen(false);
-      setRootFolderPath(newRootFolderPath);
-      handleInputChange({ name: 'path', value: newPath });
-    },
-    [handleInputChange]
-  );
-
-  const handleCancelPress = useCallback(() => {
-    setIsConfirmMoveModalOpen(false);
-  }, []);
-
   const handleSavePress = useCallback(() => {
-    if (isPathChanging && !isConfirmMoveModalOpen) {
-      setIsConfirmMoveModalOpen(true);
-    } else {
-      setIsConfirmMoveModalOpen(false);
-
-      saveSeries({
-        ...series,
-        ...pendingChanges,
-      });
-    }
-  }, [
-    series,
-    isPathChanging,
-    isConfirmMoveModalOpen,
-    pendingChanges,
-    saveSeries,
-  ]);
-
-  const handleMoveSeriesPress = useCallback(() => {
-    setIsConfirmMoveModalOpen(false);
-
-    saveSeries(
-      {
-        ...series,
-        ...pendingChanges,
-      },
-      true
-    );
+    saveSeries({
+      ...series,
+      ...pendingChanges,
+    });
   }, [series, pendingChanges, saveSeries]);
 
   useEffect(() => {
@@ -196,7 +108,7 @@ function EditSeriesModalContent({
           <FormRow size={sizes.MEDIUM}>
             <FormLabel>{translate('Monitored')}</FormLabel>
 
-            <FormInputHelpText text={translate('MonitoredEpisodesHelpText')} />
+            <FormInputHelpText text={translate('MonitoredFranchiseHelpText')} />
             <FormInput
               type={inputTypes.CHECK}
               name="monitored"
@@ -206,123 +118,26 @@ function EditSeriesModalContent({
           </FormRow>
 
           <FormRow size={sizes.MEDIUM}>
-            <FormLabel>
-              {translate('MonitorNewSeasons')}
-              <Popover
-                anchor={<Icon className={styles.labelIcon} name={icons.INFO} />}
-                title={translate('MonitorNewSeasons')}
-                body={<SeriesMonitorNewItemsOptionsPopoverContent />}
-                position={tooltipPositions.RIGHT}
-              />
-            </FormLabel>
+            <FormLabel>{translate('MonitorNewEntries')}</FormLabel>
 
-            <FormInputHelpText text={translate('MonitorNewSeasonsHelpText')} />
+            <FormInputHelpText text={translate('MonitorNewEntriesHelpText')} />
             <FormInput
-              type={inputTypes.MONITOR_NEW_ITEMS_SELECT}
-              name="monitorNewItems"
-              {...settings.monitorNewItems}
+              type={inputTypes.SELECT}
+              name="monitorNewEntries"
+              values={monitorNewEntriesOptions()}
+              {...settings.monitorNewEntries}
               onChange={handleInputChange}
             />
           </FormRow>
 
           <FormRow size={sizes.MEDIUM}>
-            <FormLabel>{translate('UseSeasonFolder')}</FormLabel>
+            <FormLabel>{translate('TitleOverride')}</FormLabel>
 
-            <FormInputHelpText text={translate('UseSeasonFolderHelpText')} />
+            <FormInputHelpText text={translate('TitleOverrideHelpText')} />
             <FormInput
-              type={inputTypes.CHECK}
-              name="seasonFolder"
-              {...settings.seasonFolder}
-              onChange={handleInputChange}
-            />
-          </FormRow>
-
-          <FormRow size={sizes.MEDIUM}>
-            <FormLabel>{translate('QualityProfile')}</FormLabel>
-
-            <FormInput
-              type={inputTypes.QUALITY_PROFILE_SELECT}
-              name="qualityProfileId"
-              {...settings.qualityProfileId}
-              onChange={handleInputChange}
-            />
-          </FormRow>
-
-          <FormRow size={sizes.MEDIUM}>
-            <FormLabel>{translate('SeriesType')}</FormLabel>
-
-            <FormInputHelpText text={translate('SeriesTypesHelpText')} />
-            <FormInput
-              type={inputTypes.SERIES_TYPE_SELECT}
-              name="seriesType"
-              {...settings.seriesType}
-              onChange={handleInputChange}
-            />
-          </FormRow>
-
-          <FormRow size={sizes.MEDIUM}>
-            <FormLabel>{translate('Language')}</FormLabel>
-
-            <FormInputHelpText text={translate('SeriesLanguageHelpText')} />
-            <FormInput
-              type={inputTypes.LANGUAGE_SELECT}
-              name="language"
-              {...settings.language}
-              onChange={handleInputChange}
-            />
-          </FormRow>
-
-          <FormRow size={sizes.MEDIUM}>
-            <FormLabel>{translate('SeasonType')}</FormLabel>
-
-            <FormInputHelpText text={translate('SeasonTypeHelpText')} />
-            <FormInputHelpText
-              text={
-                !seasonTypes.length || episodeFileCount > 0
-                  ? translate('SeasonTypeHelpTextWarning')
-                  : undefined
-              }
-              isWarning={true}
-            />
-            <FormInput
-              type={inputTypes.SEASON_TYPE_SELECT}
-              name="seasonType"
-              {...settings.seasonType}
-              seasonTypes={seasonTypes}
-              isDisabled={!seasonTypes.length || episodeFileCount > 0}
-              includeNoChange={false}
-              includeMixed={false}
-              onChange={handleInputChange}
-            />
-          </FormRow>
-
-          <FormRow size={sizes.MEDIUM}>
-            <FormLabel>
-              {translate('Path')}
-
-              {pendingPath ? (
-                <SeriesMovePending
-                  className={styles.labelIcon}
-                  pendingPath={pendingPath}
-                />
-              ) : null}
-            </FormLabel>
-
-            <FormInput
-              type={inputTypes.PATH}
-              name="path"
-              {...settings.path}
-              buttons={[
-                <FormInputButton
-                  key="fileBrowser"
-                  kind={kinds.DEFAULT}
-                  title={translate('RootFolder')}
-                  onPress={handleRootFolderPress}
-                >
-                  <Icon name={icons.ROOT_FOLDER} />
-                </FormInputButton>,
-              ]}
-              includeFiles={false}
+              type={inputTypes.TEXT}
+              name="titleOverride"
+              {...settings.titleOverride}
               onChange={handleInputChange}
             />
           </FormRow>
@@ -359,24 +174,6 @@ function EditSeriesModalContent({
           {translate('Save')}
         </SpinnerErrorButton>
       </ModalFooter>
-
-      <RootFolderModal
-        isOpen={isRootFolderModalOpen}
-        seriesId={seriesId}
-        languageId={settings.language.value.id}
-        rootFolderPath={rootFolderPath}
-        onSavePress={handleRootFolderChange}
-        onModalClose={handleRootFolderModalClose}
-      />
-
-      <MoveSeriesModal
-        originalPath={path}
-        destinationPath={pendingChanges.path}
-        isOpen={isConfirmMoveModalOpen}
-        onModalClose={handleCancelPress}
-        onSavePress={handleSavePress}
-        onMoveSeriesPress={handleMoveSeriesPress}
-      />
 
       <PendingChangesModal {...pendingChangesModalProps} />
     </ModalContent>

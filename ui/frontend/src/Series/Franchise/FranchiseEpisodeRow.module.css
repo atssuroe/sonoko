@@ -1,0 +1,35 @@
+.monitored {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  width: 42px;
+}
+
+.episodeNumber {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  width: 80px;
+}
+
+.title {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  white-space: nowrap;
+}
+
+.status {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  width: 150px;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.duplicate {
+  composes: label from 'Components/Label.module.css';
+
+  margin: 0;
+}

@@ -13,7 +13,7 @@ function TheTvdb() {
       <img
         alt=""
         className={styles.image}
-        src={`${window.Sonarr.urlBase}/Content/Images/thetvdb-${theme}.png`}
+        src={`${window.Sonoko.urlBase}/Content/Images/thetvdb-${theme}.png`}
       />
 
       <div className={styles.info}>

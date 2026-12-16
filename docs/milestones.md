@@ -10,7 +10,7 @@ the intended plan differs.
 | Plugin | `Shoko.Plugin.Sonoko`: filtered related-anime fetching, `franchise-graph`, `fetch`, settings page | Done (v0.1.0) |
 | **M0** | Workspace, Shoko adapter, schema, initial mirror, live sync, server shell | **Done** |
 | **M1** | Franchise engine (pure, golden-file tests first), franchises in the database, the Sonarr-shaped series / episode API and a small read-only franchise view | **Done** |
-| UI | Port of Sonarr's React UI onto the series / episode API (library, franchise page, add flow, overrides) | Next |
+| **UI** | Port of Sonarr's React UI onto the series / episode API: library, franchise page, add flow with layout preview | **Done** (the layout / override editor is next) |
 | M2 | Settings in the app (Shoko, Prowlarr, clients, path maps; secrets encrypted), quality profiles and custom formats imported from Sonarr, the job table and worker lanes | |
 | M3 | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | |
 | M4 | SABnzbd and qBittorrent, hand-off into Shoko folders, verification via `release:saved`, queue, history, duplicates | |
@@ -96,3 +96,43 @@ database and a policy editor (the engine's defaults apply, with a per-franchise 
 episode monitoring carried over when two franchises merge (the merged-away franchise's episode states are rebuilt
 from its entries' monitoring); adding an anime Shoko has not cached in one step (Sonoko asks Shoko for it and the
 user adds it again once it arrives); posters.
+
+## UI: Sonarr's web UI, ported
+
+**Scope**
+
+- `ui/`: Sonarr's React front end (upstream `develop` at `5c6c271`, recorded in `ui/UPSTREAM.md`), rebranded
+  (name, logo, icons, placeholder art, links) and stripped to the pages Sonoko has a job for now: Series (the
+  franchise library), Add New, Settings (Tags, UI) and System Status. Sonarr's other pages stay in the tree
+  unrouted, ready for the milestones that give them a backend; Library Import is deleted (the Shoko mirror replaces
+  it, as the bible says).
+- The franchise page (bible table "Franchise page, mapped from Sonarr's series page"): entry panels with the AniDB
+  title, kind and relation badges, air range, main-line season, progress badge and AniDB / Shoko links; regular
+  episodes, then an **Extras** group for specials, credits, trailers and the rest; AniDB numbers in `#` and an
+  optional absolute-number column; **Refresh from Shoko**, **Open in Shoko**, **Newest first / Oldest first** (saved
+  per franchise, defaulting to the UI setting `franchiseSort`), Edit (monitoring, new-entry monitoring, title,
+  tags) and Delete (Sonoko only). Search, rename, manage episodes and history are gone until their milestones.
+- Add New searches the mirror and Shoko's AniDB titles, previews the layout the anime would join, and adds it
+  (or asks Shoko to fetch it first).
+- `sonoko-api`: the routes the UI boots from (`initialize.json`, localization, settings sections, tags, custom
+  filters, quality profile and other stubs), sign-in with the API key and a session cookie, the UI served from the
+  binary, Sonarr's save routes (`PUT /series`, `PUT /series/{id}/season`, `/series/editor`), commands
+  (`RefreshSeries`), a SignalR hub fed by library changes, and posters proxied from Shoko and cached on disk.
+- CI: a `ui` workflow (install from the lockfile, type-check, lint, stylelint, build).
+
+**Gate** (all must pass)
+
+1. fmt, clippy and the workspace tests pass in CI, and the `ui` workflow passes.
+2. Sign-in, the session cookie, the shell, `initialize.json`, assets, the startup resources, commands, the hub's
+   handshake and live updates, posters and Sonarr's save routes answer as the UI expects
+   (`crates/sonoko-api/tests/ui.rs`).
+3. Against the binary in a browser (checked by hand with Playwright): the library, the franchise page, the sort
+   toggle, Refresh from Shoko, Links, entry and episode monitoring, Edit, Delete, and Add New with its preview
+   all work, with no failed requests and no script errors.
+4. **Not yet done: try it against a live Shoko** (as in M0 and M1).
+
+**Not in the UI port** (deferred on purpose): the Layout editor for overrides (the API exists; the Edit dialog does
+not show it yet); the monitoring options of the bible (future, missing, main line only) beyond new-entry
+monitoring; Calendar, Activity, Wanted, the other Settings pages and System's Tasks, Logs and Updates (they come
+back with their backends in M2–M4); renaming Sonarr's "Series" wording to "Franchise" across the UI; posters other
+than the lead anime's, and fanart.

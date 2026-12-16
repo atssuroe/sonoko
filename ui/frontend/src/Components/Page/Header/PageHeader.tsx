@@ -7,7 +7,6 @@ import { icons } from 'Helpers/Props';
 import translate from 'Utilities/String/translate';
 import KeyboardShortcutsModal from './KeyboardShortcutsModal';
 import PageHeaderActionsMenu from './PageHeaderActionsMenu';
-import PageHeaderToolsMenu from './PageHeaderToolsMenu';
 import SeriesSearchInput from './SeriesSearchInput';
 import styles from './PageHeader.module.css';
 
@@ -50,10 +49,10 @@ function PageHeader() {
         >
           <img
             className={styles.logo}
-            src={`${window.Sonarr.urlBase}/Content/Images/logo.svg`}
+            src={`${window.Sonoko.urlBase}/Content/Images/logo.svg`}
             alt=""
           />
-          <span className={styles.brandName}>Sonarr</span>
+          <span className={styles.brandName}>Sonoko</span>
         </Link>
       </div>
 
@@ -70,17 +69,6 @@ function PageHeader() {
       <SeriesSearchInput />
 
       <div className={styles.right}>
-        <IconButton
-          className={styles.donate}
-          iconClassName={styles.donateIcon}
-          name={icons.HEART}
-          aria-label={translate('Donate')}
-          to="https://sonarr.tv/donate.html"
-          title={translate('Donate')}
-        />
-
-        <PageHeaderToolsMenu />
-
         <PageHeaderActionsMenu
           onKeyboardShortcutsPress={handleOpenKeyboardShortcutsModal}
         />

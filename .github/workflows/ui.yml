@@ -1,0 +1,35 @@
+name: ui
+
+# Type-checks, lints and builds the web UI (Sonarr's front end, ported).
+
+on:
+  push:
+    paths: ["ui/**", ".github/workflows/ui.yml"]
+  pull_request:
+    paths: ["ui/**", ".github/workflows/ui.yml"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: ui
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: ui/yarn.lock
+      - name: Install
+        run: yarn install --frozen-lockfile
+      - name: Type-check
+        run: yarn typecheck
+      - name: Lint
+        run: yarn lint
+      - name: Stylelint
+        run: yarn stylelint
+      - name: Build
+        run: yarn build

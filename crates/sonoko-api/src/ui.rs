@@ -229,7 +229,13 @@ pub async fn asset(State(state): State<AppState>, uri: Uri) -> Response {
         Some(asset) => {
             // Vite names bundles by content hash, so they never change.
             let cache = if path.starts_with("/assets/") { "public, max-age=31536000, immutable" } else { "public, max-age=3600" };
-            ([(header::CONTENT_TYPE, asset.mime), (header::CACHE_CONTROL, cache.to_string())], asset.bytes).into_response()
+            // The web manifest and browserconfig name the instance and its URL base.
+            let bytes = if path.starts_with("/Content/") && (path.ends_with(".json") || path.ends_with(".xml")) {
+                String::from_utf8_lossy(&asset.bytes).replace("__URL_BASE__", base).replace("__INSTANCE_NAME__", "Sonoko").into_bytes()
+            } else {
+                asset.bytes
+            };
+            ([(header::CONTENT_TYPE, asset.mime), (header::CACHE_CONTROL, cache.to_string())], bytes).into_response()
         }
         None => (StatusCode::NOT_FOUND, "Not found").into_response(),
     }

@@ -1,177 +1,172 @@
+// Sonoko: add an anime's franchise. Shows the layout the franchise engine would build before adding it.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import AddSeries from 'AddSeries/AddSeries';
-import {
-  AddSeriesOptions,
-  setAddSeriesOption,
-  useAddSeriesOptions,
-} from 'AddSeries/addSeriesOptionsStore';
-import SeriesMonitoringOptionsPopoverContent from 'AddSeries/SeriesMonitoringOptionsPopoverContent';
-import SeriesTypePopoverContent from 'AddSeries/SeriesTypePopoverContent';
+import { useNavigate } from 'react-router-dom';
 import { useAppDimension } from 'App/appStore';
-import CheckInput from 'Components/Form/CheckInput';
+import Alert from 'Components/Alert';
 import Form from 'Components/Form/Form';
 import FormInput from 'Components/Form/FormInput';
 import FormInputHelpText from 'Components/Form/FormInputHelpText';
 import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
-import { LanguageSelectInputOnChangeProps } from 'Components/Form/Select/LanguageSelectInput';
-import Icon from 'Components/Icon';
+import Label from 'Components/Label';
 import Button from 'Components/Link/Button';
+import Link from 'Components/Link/Link';
 import SpinnerErrorButton from 'Components/Link/SpinnerErrorButton';
+import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import ModalBody from 'Components/Modal/ModalBody';
 import ModalContent from 'Components/Modal/ModalContent';
 import ModalFooter from 'Components/Modal/ModalFooter';
 import ModalHeader from 'Components/Modal/ModalHeader';
-import Popover from 'Components/Tooltip/Popover';
-import { icons, inputTypes, kinds, tooltipPositions } from 'Helpers/Props';
-import Language, { DEFAULT_LANGUAGE } from 'Language/Language';
-import { useLanguageById } from 'Language/useLanguages';
-import { SeriesType } from 'Series/Series';
+import { inputTypes, kinds } from 'Helpers/Props';
+import {
+  formatAirRange,
+  kindName,
+  monitorNewEntriesOptions,
+  relationName,
+} from 'Series/Franchise/franchise';
+import { MonitorNewEntries } from 'Series/Series';
 import SeriesPoster from 'Series/SeriesPoster';
-import { useMetadataSourceSettingsValues } from 'Settings/MetadataSource/useMetadataSourceSettings';
-import { useIsWindows } from 'System/Status/useSystemStatus';
+import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
 import { InputChanged } from 'typings/inputs';
-import selectSettings from 'Utilities/selectSettings';
+import { ApiError } from 'Utilities/Fetch/fetchJson';
+import getErrorMessage from 'Utilities/Object/getErrorMessage';
+import getSeriesPath from 'Utilities/Series/getSeriesPath';
 import translate from 'Utilities/String/translate';
-import { useAddSeries } from './useAddSeries';
+import {
+  FranchisePreview,
+  LookupResult,
+  useAddSeries,
+  useFranchisePreview,
+} from './useAddSeries';
 import styles from './AddNewSeriesModalContent.module.css';
 
+function LayoutPreview({ preview }: { preview: FranchisePreview }) {
+  const uiSettings = useUiSettingsValues();
+  const dateFormat = uiSettings?.shortDateFormat ?? 'MMM D YYYY';
+  const entries = preview.seasons.filter((entry) => !entry.hidden);
+
+  return (
+    <div className={styles.layout}>
+      <div className={styles.layoutHeading}>
+        {translate('FranchiseLayoutPreview', { title: preview.title })}
+      </div>
+
+      <ol className={styles.layoutList}>
+        {entries.map((entry) => {
+          const kindLabel = kindName(entry.kind);
+          const relationLabel = relationName(entry.relationBadge);
+          const airRange = formatAirRange(entry.airRange, dateFormat);
+
+          return (
+            <li
+              key={entry.aid}
+              className={
+                entry.aid === preview.aid
+                  ? styles.layoutEntrySelected
+                  : styles.layoutEntry
+              }
+            >
+              <span className={styles.layoutPosition}>
+                {entry.mainLineSeason
+                  ? translate('SeasonNumberToken', {
+                      seasonNumber: entry.mainLineSeason,
+                    })
+                  : '·'}
+              </span>
+              <span className={styles.layoutTitle}>
+                {entry.title || `a${entry.aid}`}
+              </span>
+              {kindLabel ? <Label kind={kinds.INFO}>{kindLabel}</Label> : null}
+              {relationLabel ? <Label>{relationLabel}</Label> : null}
+              {airRange ? (
+                <span className={styles.layoutAirRange}>{airRange}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+
+      {preview.missing.length ? (
+        <div className={styles.layoutNote}>
+          {translate('FranchisePreviewMissing', {
+            count: preview.missing.length,
+          })}
+        </div>
+      ) : null}
+
+      {preview.needsReview ? (
+        <div className={styles.layoutNote}>
+          {translate('FranchisePreviewNeedsReview')}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export interface AddNewSeriesModalContentProps {
-  series: AddSeries;
-  initialSeriesType: SeriesType;
+  anime: LookupResult;
   onModalClose: () => void;
 }
 
 function AddNewSeriesModalContent({
-  series,
-  initialSeriesType,
+  anime,
   onModalClose,
 }: AddNewSeriesModalContentProps) {
-  const {
-    title: lookupTitle,
-    originalTitle,
-    year,
-    overview: lookupOverview,
-    images,
-    seasonTypes,
-    translations,
-    folder: originalFolder,
-    folders,
-  } = series;
-  const options = useAddSeriesOptions();
-  const { preferredMetadataLanguage } = useMetadataSourceSettingsValues();
-  const resolvedLanguage = useLanguageById(preferredMetadataLanguage);
-  const [language, setLanguage] = useState<Language>(
-    resolvedLanguage ?? DEFAULT_LANGUAGE
-  );
-
-  useEffect(() => {
-    if (resolvedLanguage) {
-      setLanguage(resolvedLanguage);
-    }
-  }, [resolvedLanguage]);
-
-  const handleLanguageChange = useCallback(
-    ({ value }: LanguageSelectInputOnChangeProps) => {
-      setLanguage(value as Language);
-    },
-    []
-  );
-
+  const { aid, title, year, overview, images, cached } = anime;
   const isSmallScreen = useAppDimension('isSmallScreen');
-  const isWindows = useIsWindows();
+  const navigate = useNavigate();
 
-  const { isAdding, addError, addSeries } = useAddSeries();
-
-  const { settings, validationErrors, validationWarnings } = useMemo(() => {
-    return selectSettings(options, {}, addError);
-  }, [options, addError]);
-
-  const [seriesType, setSeriesType] = useState<SeriesType>(
-    initialSeriesType === 'standard'
-      ? settings.seriesType.value
-      : initialSeriesType
-  );
-  const [seasonType, setSeasonType] = useState(
-    () =>
-      seasonTypes.find((s) => s.type === 'official')?.type ??
-      seasonTypes[0]?.type ??
-      'official'
-  );
+  const [monitored, setMonitored] = useState(true);
+  const [monitorNewEntries, setMonitorNewEntries] =
+    useState<MonitorNewEntries>('all');
+  const [tags, setTags] = useState<number[]>([]);
 
   const {
-    monitor,
-    qualityProfileId,
-    rootFolderPath,
-    searchForCutoffUnmetEpisodes,
-    searchForMissingEpisodes,
-    seasonFolder,
-    seriesType: seriesTypeSetting,
-    tags,
-  } = settings;
+    data: preview,
+    isFetching: isPreviewFetching,
+    error: previewError,
+  } = useFranchisePreview(aid, cached);
+  const { isAdding, addError, addSeries, added } = useAddSeries();
 
-  const translation = translations.find((t) => t.language.id === language.id);
-  const title = translation?.title ?? originalTitle ?? lookupTitle;
-  const overview = translation?.overview ?? lookupOverview;
-  const folder =
-    folders.find((f) => f.language.id === language.id)?.folder ??
-    originalFolder;
+  const existingId = useMemo(() => {
+    if (preview?.seriesId) {
+      return preview.seriesId;
+    }
+
+    if (addError instanceof ApiError && addError.statusCode === 409) {
+      const body = addError.statusBody as { seriesId?: number } | undefined;
+
+      return body?.seriesId;
+    }
+
+    return undefined;
+  }, [preview, addError]);
 
   const handleInputChange = useCallback(
-    ({ name, value }: InputChanged<string | number | boolean | number[]>) => {
-      setAddSeriesOption(name as keyof AddSeriesOptions, value);
+    ({ name, value }: InputChanged<unknown>) => {
+      if (name === 'monitored') {
+        setMonitored(value as boolean);
+      } else if (name === 'monitorNewEntries') {
+        setMonitorNewEntries(value as MonitorNewEntries);
+      } else if (name === 'tags') {
+        setTags(value as number[]);
+      }
     },
     []
   );
 
-  const handleSeasonTypeChange = useCallback(
-    ({ value }: InputChanged<string>) => {
-      setSeasonType(value);
-    },
-    []
-  );
-
-  const handleQualityProfileIdChange = useCallback(
-    ({ value }: InputChanged<string | number>) => {
-      setAddSeriesOption('qualityProfileId', value as number);
-    },
-    []
-  );
-
-  const handleAddSeriesPress = useCallback(() => {
-    addSeries({
-      ...series,
-      rootFolderPath: rootFolderPath.value,
-      addOptions: {
-        monitor: monitor.value,
-        searchForMissingEpisodes: searchForMissingEpisodes.value,
-        searchForCutoffUnmetEpisodes: searchForCutoffUnmetEpisodes.value,
-      },
-      qualityProfileId: qualityProfileId.value,
-      seriesType,
-      seasonType,
-      language,
-      seasonFolder: seasonFolder.value,
-      tags: tags.value,
-    });
-  }, [
-    series,
-    seriesType,
-    seasonType,
-    rootFolderPath,
-    language,
-    monitor,
-    qualityProfileId,
-    seasonFolder,
-    searchForMissingEpisodes,
-    searchForCutoffUnmetEpisodes,
-    tags,
-    addSeries,
-  ]);
+  const handleAddPress = useCallback(() => {
+    addSeries({ aid, monitored, monitorNewEntries, tags });
+  }, [aid, monitored, monitorNewEntries, tags, addSeries]);
 
   useEffect(() => {
-    setSeriesType(seriesTypeSetting.value);
-  }, [seriesTypeSetting]);
+    if (added && 'id' in added) {
+      onModalClose();
+      navigate(getSeriesPath(added));
+    }
+  }, [added, navigate, onModalClose]);
+
+  const queuedMessage = added && !('id' in added) ? added.message : null;
 
   return (
     <ModalContent onModalClose={onModalClose}>
@@ -198,136 +193,79 @@ function AddNewSeriesModalContent({
           <div className={styles.info}>
             {overview ? <p className={styles.intro}>{overview}</p> : null}
 
-            <Form
-              validationErrors={validationErrors}
-              validationWarnings={validationWarnings}
-            >
-              <FormRow>
-                <FormLabel>{translate('RootFolder')}</FormLabel>
-                <FormInputHelpText
-                  text={translate('AddNewSeriesRootFolderHelpText', {
-                    folder,
+            {cached ? null : (
+              <Alert kind={kinds.INFO}>
+                {translate('AddNotCachedHelpText')}
+              </Alert>
+            )}
+
+            {isPreviewFetching ? <LoadingIndicator /> : null}
+
+            {!isPreviewFetching && previewError ? (
+              <Alert kind={kinds.WARNING}>
+                {getErrorMessage(
+                  previewError as ApiError,
+                  translate('FranchisePreviewUnavailable')
+                )}
+              </Alert>
+            ) : null}
+
+            {preview ? <LayoutPreview preview={preview} /> : null}
+
+            {existingId ? (
+              <Alert kind={kinds.INFO}>
+                {translate('AnimeAlreadyInFranchise')}{' '}
+                <Link
+                  to={getSeriesPath({
+                    id: existingId,
+                    titleSlug: String(existingId),
                   })}
+                  onPress={onModalClose}
+                >
+                  {translate('OpenFranchise')}
+                </Link>
+              </Alert>
+            ) : null}
+
+            {queuedMessage ? (
+              <Alert kind={kinds.SUCCESS}>{queuedMessage}</Alert>
+            ) : null}
+
+            <Form>
+              <FormRow>
+                <FormLabel>{translate('Monitored')}</FormLabel>
+                <FormInputHelpText
+                  text={translate('MonitoredFranchiseHelpText')}
                 />
                 <FormInput
-                  type={inputTypes.ROOT_FOLDER_SELECT}
-                  name="rootFolderPath"
-                  valueOptions={{
-                    seriesFolder: folder,
-                    isWindows,
-                  }}
-                  selectedValueOptions={{
-                    seriesFolder: folder,
-                    isWindows,
-                  }}
+                  type={inputTypes.CHECK}
+                  name="monitored"
+                  value={monitored}
                   onChange={handleInputChange}
-                  {...rootFolderPath}
+                />
+              </FormRow>
+
+              <FormRow>
+                <FormLabel>{translate('MonitorNewEntries')}</FormLabel>
+                <FormInputHelpText
+                  text={translate('MonitorNewEntriesHelpText')}
+                />
+                <FormInput
+                  type={inputTypes.SELECT}
+                  name="monitorNewEntries"
+                  value={monitorNewEntries}
+                  values={monitorNewEntriesOptions()}
+                  onChange={handleInputChange}
                 />
               </FormRow>
 
               <FormRow>
                 <FormLabel>{translate('Tags')}</FormLabel>
-
                 <FormInput
                   type={inputTypes.TAG}
                   name="tags"
+                  value={tags}
                   onChange={handleInputChange}
-                  {...tags}
-                />
-              </FormRow>
-
-              <FormRow>
-                <FormLabel>
-                  {translate('Monitor')}
-
-                  <Popover
-                    anchor={
-                      <Icon className={styles.labelIcon} name={icons.INFO} />
-                    }
-                    title={translate('MonitoringOptions')}
-                    body={<SeriesMonitoringOptionsPopoverContent />}
-                    position={tooltipPositions.RIGHT}
-                  />
-                </FormLabel>
-
-                <FormInput
-                  type={inputTypes.MONITOR_EPISODES_SELECT}
-                  name="monitor"
-                  onChange={handleInputChange}
-                  {...monitor}
-                />
-              </FormRow>
-
-              <FormRow>
-                <FormLabel>{translate('SeasonFolder')}</FormLabel>
-
-                <FormInput
-                  type={inputTypes.CHECK}
-                  name="seasonFolder"
-                  onChange={handleInputChange}
-                  {...seasonFolder}
-                />
-              </FormRow>
-
-              <FormRow>
-                <FormLabel>{translate('QualityProfile')}</FormLabel>
-
-                <FormInput
-                  type={inputTypes.QUALITY_PROFILE_SELECT}
-                  name="qualityProfileId"
-                  onChange={handleQualityProfileIdChange}
-                  {...qualityProfileId}
-                />
-              </FormRow>
-
-              <FormRow>
-                <FormLabel>
-                  {translate('SeriesType')}
-
-                  <Popover
-                    anchor={
-                      <Icon className={styles.labelIcon} name={icons.INFO} />
-                    }
-                    title={translate('SeriesTypes')}
-                    body={<SeriesTypePopoverContent />}
-                    position={tooltipPositions.RIGHT}
-                  />
-                </FormLabel>
-                <FormInputHelpText text={translate('SeriesTypesHelpText')} />
-                <FormInput
-                  type={inputTypes.SERIES_TYPE_SELECT}
-                  name="seriesType"
-                  onChange={handleInputChange}
-                  {...seriesTypeSetting}
-                  value={seriesType}
-                />
-              </FormRow>
-
-              <FormRow>
-                <FormLabel>{translate('Language')}</FormLabel>
-
-                <FormInputHelpText text={translate('SeriesLanguageHelpText')} />
-                <FormInput
-                  type={inputTypes.LANGUAGE_SELECT}
-                  name="language"
-                  value={language}
-                  includeAny={false}
-                  onChange={handleLanguageChange}
-                />
-              </FormRow>
-
-              <FormRow>
-                <FormLabel>{translate('SeasonType')}</FormLabel>
-
-                <FormInputHelpText text={translate('SeasonTypeHelpText')} />
-                <FormInput
-                  type={inputTypes.SEASON_TYPE_SELECT}
-                  name="seasonType"
-                  value={seasonType}
-                  seasonTypes={seasonTypes}
-                  includeNoChange={false}
-                  includeMixed={false}
-                  onChange={handleSeasonTypeChange}
                 />
               </FormRow>
             </Form>
@@ -335,40 +273,22 @@ function AddNewSeriesModalContent({
         </div>
       </ModalBody>
 
-      <ModalFooter className={styles.modalFooter}>
-        <div className={styles.searchOptions}>
-          <span className={styles.searchLabel}>{translate('Search')}</span>
+      <ModalFooter>
+        <Button onPress={onModalClose}>
+          {queuedMessage ? translate('Close') : translate('Cancel')}
+        </Button>
 
-          <CheckInput
-            containerClassName={styles.searchOption}
-            name="searchForMissingEpisodes"
-            helpText={translate('Missing')}
-            onChange={handleInputChange}
-            {...searchForMissingEpisodes}
-          />
-
-          <CheckInput
-            containerClassName={styles.searchOption}
-            name="searchForCutoffUnmetEpisodes"
-            helpText={translate('CutoffUnmet')}
-            onChange={handleInputChange}
-            {...searchForCutoffUnmetEpisodes}
-          />
-        </div>
-
-        <div className={styles.actions}>
-          <Button onPress={onModalClose}>{translate('Cancel')}</Button>
-
+        {queuedMessage || existingId ? null : (
           <SpinnerErrorButton
             className={styles.addButton}
             kind={kinds.PRIMARY}
             isSpinning={isAdding}
             error={addError}
-            onPress={handleAddSeriesPress}
+            onPress={handleAddPress}
           >
             {translate('AddSeriesWithTitle', { title })}
           </SpinnerErrorButton>
-        </div>
+        )}
       </ModalFooter>
     </ModalContent>
   );

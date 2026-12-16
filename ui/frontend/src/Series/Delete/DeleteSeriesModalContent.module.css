@@ -20,3 +20,9 @@
     color: var(--warningColor);
   }
 }
+
+/* Sonoko: deleting a franchise touches no files, so the note is plain. */
+.message {
+  color: var(--inkMuted);
+  line-height: 1.55;
+}

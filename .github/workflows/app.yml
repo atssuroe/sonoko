@@ -4,9 +4,9 @@ name: app
 
 on:
   push:
-    paths: ["crates/**", "fixtures/**", "Cargo.toml", "Cargo.lock", "rustfmt.toml", ".github/workflows/app.yml"]
+    paths: ["crates/**", "fixtures/**", "ui/localization/**", "Cargo.toml", "Cargo.lock", "rustfmt.toml", ".github/workflows/app.yml"]
   pull_request:
-    paths: ["crates/**", "fixtures/**", "Cargo.toml", "Cargo.lock", "rustfmt.toml", ".github/workflows/app.yml"]
+    paths: ["crates/**", "fixtures/**", "ui/localization/**", "Cargo.toml", "Cargo.lock", "rustfmt.toml", ".github/workflows/app.yml"]
   workflow_dispatch:
 
 env:

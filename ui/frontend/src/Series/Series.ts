@@ -48,7 +48,35 @@ export interface Season {
   seasonNumber: number;
   statistics: Statistics;
   title?: string;
+  // Sonoko: a season is one AniDB entry of the franchise.
+  aid?: number;
+  kind?: string;
+  relationBadge?: string | null;
+  mainLineSeason?: number | null;
+  hidden?: boolean;
+  mergedIntoAid?: number | null;
+  airRange?: AirRange | null;
+  anidbEpisodeCount?: number | null;
+  shokoSeriesId?: number | null;
+  images?: Image[];
 }
+
+export interface AirRange {
+  start?: string | null;
+  end?: string | null;
+  approx: boolean;
+}
+
+/** A relation from an entry to an anime outside the franchise. */
+export interface FranchiseLink {
+  aid: number;
+  relatedAid: number;
+  type: string;
+  relatedTitle?: string | null;
+  relatedSeriesId?: number | null;
+}
+
+export type MonitorNewEntries = 'all' | 'main_only' | 'none';
 
 export interface Ratings {
   votes: number;
@@ -123,11 +151,19 @@ interface Series extends ModelBase {
   tvRageId: number;
   tmdbId: number;
   useSceneNumbering: boolean;
-  seasonType: string;
-  seasonTypes: SeasonType[];
+  seasonType?: string;
+  seasonTypes?: SeasonType[];
   translations: Translation[];
   year: number;
   addOptions: SeriesAddOptions;
+  // Sonoko: a series is a franchise.
+  monitorNewEntries?: MonitorNewEntries;
+  anchorAid?: number;
+  titleOverride?: string | null;
+  sortDirection?: 'asc' | 'desc' | null;
+  needsReview?: boolean;
+  shokoUrl?: string | null;
+  links?: FranchiseLink[];
 }
 
 export default Series;

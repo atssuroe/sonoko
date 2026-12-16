@@ -15,9 +15,9 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | **Shoko companion plugin** (`plugin/`) | **v0.1.0: built and tested** (fake Shoko only; not yet tried on a live server) |
 | Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested; not yet run against a live Shoko) |
 | Sonoko app: M1, franchise engine and view | **Done**: groups the mirror into franchises, serves them as Sonarr-shaped series, and has a read-only view (fixture-tested) |
-| Sonoko app: Sonarr UI port | Next ([milestones](docs/milestones.md)) |
+| Sonoko app: Sonarr UI port (`ui/`) | **Done**: Sonarr's web UI for the franchise library, franchise pages and adding franchises; the layout editor is next ([milestones](docs/milestones.md)) |
 
-## Sonoko app (M0–M1)
+## Sonoko app
 
 The Rust server keeps a copy of what Shoko knows: every AniDB anime Shoko has cached (owned or not) with titles,
 relations and episodes, every file with its locations and the episodes it holds, and Shoko's managed folders. It
@@ -26,8 +26,9 @@ re-syncs files after every reconnect and everything once a day.
 
 From that copy it builds **franchises**: every collected anime joins one, grouped along AniDB's sequel, prequel and
 side-story relations and ordered by air date, with the main line numbered as seasons. Related anime Shoko has not
-cached yet are asked for through the companion plugin. Open `http://localhost:8995/` for a read-only view of the
-library and each franchise (the full Sonarr interface comes next).
+cached yet are asked for through the companion plugin. Open `http://localhost:8995/` and sign in with the API key
+from `config.yaml` for Sonarr's interface: the library, each franchise with its entries as season panels, and Add
+New, which previews the franchise an anime would join before adding it.
 
 ### Run
 
@@ -51,6 +52,7 @@ shoko:
 | `SONOKO_PORT`, `SONOKO_BIND_ADDRESS`, `SONOKO_URL_BASE` | Where Sonoko listens |
 | `SONOKO_LOG_LEVEL`, `SONOKO_LOG_FORMAT` | `info`, `debug`, …; `text` or `json` |
 | `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY`, `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD` | The Shoko connection |
+| `SONOKO_UI_DIR` | Serve the web UI from this folder instead of the copy built into the binary |
 
 Install the companion plugin in Shoko too, so Shoko fetches the related anime franchises need.
 
@@ -66,7 +68,9 @@ Send the key from `config.yaml` as `X-Api-Key` (or `?apikey=`).
 | `GET /api/v3/shoko/folder` | Shoko's managed folders with their drop source / destination flags |
 | `GET /api/v3/series`, `GET /api/v3/series/{id}` | Franchises as Sonarr series; entries are its seasons |
 | `POST /api/v3/series` | Add the franchise around an anime: `{"aid": 1234, "monitorNewEntries": "all"}` (`all`, `main_only` or `none`) |
-| `PUT /api/v3/series/{id}`, `DELETE /api/v3/series/{id}` | Monitoring, title override, sort direction, season monitoring; remove (files are never touched) |
+| `PUT /api/v3/series/{id}` (or `PUT /api/v3/series` with the id in the body), `DELETE /api/v3/series/{id}` | Monitoring, title override, sort direction, season monitoring, tags; remove (files are never touched) |
+| `PUT /api/v3/series/{id}/season`, `PUT`/`DELETE /api/v3/series/editor` | One entry's monitoring; monitoring, tags or removal for several franchises |
+| `POST /api/v3/command`, `GET /api/v3/command` | `{"name": "RefreshSeries", "seriesId": 1}` re-reads a franchise from Shoko and recomputes it (no id: recompute all) |
 | `GET /api/v3/series/lookup?term=`, `GET /api/v3/series/preview?aid=` | Find anime (the mirror, then AniDB through Shoko); the layout an anime would get |
 | `POST /api/v3/series/{id}/recompute` | Recompute a franchise now |
 | `GET`/`POST /api/v3/series/{id}/override`, `DELETE /api/v3/override/{id}` | Layout overrides: `{"aid": 12, "action": {"hide": {}}}`, `order`, `main_line`, `merge_display`, `pin`, `detach`, `cut_edge`, `title` |
@@ -74,9 +78,22 @@ Send the key from `config.yaml` as `X-Api-Key` (or `?apikey=`).
 
 ### Build and test
 
+The web UI is built first and then embedded in the binary (a binary built without it serves a small read-only page):
+
 ```bash
+cd ui && yarn install --frozen-lockfile && yarn build && cd ..
+cargo build --release -p sonoko
 cargo test --workspace
 ```
+
+To work on the UI, run Sonoko and then the UI's dev server, which proxies to it (`SONOKO_URL`, default
+`http://localhost:8995`), and open `http://localhost:8996`:
+
+```bash
+cd ui && yarn start
+```
+
+`SONOKO_UI_DIR=ui/dist` makes a running binary serve a fresh `yarn build` without rebuilding it.
 
 Where the app differs from the bible's Shoko section, and why, is in [docs/app-notes.md](docs/app-notes.md).
 
@@ -149,4 +166,6 @@ types and no I/O, so most of the logic is tested without a server. `plugin/src/S
 
 ## License
 
-GPL-3.0. Sonoko will port code and test data from Sonarr, which makes it a derivative work.
+GPL-3.0. Sonoko ports code and test data from Sonarr, which makes it a derivative work. The web UI in `ui/` is
+Sonarr's front end (copyright Mark McDowall, Keivan Beigi, Taloth Saldono and Sonarr contributors), changed for
+Sonoko; `ui/UPSTREAM.md` records the upstream commit and what changed.

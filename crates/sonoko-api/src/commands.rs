@@ -84,12 +84,14 @@ pub async fn start(State(state): State<AppState>, Json(body): Json<Value>) -> Re
         let command = state.commands.add(command);
         return Ok((StatusCode::CREATED, Json(command)).into_response());
     }
-    let series_id = body["seriesId"].as_i64();
+    // One franchise (`seriesId`, the franchise page) or several (`seriesIds`, the library's Update buttons).
+    let mut series_ids: Vec<i64> = body["seriesIds"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+    series_ids.extend(body["seriesId"].as_i64());
     let command = state.commands.add(new_command(&name, body, "started"));
     let id = command["id"].as_i64().expect("an ID was given");
     let worker = state.clone();
     tokio::spawn(async move {
-        let result = refresh(&worker, series_id).await;
+        let result = refresh(&worker, &series_ids).await;
         let finished = worker.commands.update(id, |command| {
             let now = sonoko_store::now();
             command["ended"] = json!(now);
@@ -115,18 +117,22 @@ pub async fn start(State(state): State<AppState>, Json(body): Json<Value>) -> Re
     Ok((StatusCode::CREATED, Json(command)).into_response())
 }
 
-/// Re-reads a franchise's anime from Shoko (when Shoko is configured) and recomputes it.
-async fn refresh(state: &AppState, series_id: Option<i64>) -> Result<String, String> {
-    let Some(id) = series_id else {
+/// Re-reads franchises' anime from Shoko (when Shoko is configured) and recomputes them. With no franchise named,
+/// recomputes every franchise from the mirror as it is.
+async fn refresh(state: &AppState, series_ids: &[i64]) -> Result<String, String> {
+    if series_ids.is_empty() {
         let summary = state.library.recompute_all().await.map_err(|error| error.to_string())?;
         if let Some(fetcher) = &state.fetcher {
             fetcher.fetch(summary.missing).await;
         }
         return Ok("Recomputed every franchise".into());
-    };
-    let aids: Vec<i64> = state.store.entries(id).await.map_err(|error| error.to_string())?.iter().map(|entry| entry.aid).collect();
+    }
+    let mut aids = Vec::new();
+    for id in series_ids {
+        aids.extend(state.store.entries(*id).await.map_err(|error| error.to_string())?.iter().map(|entry| entry.aid));
+    }
     if aids.is_empty() {
-        return Err(format!("There is no franchise {id}"));
+        return Err(format!("There is no franchise {}", series_ids.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")));
     }
     if let Some(shoko) = &state.shoko {
         for aid in &aids {

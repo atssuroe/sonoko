@@ -94,7 +94,6 @@ function SeriesIndexBody({ seriesIndex }: SeriesIndexBodyProps) {
   const customFilters = useCustomFiltersList('series');
 
   const executeCommand = useExecuteCommand();
-  const isRssSyncExecuting = useCommandExecuting(CommandNames.RssSync);
   const isRefreshingSeries = useCommandExecuting(CommandNames.RefreshSeries);
   const isSmallScreen = useAppDimension('isSmallScreen');
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -122,12 +121,6 @@ function SeriesIndexBody({ seriesIndex }: SeriesIndexBodyProps) {
       seriesIds: seriesToRefresh,
     });
   }, [executeCommand, anySelected, isSelectMode, data, getSelectedIds]);
-
-  const onRssSyncPress = useCallback(() => {
-    executeCommand({
-      name: CommandNames.RssSync,
-    });
-  }, [executeCommand]);
 
   const onSelectModePress = useCallback(() => {
     setIsSelectMode((val) => !val);
@@ -300,17 +293,6 @@ function SeriesIndexBody({ seriesIndex }: SeriesIndexBodyProps) {
           isSpinning={isRefreshingSeries}
           isDisabled={hasNoSeries}
           onPress={handleRefreshSeriesPress}
-        />
-
-        <ToolbarItem
-          id="rss"
-          priority={1}
-          groupId="left-a"
-          label={translate('RssSync')}
-          iconName={icons.RSS}
-          isSpinning={isRssSyncExecuting}
-          isDisabled={hasNoSeries}
-          onPress={onRssSyncPress}
         />
 
         <OverflowDivider groupId="left-a">

@@ -33,8 +33,9 @@ export interface FetchJsonOptions<TData> extends Omit<RequestInit, 'body'> {
   timeout?: number;
 }
 
-export const urlBase = window.Sonarr.urlBase;
-export const apiRoot = '/api/v5'; // window.Sonarr.apiRoot;
+export const urlBase = window.Sonoko.urlBase;
+// Sonoko's API is Sonarr's v3 shape (initialize.json's apiRoot also carries the URL base, which urlBase adds here).
+export const apiRoot = '/api/v3';
 
 async function fetchJson<T, TData>({
   body,

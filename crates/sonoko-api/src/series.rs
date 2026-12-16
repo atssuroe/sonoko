@@ -458,9 +458,11 @@ pub struct SeasonEdit {
 }
 
 /// What `PUT /series/{id}` changes. Sonarr's UI sends the whole resource; fields it cannot change are ignored.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditSeries {
+    /// Sonarr's UI puts to `/series` with the id in the body.
+    pub id: Option<i64>,
     pub monitored: Option<bool>,
     pub monitor_new_entries: Option<String>,
     #[serde(default, deserialize_with = "some_option")]
@@ -522,6 +524,80 @@ pub async fn edit(
     // Season monitoring and tags change outside the library; tell the other browsers.
     state.hub.send("series", "updated", json!(&resource));
     Ok(Json(resource))
+}
+
+/// `PUT /series`, as Sonarr's UI saves: the id is in the body.
+pub async fn edit_body(State(state): State<AppState>, Json(body): Json<EditSeries>) -> Result<Json<SeriesResource>, ApiError> {
+    let Some(id) = body.id else { return Err(ApiError::bad_request("id is required")) };
+    edit(State(state), Path(id), Json(body)).await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonToggle {
+    pub season_number: i64,
+    pub monitored: bool,
+}
+
+/// `PUT /series/{id}/season`: monitor or unmonitor one entry.
+pub async fn edit_season(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<SeasonToggle>,
+) -> Result<Json<SeriesResource>, ApiError> {
+    let seasons = vec![SeasonEdit { aid: None, season_number: Some(body.season_number), monitored: body.monitored }];
+    edit(State(state), Path(id), Json(EditSeries { seasons: Some(seasons), ..EditSeries::default() })).await
+}
+
+/// The series editor's bulk change: monitoring, new-entry monitoring and tags.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesEditor {
+    pub series_ids: Vec<i64>,
+    pub monitored: Option<bool>,
+    pub monitor_new_items: Option<String>,
+    pub tags: Option<Vec<i64>>,
+    /// add | remove | replace
+    pub apply_tags: Option<String>,
+}
+
+pub async fn edit_many(State(state): State<AppState>, Json(body): Json<SeriesEditor>) -> Result<Json<Vec<SeriesResource>>, ApiError> {
+    let current_tags = state.store.franchise_tags().await?;
+    let mut changed = Vec::new();
+    for id in body.series_ids {
+        let tags = body.tags.as_ref().map(|tags| {
+            let mut now: BTreeSet<i64> = current_tags.get(&id).into_iter().flatten().copied().collect();
+            match body.apply_tags.as_deref() {
+                Some("remove") => tags.iter().for_each(|tag| {
+                    now.remove(tag);
+                }),
+                Some("replace") => now = tags.iter().copied().collect(),
+                _ => now.extend(tags.iter().copied()),
+            }
+            now.into_iter().collect()
+        });
+        let edit_body =
+            EditSeries { monitored: body.monitored, monitor_new_items: body.monitor_new_items.clone(), tags, ..EditSeries::default() };
+        match edit(State(state.clone()), Path(id), Json(edit_body)).await {
+            Ok(Json(resource)) => changed.push(resource),
+            Err(error) if error.status == StatusCode::NOT_FOUND => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(Json(changed))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesIds {
+    pub series_ids: Vec<i64>,
+}
+
+pub async fn delete_many(State(state): State<AppState>, Json(body): Json<SeriesIds>) -> Result<Json<Value>, ApiError> {
+    for id in body.series_ids {
+        state.library.delete(id).await?;
+    }
+    Ok(Json(json!({})))
 }
 
 pub async fn delete(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {

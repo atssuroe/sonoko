@@ -10,7 +10,12 @@ Read `docs/design-bible.md` first; it is the spec. One milestone per work sessio
 - The Rust app: a Cargo workspace in `crates/` (Rust 2024).
   - Check: `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`.
   - `sonoko-franchise` is pure (no I/O, no database): change a layout rule by adding or editing a golden file in its `tests/golden/` first.
-  - Only `sonoko-shoko` (and later the other adapter crates) may depend on reqwest or talk to the network.
+  - Only `sonoko-shoko` (and later the other adapter crates) may depend on reqwest or talk to the network (tests may use it as a dev-dependency).
   - Adapters are tested against `fixtures/shoko-v6.0.1`; add a fixture for every new Shoko route or event.
   - Schema changes go in a new file in `crates/sonoko-store/migrations/`; never edit an applied migration.
   - `docs/app-notes.md` records where the app differs from the bible; keep it current.
+- `ui/`: Sonarr's React UI, ported (upstream commit in `ui/UPSTREAM.md`). Yarn 1, Node 22.
+  - Check: `cd ui && yarn install --frozen-lockfile && yarn typecheck && yarn lint && yarn stylelint && yarn build`.
+  - Mark Sonoko changes in Sonarr's files with a `// Sonoko:` comment; put new components under `Series/Franchise/` and similar.
+  - Leave Sonarr's unrouted pages in place unless the bible removes them; they come back with their backends.
+  - New UI strings go in `ui/localization/sonoko-en.json` (it overrides Sonarr's `en.json`, which stays as upstream has it).

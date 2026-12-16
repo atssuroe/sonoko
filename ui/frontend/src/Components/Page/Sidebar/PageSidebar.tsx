@@ -8,7 +8,6 @@ import React, {
 } from 'react';
 import ReactDOM from 'react-dom';
 import { useLocation } from 'react-router';
-import QueueStatus from 'Activity/Queue/Status/QueueStatus';
 import {
   setIsSidebarVisible,
   useAppDimension,
@@ -52,6 +51,7 @@ interface SidebarGroup {
   items: SidebarItem[];
 }
 
+// Sonoko keeps the pages it has a job for: franchises, adding them, tags, the UI settings and the status page.
 const GROUPS: SidebarGroup[] = [
   {
     label: () => translate('Media'),
@@ -66,63 +66,12 @@ const GROUPS: SidebarGroup[] = [
         iconName: icons.SERIES_CONTINUING,
         title: () => translate('Series'),
         to: '/series',
-        alias: '/serieseditor',
         children: [
           {
             title: () => translate('AddNew'),
             to: '/add/new',
           },
-          {
-            title: () => translate('LibraryImport'),
-            to: '/add/import',
-          },
         ],
-      },
-      {
-        iconName: icons.CALENDAR,
-        title: () => translate('Calendar'),
-        to: '/calendar',
-      },
-      {
-        iconName: icons.STATISTICS,
-        title: () => translate('Statistics'),
-        to: '/statistics',
-      },
-      {
-        iconName: icons.WARNING,
-        title: () => translate('Wanted'),
-        to: '/wanted/missing',
-        children: [
-          {
-            title: () => translate('Missing'),
-            to: '/wanted/missing',
-          },
-          {
-            title: () => translate('CutoffUnmet'),
-            to: '/wanted/cutoffunmet',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    label: () => translate('Activity'),
-    items: [
-      {
-        iconName: icons.DOWNLOAD,
-        title: () => translate('Queue'),
-        to: '/activity/queue',
-        statusComponent: QueueStatus,
-      },
-      {
-        iconName: icons.HISTORY,
-        title: () => translate('History'),
-        to: '/activity/history',
-      },
-      {
-        iconName: icons.BLOCKLIST,
-        title: () => translate('Blocklist'),
-        to: '/activity/blocklist',
       },
     ],
   },
@@ -133,33 +82,7 @@ const GROUPS: SidebarGroup[] = [
         title: () => translate('Settings'),
         to: '/settings',
         children: [
-          {
-            title: () => translate('MediaManagement'),
-            to: '/settings/mediamanagement',
-          },
-          { title: () => translate('Profiles'), to: '/settings/profiles' },
-          { title: () => translate('Quality'), to: '/settings/quality' },
-          {
-            title: () => translate('CustomFormats'),
-            to: '/settings/customformats',
-          },
-          { title: () => translate('Indexers'), to: '/settings/indexers' },
-          {
-            title: () => translate('DownloadClients'),
-            to: '/settings/downloadclients',
-          },
-          {
-            title: () => translate('ImportLists'),
-            to: '/settings/importlists',
-          },
-          { title: () => translate('Connect'), to: '/settings/connect' },
-          { title: () => translate('Metadata'), to: '/settings/metadata' },
-          {
-            title: () => translate('MetadataSource'),
-            to: '/settings/metadatasource',
-          },
           { title: () => translate('Tags'), to: '/settings/tags' },
-          { title: () => translate('General'), to: '/settings/general' },
           { title: () => translate('Ui'), to: '/settings/ui' },
         ],
       },
@@ -173,11 +96,6 @@ const GROUPS: SidebarGroup[] = [
             to: '/system/status',
             statusComponent: HealthStatus,
           },
-          { title: () => translate('Tasks'), to: '/system/tasks' },
-          { title: () => translate('Backups'), to: '/system/backups' },
-          { title: () => translate('Updates'), to: '/system/updates' },
-          { title: () => translate('Events'), to: '/system/events' },
-          { title: () => translate('LogFiles'), to: '/system/logs/files' },
         ],
       },
     ],
@@ -315,10 +233,10 @@ function PageSidebar() {
             <Link className={styles.logoLink} to="/">
               <img
                 className={styles.logo}
-                src={`${window.Sonarr.urlBase}/Content/Images/logo.svg`}
+                src={`${window.Sonoko.urlBase}/Content/Images/logo.svg`}
                 alt=""
               />
-              <span className={styles.brandName}>Sonarr</span>
+              <span className={styles.brandName}>Sonoko</span>
             </Link>
           </div>
 

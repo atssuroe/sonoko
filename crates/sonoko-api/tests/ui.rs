@@ -29,6 +29,8 @@ fn fake_build(name: &str) -> PathBuf {
     std::fs::write(dir.join("login.html"), r#"<html><body><img src="/Content/Images/logo.svg"><form method="POST"></form></body></html>"#)
         .unwrap();
     std::fs::write(dir.join("assets/app.js"), "console.log('app');").unwrap();
+    std::fs::create_dir_all(dir.join("Content")).unwrap();
+    std::fs::write(dir.join("Content/manifest.json"), r#"{"name":"__INSTANCE_NAME__","start_url":"__URL_BASE__/"}"#).unwrap();
     dir
 }
 
@@ -114,6 +116,8 @@ async fn signing_in_with_the_api_key_opens_the_app() {
     assert!(script.headers[header::CONTENT_TYPE].to_str().unwrap().contains("javascript"));
     assert!(script.headers[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
     assert_eq!(call(&state, "GET", "/sonoko/assets/missing.js", &[], None).await.status, StatusCode::NOT_FOUND);
+    let manifest = call(&state, "GET", "/sonoko/Content/manifest.json", &[], None).await.json();
+    assert_eq!(manifest, json!({ "name": "Sonoko", "start_url": "/sonoko/" }));
     assert_eq!(call(&state, "GET", "/sonoko/assets/../index.html", &[], None).await.status, StatusCode::NOT_FOUND);
     assert_eq!(call(&state, "GET", "/sonoko/initialize.json", &[], None).await.status, StatusCode::UNAUTHORIZED);
 
@@ -377,4 +381,63 @@ async fn the_hub_sends_library_changes_to_the_browser() {
         }
     }
     panic!("no series update: {seen:?}");
+}
+
+#[tokio::test]
+async fn sonarrs_save_routes_edit_franchises() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+    seed_anime(&state, 7, "Hoshizora Relay", None).await;
+    seed_anime(&state, 9, "Kumo no Mukou", None).await;
+    let mut ids = Vec::new();
+    for aid in [7, 9] {
+        let sonoko_library::Added::Created(outcome) = state.library.add(aid, AddOptions::default()).await.unwrap() else { panic!() };
+        ids.push(outcome.franchise_id);
+    }
+
+    // PUT /series with the id in the body, as Sonarr's UI saves.
+    let saved =
+        api(&state, "PUT", "/api/v3/series", Some(json!({ "id": ids[0], "titleOverride": "Relay", "sortDirection": "asc" }))).await.json();
+    assert_eq!((saved["title"].as_str(), saved["sortDirection"].as_str()), (Some("Relay"), Some("asc")));
+    assert_eq!(api(&state, "PUT", "/api/v3/series", Some(json!({ "monitored": false }))).await.status, StatusCode::BAD_REQUEST);
+
+    // One entry's monitoring.
+    let toggled =
+        api(&state, "PUT", &format!("/api/v3/series/{}/season", ids[0]), Some(json!({ "seasonNumber": 1, "monitored": false }))).await;
+    assert_eq!(toggled.json()["seasons"][0]["monitored"], false, "{}", toggled.body);
+
+    // The editor: tags added, then replaced, monitoring for several franchises at once.
+    let tag = api(&state, "POST", "/api/v3/tag", Some(json!({ "label": "keep" }))).await.json()["id"].as_i64().unwrap();
+    let other = api(&state, "POST", "/api/v3/tag", Some(json!({ "label": "other" }))).await.json()["id"].as_i64().unwrap();
+    let edited = api(
+        &state,
+        "PUT",
+        "/api/v3/series/editor",
+        Some(json!({ "seriesIds": ids, "tags": [tag], "applyTags": "add", "monitored": false })),
+    )
+    .await
+    .json();
+    assert!(edited.as_array().unwrap().iter().all(|series| series["tags"] == json!([tag]) && series["monitored"] == false), "{edited}");
+    let replaced =
+        api(&state, "PUT", "/api/v3/series/editor", Some(json!({ "seriesIds": [ids[1], 999], "tags": [other], "applyTags": "replace" })))
+            .await
+            .json();
+    assert_eq!(replaced.as_array().unwrap().len(), 1);
+    assert_eq!(replaced[0]["tags"], json!([other]));
+
+    // RefreshSeries for several franchises at once.
+    let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RefreshSeries", "seriesIds": ids }))).await.json();
+    let command_id = started["id"].as_i64().unwrap();
+    let mut command = Value::Null;
+    for _ in 0..100 {
+        command = api(&state, "GET", &format!("/api/v3/command/{command_id}"), None).await.json();
+        if command["status"] != "started" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(command["status"], "completed", "{command}");
+
+    // Deleting several at once.
+    assert_eq!(api(&state, "DELETE", "/api/v3/series/editor", Some(json!({ "seriesIds": ids }))).await.status, StatusCode::OK);
+    assert_eq!(api(&state, "GET", "/api/v3/series", None).await.json(), json!([]));
 }

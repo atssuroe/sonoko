@@ -115,6 +115,6 @@ class ConsoleApi {
   }
 }
 
-window.SonarrApi = new ConsoleApi();
+window.SonokoApi = new ConsoleApi();
 
 export default ConsoleApi;

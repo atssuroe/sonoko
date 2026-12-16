@@ -81,3 +81,59 @@
     flex-direction: column;
   }
 }
+
+/* Sonoko: the franchise layout preview. */
+.layout {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--borderColor);
+  border-radius: 10px;
+}
+
+.layoutHeading {
+  margin-bottom: 8px;
+  color: var(--inkMuted);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.layoutList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layoutEntry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 0;
+  font-size: 13px;
+  gap: 6px 8px;
+}
+
+.layoutEntrySelected {
+  composes: layoutEntry;
+
+  font-weight: 600;
+}
+
+.layoutPosition {
+  flex: 0 0 72px;
+  color: var(--inkMuted);
+}
+
+.layoutTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layoutAirRange {
+  color: var(--inkMuted);
+}
+
+.layoutNote {
+  margin-top: 8px;
+  color: var(--inkMuted);
+  font-size: 12px;
+}

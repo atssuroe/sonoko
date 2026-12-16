@@ -24,6 +24,13 @@ interface Episode extends ModelBase {
   unverifiedSceneNumbering: boolean;
   series?: Series;
   finaleType?: string;
+  // Sonoko: AniDB's episode and Shoko's view of its files.
+  aid?: number;
+  eid?: number;
+  episodeType?: string;
+  status?: string;
+  fileCount?: number;
+  shokoEpisodeId?: number | null;
 }
 
 export default Episode;

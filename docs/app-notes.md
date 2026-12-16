@@ -62,10 +62,29 @@ duplicate, late or reordered events are harmless.
 - **Recomputes** read the whole mirror's anime, relations and regular episodes each time and are serialized by
   one lock. Events are batched until the feed is quiet for 2 s.
 
-## View
+## Web UI
 
-- Until the Sonarr UI is ported, `/` serves one static page (library and franchise pages, read-only). It holds no
-  data: it asks for the API key, keeps it in the browser's local storage and reads the API like any client.
+- The UI is Sonarr's React front end (see `ui/UPSTREAM.md`). It is built into `ui/dist` and embedded in the
+  binary; `SONOKO_UI_DIR` serves a folder instead. A binary built without `ui/dist` serves the small read-only page
+  from M1 at `/`, which asks for the API key itself.
+- Sonarr's current UI talks to `/api/v5`; Sonoko keeps the bible's `/api/v3`, and `fetchJson.ts` points there.
+  Fields only v5 sends (`seasonTypes`, `seasonType`) are optional in the UI's types.
+- **Sign-in** is a form that takes the API key, not a user and password: Sonoko has no users yet. A right key sets
+  the `SonokoAuth` cookie (an HMAC of the key, so changing the key signs everyone out; HttpOnly, SameSite=Lax, 30
+  days with "remember me"). The cookie opens the pages, `initialize.json` and posters; `initialize.json` then gives
+  the page the API key, and every `/api` call sends it as `X-Api-Key`. The cookie alone does not open `/api`.
+- **Live updates** use a small SignalR hub at `/signalr/messages`, the protocol Sonarr's UI speaks, instead of the
+  bible's `/api/v3/ws`. It sends `series` updates and removals from the library's change events (batched for
+  300 ms), `series` `sync` when many changed at once or messages were missed, and `command` updates.
+- **Commands** run in memory (the last 100 are kept). Only `RefreshSeries` does anything yet: with franchises named
+  it re-reads their anime from Shoko and recomputes them; with none it recomputes every franchise. Other commands
+  answer as failed.
+- **Posters** come from Shoko's image route for the lead anime of a franchise (and each entry's own), cached in
+  `MediaCover/anime/{aid}.img` under the config folder.
+- Settings sections `ui` and `metadata` are kept in the `setting` table with Sonarr's defaults; `ui` adds
+  `franchiseSort` (`desc` or `asc`), the franchise page's default entry order.
+- Routes for pages Sonoko does not have yet (`queue/details`, `indexer`, `downloadclient`, `episodeFile`, …) answer
+  with empty lists so Sonarr's components load.
 
 ## Configuration
 
@@ -73,4 +92,4 @@ duplicate, late or reordered events are harmless.
   0600) and `SONOKO_SHOKO_*` variables until the settings pages exist (M2). Then it moves into the database,
   encrypted with `SONOKO_SECRET_KEY`.
 - `/ping` is open for container health checks. Every `/api` route needs the API key (`X-Api-Key` header or `apikey`
-  query parameter).
+  query parameter); the web UI signs in with the same key (see Web UI).

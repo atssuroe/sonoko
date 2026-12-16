@@ -17,6 +17,8 @@ export interface UiSettingsModel {
   headerColor: 'fullColor' | 'gradient';
   calendarWeekColumnHeader: string;
   uiLanguage: number;
+  // Sonoko: the franchise page's default entry order.
+  franchiseSort: 'asc' | 'desc';
 }
 
 const PATH = '/settings/ui';
