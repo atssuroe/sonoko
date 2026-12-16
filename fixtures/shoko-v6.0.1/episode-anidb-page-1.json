@@ -1,0 +1,6 @@
+{"Total":7,"List":[
+  {"ID":90011,"AnimeID":9001,"Type":"Episode","EpisodeNumber":1,"AirDate":"2026-04-03","Title":"The First Leg","Titles":[{"Name":"The First Leg","Language":"en","Type":"None","Default":true,"Preferred":true,"Source":"AniDB"},{"Name":"Daiichi Sou","Language":"x-jat","Type":"None","Default":false,"Preferred":false,"Source":"AniDB"}],"Description":null,"Rating":null},
+  {"ID":90012,"AnimeID":9001,"Type":"Episode","EpisodeNumber":2,"AirDate":"2026-04-10","Title":"Passing the Baton","Titles":[{"Name":"Passing the Baton","Language":"en","Type":"None","Default":true,"Preferred":true,"Source":"AniDB"}],"Description":null,"Rating":null},
+  {"ID":90013,"AnimeID":9001,"Type":"Episode","EpisodeNumber":3,"AirDate":"2026-04-17","Title":"Anchor","Titles":[],"Description":null,"Rating":null},
+  {"ID":90019,"AnimeID":9001,"Type":"Special","EpisodeNumber":1,"AirDate":null,"Title":"Recap","Titles":null,"Description":null,"Rating":null}
+]}

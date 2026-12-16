@@ -1,0 +1,22 @@
+# Shoko v6.0.1 fixtures
+
+Answers in the shapes Shoko Server v6.0.1 sends (Newtonsoft, PascalCase, nulls
+included), written from the v6.0.1 source (tag `v6.0.1`, commit `fc4bbfa`). The
+anime, files and paths are made up: the "Hoshizora Relay" franchise does not exist.
+
+| File | Route |
+| --- | --- |
+| `auth-signin.json` | `POST /api/v3/Auth/SignIn` |
+| `init-version.json` | `GET /api/v3/Init/Version` |
+| `suspension.json` | `GET /api/v3/Suspension` |
+| `series-anidb-page-1.json`, `-page-2.json` | `GET /api/v3/Series/AniDB?pageSize=2&page=n&inCollection=True&includeRestricted=True` |
+| `series-anidb-relations-page-1.json` | `GET /api/v3/Series/AniDB/Relations?pageSize=100&page=1` |
+| `episode-anidb-page-1.json`, `-page-2.json` | `GET /api/v3/Episode/AniDB?pageSize=4&page=n` |
+| `file-page-1.json` | `GET /api/v3/File?pageSize=1000&page=1&include=XRefs,AbsolutePaths,ReleaseInfo` |
+| `file-502-moved.json` | `GET /api/v3/File/502?include=...` after Shoko moved it |
+| `managedfolder.json` | `GET /api/v3/ManagedFolder` |
+| `series-anidb-9004.json` | `GET /api/v3/Series/AniDB/9004` |
+| `series-anidb-9004-relations.json` | `GET /api/v3/Series/AniDB/9004/Relations` |
+| `series-anidb-9004-episode.json` | `GET /api/v3/Series/AniDB/9004/Episode?pageSize=0&include...=True` |
+| `plugin-status.json` | `GET /api/plugin/sonoko/v1/status` (companion plugin, camelCase) |
+| `signalr-*.json` | Aggregate hub messages: `{target, arguments}` as the client receives them |

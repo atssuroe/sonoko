@@ -1,0 +1,243 @@
+use std::time::Duration;
+
+use reqwest::{Method, StatusCode};
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use tokio::sync::RwLock;
+use url::Url;
+
+use crate::error::ShokoError;
+use crate::models::*;
+
+/// How Sonoko proves who it is to Shoko.
+#[derive(Clone)]
+pub enum ShokoAuth {
+    /// A token made in Shoko (or saved from an earlier sign-in).
+    ApiKey(String),
+    /// A Shoko admin user. Sonoko signs in and keeps the token in memory.
+    Password { username: String, password: String },
+}
+
+impl std::fmt::Debug for ShokoAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ShokoAuth::ApiKey(_) => f.write_str("ApiKey(********)"),
+            ShokoAuth::Password { username, .. } => write!(f, "Password {{ username: {username:?}, password: ******** }}"),
+        }
+    }
+}
+
+/// Where Shoko is and how to sign in.
+#[derive(Debug, Clone)]
+pub struct ShokoSettings {
+    /// Shoko's base URL, such as `http://shoko:8111`. A path prefix is kept.
+    pub base_url: Url,
+    pub auth: ShokoAuth,
+    /// The device name Shoko shows for Sonoko's token.
+    pub device: String,
+}
+
+/// The files query: links to episodes, absolute paths and release info.
+const FILE_INCLUDE: &str = "XRefs,AbsolutePaths,ReleaseInfo";
+
+/// One method per use case. Routes that differ between Shoko versions stay in here.
+pub struct ShokoClient {
+    http: reqwest::Client,
+    base: Url,
+    auth: ShokoAuth,
+    device: String,
+    key: RwLock<Option<String>>,
+}
+
+impl ShokoClient {
+    pub fn new(settings: ShokoSettings) -> Result<Self, ShokoError> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(120))
+            .user_agent(concat!("Sonoko/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        let mut base = settings.base_url;
+        if !base.path().ends_with('/') {
+            let path = format!("{}/", base.path());
+            base.set_path(&path);
+        }
+        let key = match &settings.auth {
+            ShokoAuth::ApiKey(key) => Some(key.clone()),
+            ShokoAuth::Password { .. } => None,
+        };
+        Ok(Self { http, base, auth: settings.auth, device: settings.device, key: RwLock::new(key) })
+    }
+
+    /// Shoko's base URL, ending in `/`.
+    pub fn base_url(&self) -> &Url {
+        &self.base
+    }
+
+    /// The API key in use, signing in first when needed.
+    pub async fn api_key(&self) -> Result<String, ShokoError> {
+        if let Some(key) = self.key.read().await.clone() {
+            return Ok(key);
+        }
+        self.sign_in().await
+    }
+
+    /// Signs in with the configured user and keeps the token. With an API key configured, returns it.
+    pub async fn sign_in(&self) -> Result<String, ShokoError> {
+        let ShokoAuth::Password { username, password } = &self.auth else {
+            let ShokoAuth::ApiKey(key) = &self.auth else { unreachable!() };
+            return Ok(key.clone());
+        };
+        let route = "api/v3/Auth/SignIn";
+        let response = self
+            .http
+            .post(self.base.join(route)?)
+            .json(&json!({ "User": username, "Password": password, "Device": self.device }))
+            .send()
+            .await?;
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN || status == StatusCode::BAD_REQUEST {
+            return Err(ShokoError::Unauthorized { status: status.as_u16() });
+        }
+        let token: ApiToken = decode(route, response).await?;
+        *self.key.write().await = Some(token.token.clone());
+        Ok(token.token)
+    }
+
+    async fn send(&self, method: Method, route: &str, query: &[(&str, String)]) -> Result<reqwest::Response, ShokoError> {
+        let url = self.base.join(route)?;
+        let mut retried = false;
+        loop {
+            let key = self.api_key().await?;
+            let response = self.http.request(method.clone(), url.clone()).query(query).header("apikey", &key).send().await?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED {
+                // A token made by signing in can expire or be revoked: sign in again once.
+                if !retried && matches!(self.auth, ShokoAuth::Password { .. }) {
+                    retried = true;
+                    *self.key.write().await = None;
+                    continue;
+                }
+                return Err(ShokoError::Unauthorized { status: status.as_u16() });
+            }
+            if status == StatusCode::FORBIDDEN {
+                return Err(ShokoError::Unauthorized { status: status.as_u16() });
+            }
+            return Ok(response);
+        }
+    }
+
+    async fn get<T: DeserializeOwned>(&self, route: &str, query: &[(&str, String)]) -> Result<T, ShokoError> {
+        let response = self.send(Method::GET, route, query).await?;
+        decode(route, response).await
+    }
+
+    /// GET that answers `None` on 404.
+    async fn get_optional<T: DeserializeOwned>(&self, route: &str, query: &[(&str, String)]) -> Result<Option<T>, ShokoError> {
+        let response = self.send(Method::GET, route, query).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        decode(route, response).await.map(Some)
+    }
+
+    /// `GET /api/v3/Init/Version`: Shoko's version. Needs no sign-in, but the key is sent anyway.
+    pub async fn version(&self) -> Result<ComponentVersionSet, ShokoError> {
+        self.get("api/v3/Init/Version", &[]).await
+    }
+
+    /// `GET /api/v3/Suspension`: every service Shoko can pause, AniDB's included.
+    pub async fn suspensions(&self) -> Result<Vec<SuspensionProviderStatus>, ShokoError> {
+        self.get("api/v3/Suspension", &[]).await
+    }
+
+    /// `GET /api/v3/Series/AniDB`: one page of every AniDB anime Shoko has cached, owned or not, restricted included.
+    /// Pages start at 1; `page_size` is at most 250.
+    pub async fn anidb_anime_page(&self, page: u32, page_size: u32) -> Result<ListResult<AnidbAnime>, ShokoError> {
+        let query = [
+            ("page", page.to_string()),
+            ("pageSize", page_size.to_string()),
+            ("inCollection", "True".into()),
+            ("includeRestricted", "True".into()),
+        ];
+        self.get("api/v3/Series/AniDB", &query).await
+    }
+
+    /// `GET /api/v3/Series/AniDB/{aid}`: one cached anime, or `None` when Shoko does not have it.
+    pub async fn anidb_anime(&self, aid: i64) -> Result<Option<AnidbAnime>, ShokoError> {
+        self.get_optional(&format!("api/v3/Series/AniDB/{aid}"), &[]).await
+    }
+
+    /// `GET /api/v3/Series/AniDB/Relations`: one page of every relation, in both directions. `page_size` is at most 100.
+    pub async fn relations_page(&self, page: u32, page_size: u32) -> Result<ListResult<SeriesRelation>, ShokoError> {
+        let query = [("page", page.to_string()), ("pageSize", page_size.to_string())];
+        self.get("api/v3/Series/AniDB/Relations", &query).await
+    }
+
+    /// `GET /api/v3/Series/AniDB/{aid}/Relations`: one anime's relations, or `None` when Shoko does not have it.
+    pub async fn anime_relations(&self, aid: i64) -> Result<Option<Vec<SeriesRelation>>, ShokoError> {
+        self.get_optional(&format!("api/v3/Series/AniDB/{aid}/Relations"), &[]).await
+    }
+
+    /// `GET /api/v3/Episode/AniDB`: one page of every AniDB episode (admin only). `page_size` is at most 1000.
+    pub async fn episodes_page(&self, page: u32, page_size: u32) -> Result<ListResult<AnidbEpisode>, ShokoError> {
+        let query = [("page", page.to_string()), ("pageSize", page_size.to_string())];
+        self.get("api/v3/Episode/AniDB", &query).await
+    }
+
+    /// `GET /api/v3/Series/AniDB/{aid}/Episode`: every episode of one anime, or `None` when Shoko does not have it.
+    /// The route hides missing, unaired and hidden episodes unless asked, so all three are asked for.
+    pub async fn anime_episodes(&self, aid: i64) -> Result<Option<Vec<AnidbEpisode>>, ShokoError> {
+        let query = [
+            ("pageSize", "0".to_string()),
+            ("includeMissing", "True".into()),
+            ("includeUnaired", "True".into()),
+            ("includeHidden", "True".into()),
+            ("includeWatched", "True".into()),
+        ];
+        let page: Option<ListResult<AnidbEpisode>> = self.get_optional(&format!("api/v3/Series/AniDB/{aid}/Episode"), &query).await?;
+        Ok(page.map(|page| page.list))
+    }
+
+    /// `GET /api/v3/File`: one page of files with their episode links, absolute paths and release info.
+    /// `page_size` is at most 1000.
+    pub async fn files_page(&self, page: u32, page_size: u32) -> Result<ListResult<File>, ShokoError> {
+        let query = [("page", page.to_string()), ("pageSize", page_size.to_string()), ("include", FILE_INCLUDE.into())];
+        self.get("api/v3/File", &query).await
+    }
+
+    /// `GET /api/v3/File/{id}`: one file, or `None` when Shoko no longer has it.
+    pub async fn file(&self, file_id: i64) -> Result<Option<File>, ShokoError> {
+        self.get_optional(&format!("api/v3/File/{file_id}"), &[("include", FILE_INCLUDE.into())]).await
+    }
+
+    /// `GET /api/v3/ManagedFolder`: Shoko's managed folders.
+    pub async fn managed_folders(&self) -> Result<Vec<ManagedFolder>, ShokoError> {
+        self.get("api/v3/ManagedFolder", &[]).await
+    }
+
+    /// `GET /api/plugin/sonoko/v1/status`: the companion plugin, or `None` when it is not installed.
+    pub async fn plugin_status(&self) -> Result<Option<PluginStatus>, ShokoError> {
+        self.get_optional("api/plugin/sonoko/v1/status", &[]).await
+    }
+
+    /// The SignalR aggregate hub's URL for the given feeds, as a WebSocket URL carrying the API key.
+    pub async fn aggregate_hub_url(&self, feeds: &[&str]) -> Result<Url, ShokoError> {
+        let key = self.api_key().await?;
+        let mut url = self.base.join("signalr/aggregate")?;
+        let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
+        url.set_scheme(scheme).map_err(|()| ShokoError::SignalR("cannot build a WebSocket URL".into()))?;
+        url.query_pairs_mut().append_pair("feeds", &feeds.join(",")).append_pair("apikey", &key);
+        Ok(url)
+    }
+}
+
+async fn decode<T: DeserializeOwned>(route: &str, response: reqwest::Response) -> Result<T, ShokoError> {
+    let status = response.status();
+    let body = response.bytes().await?;
+    if !status.is_success() {
+        let text = String::from_utf8_lossy(&body);
+        let text: String = text.chars().take(500).collect();
+        return Err(ShokoError::Status { status: status.as_u16(), route: route.to_string(), body: text });
+    }
+    serde_json::from_slice(&body).map_err(|source| ShokoError::Decode { route: route.to_string(), source })
+}

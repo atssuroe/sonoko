@@ -1,0 +1,8 @@
+{"Total":6,"List":[
+  {"IDs":{"Shoko":11,"AniDB":9001},"RelatedIDs":{"Shoko":12,"AniDB":9002},"Type":"Sequel","Source":"AniDB","Verified":null},
+  {"IDs":{"Shoko":12,"AniDB":9002},"RelatedIDs":{"Shoko":11,"AniDB":9001},"Type":"Prequel","Source":"AniDB","Verified":null},
+  {"IDs":{"Shoko":12,"AniDB":9002},"RelatedIDs":{"Shoko":null,"AniDB":9003},"Type":"SideStory","Source":"AniDB","Verified":null},
+  {"IDs":{"Shoko":null,"AniDB":9003},"RelatedIDs":{"Shoko":12,"AniDB":9002},"Type":"MainStory","Source":"AniDB","Verified":null},
+  {"IDs":{"Shoko":12,"AniDB":9002},"RelatedIDs":{"Shoko":null,"AniDB":9004},"Type":"Sequel","Source":"AniDB","Verified":null},
+  {"IDs":{"Shoko":null,"AniDB":9004},"RelatedIDs":{"Shoko":12,"AniDB":9002},"Type":"Prequel","Source":"AniDB","Verified":null}
+]}

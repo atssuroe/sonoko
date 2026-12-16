@@ -13,7 +13,60 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | Part | State |
 | --- | --- |
 | **Shoko companion plugin** (`plugin/`) | **v0.1.0: built and tested** (fake Shoko only; not yet tried on a live server) |
-| Sonoko app (Rust backend + ported Sonarr UI) | Not started. Next: milestone M0/M1 (Shoko mirror and franchise view) |
+| Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested; not yet run against a live Shoko) |
+| Sonoko app: M1, franchise engine and view | Next ([milestones](docs/milestones.md)) |
+
+## Sonoko app (M0)
+
+The Rust server keeps a copy of what Shoko knows: every AniDB anime Shoko has cached (owned or not) with titles,
+relations and episodes, every file with its locations and the episodes it holds, and Shoko's managed folders. It
+makes the copy on first start (resuming page by page if interrupted), then follows Shoko's SignalR events, and
+re-syncs files after every reconnect and everything once a day. There is no web UI yet; M0 exposes the server's
+status and health.
+
+### Run
+
+```bash
+cargo run --release -p sonoko -- --config-dir ./config
+```
+
+The first start writes `config/config.yaml` with a new API key. Point it at Shoko there, or with environment variables:
+
+```yaml
+port: 8995
+api_key: <generated>
+shoko:
+  url: http://shoko:8111
+  api_key: <a token made in Shoko>   # or username + password of a Shoko admin
+```
+
+| Variable | Overrides |
+| --- | --- |
+| `SONOKO_CONFIG_DIR` | The config folder (default `/config` if it exists, else `./config`) |
+| `SONOKO_PORT`, `SONOKO_BIND_ADDRESS`, `SONOKO_URL_BASE` | Where Sonoko listens |
+| `SONOKO_LOG_LEVEL`, `SONOKO_LOG_FORMAT` | `info`, `debug`, …; `text` or `json` |
+| `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY`, `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD` | The Shoko connection |
+
+Install the companion plugin in Shoko too, so Shoko fetches the related anime franchises need.
+
+### API
+
+Send the key from `config.yaml` as `X-Api-Key` (or `?apikey=`).
+
+| Route | Returns |
+| --- | --- |
+| `GET /ping` | `{"status":"OK"}`, no key needed |
+| `GET /api/v3/system/status` | Version, database and schema version, the Shoko connection (reachable, version, event feed, companion plugin, AniDB pauses, mirror progress) and mirror row counts |
+| `GET /api/v3/health` | Sonarr-style findings: Shoko unreachable, event feed down, plugin missing or incompatible, AniDB paused, sync failed |
+| `GET /api/v3/shoko/folder` | Shoko's managed folders with their drop source / destination flags |
+
+### Build and test
+
+```bash
+cargo test --workspace
+```
+
+Where the app differs from the bible's Shoko section, and why, is in [docs/app-notes.md](docs/app-notes.md).
 
 ## Shoko companion plugin
 

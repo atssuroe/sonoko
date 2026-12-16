@@ -1,0 +1,24 @@
+{"Total":3,"List":[
+  {"ID":501,"SeriesIDs":[{"SeriesID":{"ID":11,"AniDB":9001,"TMDB":{"Movie":[],"Show":[]}},"EpisodeIDs":[{"ID":111,"AniDB":90011,"TMDB":{"Episode":[],"Movie":[],"Show":[]},"ReleaseGroup":321,"ED2K":"aa11","FileSize":734003200,"Percentage":{"Start":0,"End":100,"Size":100,"Group":1},"Source":"AniDB"}]}],
+   "MetadataCrossReferences":null,"Size":734003200,"IsVariation":false,"IsIgnored":false,
+   "Hashes":[{"Type":"ED2K","Value":"aa11","Metadata":null},{"Type":"CRC32","Value":"1A2B3C4D","Metadata":null}],
+   "Locations":[{"ID":701,"FileID":501,"ManagedFolderID":1,"IsKept":true,"PrimaryID":701,"IsPreferredGroup":true,"IsSymbolicLink":false,"RelativePath":"Hoshizora Relay/[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv","AbsolutePath":"/data/anime/Hoshizora Relay/[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv","IsAccessible":true}],
+   "AVDump":{"Status":null},"Resolution":"1920x1080","AudioLanguages":["ja"],"SubtitleLanguages":["en"],"Duration":"00:23:40.1230000","ResumePosition":null,"ResumeDuration":null,"Viewed":null,"Watched":null,"Imported":"2026-12-10T12:00:00Z","Created":"2026-12-10T11:58:00Z","Updated":"2026-12-10T12:00:00Z",
+   "Release":{"ID":"abc","ProviderName":"AniDB","ReleaseURI":null,"Version":1,"FileSize":734003200,"Comment":null,"OriginalFilename":"[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv","IsCensored":null,"IsChaptered":true,"IsCreditless":null,"IsCorrupted":false,"IsDeprecated":false,"Source":"Web","Group":{"ID":"321","Name":"Kobo Subs","ShortName":"Kobo","Source":"AniDB"},"MediaInfo":null,"CrossReferences":[],"Metadata":null,"Released":null,"Updated":"2026-12-10T12:00:00Z","Created":"2026-12-10T12:00:00Z","IsPublic":true,"PreventRescan":false,"DeferToNext":false},
+   "MediaInfo":null},
+  {"ID":502,"SeriesIDs":[{"SeriesID":{"ID":11,"AniDB":9001,"TMDB":null},"EpisodeIDs":[{"ID":112,"AniDB":90012,"TMDB":null,"ReleaseGroup":null,"ED2K":"bb22","FileSize":512,"Percentage":{"Start":0,"End":100,"Size":100,"Group":1},"Source":"User"}]}],
+   "MetadataCrossReferences":null,"Size":512,"IsVariation":false,"IsIgnored":false,
+   "Hashes":[{"Type":"ED2K","Value":"bb22","Metadata":null}],
+   "Locations":[
+     {"ID":702,"FileID":502,"ManagedFolderID":2,"IsKept":true,"PrimaryID":702,"IsPreferredGroup":false,"IsSymbolicLink":false,"RelativePath":"hr02.mkv","AbsolutePath":"/data/drop/hr02.mkv","IsAccessible":true},
+     {"ID":703,"FileID":502,"ManagedFolderID":1,"IsKept":true,"PrimaryID":702,"IsPreferredGroup":false,"IsSymbolicLink":false,"RelativePath":"Hoshizora Relay/hr02.mkv","AbsolutePath":"/data/anime/Hoshizora Relay/hr02.mkv","IsAccessible":true}],
+   "AVDump":{"Status":null},"Resolution":null,"AudioLanguages":[],"SubtitleLanguages":[],"Duration":"00:00:00","ResumePosition":null,"ResumeDuration":null,"Viewed":null,"Watched":null,"Imported":null,"Created":"2026-12-11T08:00:00Z","Updated":"2026-12-11T08:00:00Z",
+   "Release":null,"MediaInfo":null},
+  {"ID":503,"SeriesIDs":[{"SeriesID":{"ID":11,"AniDB":9001,"TMDB":null},"EpisodeIDs":[{"ID":111,"AniDB":90011,"TMDB":null,"ReleaseGroup":654,"ED2K":"cc33","FileSize":900,"Percentage":{"Start":0,"End":100,"Size":100,"Group":1},"Source":"AniDB"}]}],
+   "MetadataCrossReferences":null,"Size":900,"IsVariation":false,"IsIgnored":false,
+   "Hashes":[{"Type":"ED2K","Value":"cc33","Metadata":null},{"Type":"CRC32","Value":"99887766","Metadata":null}],
+   "Locations":[{"ID":704,"FileID":503,"ManagedFolderID":1,"IsKept":true,"PrimaryID":704,"IsPreferredGroup":false,"IsSymbolicLink":false,"RelativePath":"Hoshizora Relay/[Other] HR 01v2.mkv","AbsolutePath":"/data/anime/Hoshizora Relay/[Other] HR 01v2.mkv","IsAccessible":true}],
+   "AVDump":{"Status":null},"Resolution":"1280x720","AudioLanguages":[],"SubtitleLanguages":[],"Duration":"00:23:39","ResumePosition":null,"ResumeDuration":null,"Viewed":null,"Watched":null,"Imported":"2026-12-12T08:00:00Z","Created":"2026-12-12T08:00:00Z","Updated":"2026-12-12T08:00:00Z",
+   "Release":{"ID":"def","ProviderName":"AniDB","ReleaseURI":null,"Version":2,"FileSize":900,"Comment":null,"OriginalFilename":"[Other] HR 01v2.mkv","IsCensored":null,"IsChaptered":null,"IsCreditless":null,"IsCorrupted":false,"IsDeprecated":false,"Source":"TV","Group":{"ID":"654","Name":"Other Fansubs","ShortName":"Other","Source":"AniDB"},"MediaInfo":null,"CrossReferences":[],"Metadata":null,"Released":null,"Updated":"2026-12-12T08:00:00Z","Created":"2026-12-12T08:00:00Z","IsPublic":true,"PreventRescan":false,"DeferToNext":false},
+   "MediaInfo":null}
+]}

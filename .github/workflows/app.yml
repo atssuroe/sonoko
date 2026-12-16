@@ -1,0 +1,29 @@
+name: app
+
+# Formats, lints and tests the Rust workspace.
+
+on:
+  push:
+    paths: ["crates/**", "fixtures/**", "Cargo.toml", "Cargo.lock", "rustfmt.toml", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["crates/**", "fixtures/**", "Cargo.toml", "Cargo.lock", "rustfmt.toml", ".github/workflows/app.yml"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked

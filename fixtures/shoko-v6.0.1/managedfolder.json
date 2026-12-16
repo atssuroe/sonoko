@@ -1,0 +1,4 @@
+[
+  {"ID":1,"Name":"Anime","Size":3,"WatchForNewFiles":true,"HasIsNetworkShare":false,"IsDetectedNetworkShare":false,"DropFolderType":"Destination","Path":"/data/anime/","FileSize":734004612},
+  {"ID":2,"Name":"Drop","Size":1,"WatchForNewFiles":true,"HasIsNetworkShare":false,"IsDetectedNetworkShare":false,"DropFolderType":"Source","Path":"/data/drop/","FileSize":512}
+]

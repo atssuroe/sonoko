@@ -1,0 +1,6 @@
+{"ID":502,"SeriesIDs":[{"SeriesID":{"ID":11,"AniDB":9001,"TMDB":null},"EpisodeIDs":[{"ID":112,"AniDB":90012,"TMDB":null,"ReleaseGroup":null,"ED2K":"bb22","FileSize":512,"Percentage":{"Start":0,"End":100,"Size":100,"Group":1},"Source":"User"}]}],
+ "MetadataCrossReferences":null,"Size":512,"IsVariation":false,"IsIgnored":false,
+ "Hashes":[{"Type":"ED2K","Value":"bb22","Metadata":null}],
+ "Locations":[{"ID":703,"FileID":502,"ManagedFolderID":1,"IsKept":true,"PrimaryID":703,"IsPreferredGroup":false,"IsSymbolicLink":false,"RelativePath":"Hoshizora Relay/Hoshizora Relay - 02.mkv","AbsolutePath":"/data/anime/Hoshizora Relay/Hoshizora Relay - 02.mkv","IsAccessible":true}],
+ "AVDump":{"Status":null},"Resolution":null,"AudioLanguages":[],"SubtitleLanguages":[],"Duration":"00:00:00","ResumePosition":null,"ResumeDuration":null,"Viewed":null,"Watched":null,"Imported":null,"Created":"2026-12-11T08:00:00Z","Updated":"2026-12-16T10:00:00Z",
+ "Release":null,"MediaInfo":null}

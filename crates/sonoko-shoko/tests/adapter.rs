@@ -1,0 +1,289 @@
+use std::path::PathBuf;
+
+use serde_json::Value;
+use sonoko_shoko::models::*;
+use sonoko_shoko::signalr::HubConnection;
+use sonoko_shoko::{ShokoAuth, ShokoClient, ShokoError, ShokoEvent, ShokoSettings};
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn fixture(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shoko-v6.0.1").join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn json(name: &str) -> Value {
+    serde_json::from_str(&fixture(name)).unwrap()
+}
+
+fn client(server: &MockServer, auth: ShokoAuth) -> ShokoClient {
+    ShokoClient::new(ShokoSettings { base_url: server.uri().parse().unwrap(), auth, device: "sonoko".into() }).unwrap()
+}
+
+fn signalr_event(name: &str) -> ShokoEvent {
+    let message = json(name);
+    let arguments = message["arguments"].as_array().unwrap().clone();
+    ShokoEvent::parse(message["target"].as_str().unwrap(), &arguments)
+}
+
+#[test]
+fn decodes_every_rest_fixture() {
+    let version: ComponentVersionSet = serde_json::from_str(&fixture("init-version.json")).unwrap();
+    assert_eq!(version.server.version, "6.0.1.0");
+
+    let suspensions: Vec<SuspensionProviderStatus> = serde_json::from_str(&fixture("suspension.json")).unwrap();
+    let anidb: Vec<_> =
+        suspensions.iter().filter(|status| status.is_anidb()).map(|status| (status.name.as_str(), status.is_suspended)).collect();
+    assert_eq!(anidb, vec![("AniDB HTTP", false), ("AniDB UDP", true)]);
+
+    let page: ListResult<AnidbAnime> = serde_json::from_str(&fixture("series-anidb-page-1.json")).unwrap();
+    assert_eq!(page.total, 3);
+    let first = &page.list[0];
+    assert_eq!((first.id, first.shoko_id, first.kind.as_str(), first.episode_count), (9001, Some(11), "TV", Some(3)));
+    assert_eq!(first.titles.as_ref().unwrap().len(), 3);
+    assert_eq!(first.poster.as_ref().unwrap().route(), "/api/v3/Image/8d2c51a8-0b7e-4e7f-a8a5-000000009001");
+    let page2: ListResult<AnidbAnime> = serde_json::from_str(&fixture("series-anidb-page-2.json")).unwrap();
+    assert_eq!((page2.list[0].shoko_id, page2.list[0].air_date.as_deref()), (None, Some("2027")));
+
+    let relations: ListResult<SeriesRelation> = serde_json::from_str(&fixture("series-anidb-relations-page-1.json")).unwrap();
+    assert_eq!(relations.list.len(), 6);
+    assert_eq!(
+        (relations.list[0].ids.anidb, relations.list[0].related_ids.anidb, relations.list[0].kind.as_str()),
+        (Some(9001), Some(9002), "Sequel")
+    );
+
+    let episodes: ListResult<AnidbEpisode> = serde_json::from_str(&fixture("episode-anidb-page-1.json")).unwrap();
+    assert_eq!(episodes.list[3].kind, "Special");
+
+    let files: ListResult<File> = serde_json::from_str(&fixture("file-page-1.json")).unwrap();
+    let file = &files.list[0];
+    assert_eq!(file.hash("crc32"), Some("1A2B3C4D"));
+    assert_eq!(file.release.as_ref().unwrap().group.as_ref().unwrap().name.as_deref(), Some("Kobo Subs"));
+    assert_eq!(file.series_ids.as_ref().unwrap()[0].episode_ids[0].percentage.size, 100);
+    assert_eq!(files.list[1].locations.len(), 2);
+
+    let folders: Vec<ManagedFolder> = serde_json::from_str(&fixture("managedfolder.json")).unwrap();
+    assert!(folders[0].is_drop_destination() && !folders[0].is_drop_source());
+    assert!(folders[1].is_drop_source());
+
+    let plugin: PluginStatus = serde_json::from_str(&fixture("plugin-status.json")).unwrap();
+    assert_eq!((plugin.version.as_deref(), plugin.api_version), (Some("0.1.0"), 1));
+}
+
+#[test]
+fn parses_hub_messages() {
+    assert_eq!(
+        signalr_event("signalr-series-added-9004.json"),
+        ShokoEvent::AnimeChanged { aid: 9004, reason: "Added".into(), removed: false }
+    );
+    assert!(matches!(signalr_event("signalr-series-tmdb.json"), ShokoEvent::Ignored(_)));
+    assert_eq!(
+        signalr_event("signalr-file-relocated-502.json"),
+        ShokoEvent::FileChanged { file_id: 502, subject: "file:relocated".into() }
+    );
+    assert_eq!(signalr_event("signalr-file-deleted-503.json"), ShokoEvent::FileLocationDeleted { file_id: 503, location_id: 704 });
+    assert_eq!(signalr_event("signalr-release-saved-501.json"), ShokoEvent::FileChanged { file_id: 501, subject: "release:saved".into() });
+    assert!(
+        matches!(signalr_event("signalr-suspension-changed.json"), ShokoEvent::SuspensionChanged(status) if status.is_suspended && status.is_anidb())
+    );
+    assert_eq!(
+        signalr_event("signalr-feed-joined.json"),
+        ShokoEvent::FeedsJoined(vec!["metadata".into(), "file".into(), "release".into(), "managedfolder".into(), "suspension".into()])
+    );
+    let removed =
+        ShokoEvent::parse("metadata:series.removed", &[serde_json::json!({"Source":"AniDB","Reason":"Removed","SeriesID":"9003"})]);
+    assert_eq!(removed, ShokoEvent::AnimeChanged { aid: 9003, reason: "Removed".into(), removed: true });
+    let episode = ShokoEvent::parse(
+        "metadata:episode.updated",
+        &[serde_json::json!({"Source":"AniDB","Reason":"Updated","SeriesID":"9001","EpisodeID":"90011"})],
+    );
+    assert_eq!(episode, ShokoEvent::EpisodeChanged { aid: 9001, eid: 90011, reason: "Updated".into(), removed: false });
+    assert!(matches!(ShokoEvent::parse("queue:stateChanged", &[]), ShokoEvent::Ignored(name) if name == "queue:stateChanged"));
+}
+
+#[tokio::test]
+async fn signs_in_once_and_sends_the_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/Auth/SignIn"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("auth-signin.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Init/Version"))
+        .and(header("apikey", "0e5f2b1c-signed-in-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("init-version.json")))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::Password { username: "admin".into(), password: "pw".into() });
+    assert_eq!(client.version().await.unwrap().server.tag.as_deref(), Some("v6.0.1"));
+    client.version().await.unwrap();
+}
+
+#[tokio::test]
+async fn signs_in_again_when_the_token_is_refused() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/Auth/SignIn"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("auth-signin.json")))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Suspension"))
+        .respond_with(ResponseTemplate::new(401))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Suspension"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("suspension.json")))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::Password { username: "admin".into(), password: "pw".into() });
+    assert_eq!(client.suspensions().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_refused_api_key_is_not_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/ManagedFolder")).respond_with(ResponseTemplate::new(401)).expect(1).mount(&server).await;
+    let client = client(&server, ShokoAuth::ApiKey("wrong".into()));
+    assert!(matches!(client.managed_folders().await, Err(ShokoError::Unauthorized { status: 401 })));
+}
+
+#[tokio::test]
+async fn sends_paging_and_include_parameters() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Series/AniDB"))
+        .and(query_param("page", "2"))
+        .and(query_param("pageSize", "250"))
+        .and(query_param("inCollection", "True"))
+        .and(query_param("includeRestricted", "True"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("series-anidb-page-2.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/File"))
+        .and(query_param("include", "XRefs,AbsolutePaths,ReleaseInfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("file-page-1.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Series/AniDB/9004/Episode"))
+        .and(query_param("pageSize", "0"))
+        .and(query_param("includeMissing", "True"))
+        .and(query_param("includeUnaired", "True"))
+        .and(query_param("includeHidden", "True"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("series-anidb-9004-episode.json")))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+    assert_eq!(client.anidb_anime_page(2, 250).await.unwrap().list[0].id, 9003);
+    assert_eq!(client.files_page(1, 1000).await.unwrap().list.len(), 3);
+    assert_eq!(client.anime_episodes(9004).await.unwrap().unwrap()[0].id, 90041);
+}
+
+#[tokio::test]
+async fn not_found_and_errors() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/plugin/sonoko/v1/status")).respond_with(ResponseTemplate::new(404)).mount(&server).await;
+    Mock::given(method("GET")).and(path("/api/v3/File/77")).respond_with(ResponseTemplate::new(404)).mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Init/Version"))
+        .respond_with(ResponseTemplate::new(503).set_body_string("starting"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/ManagedFolder"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{\"not\":\"a list\"}"))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+    assert!(client.plugin_status().await.unwrap().is_none());
+    assert!(client.file(77).await.unwrap().is_none());
+    let error = client.version().await.unwrap_err();
+    assert!(error.is_transient(), "{error}");
+    assert!(matches!(client.managed_folders().await, Err(ShokoError::Decode { .. })));
+}
+
+#[tokio::test]
+async fn builds_the_hub_url_under_a_path_prefix() {
+    let client = ShokoClient::new(ShokoSettings {
+        base_url: "https://media.example/shoko".parse().unwrap(),
+        auth: ShokoAuth::ApiKey("k e y".into()),
+        device: "sonoko".into(),
+    })
+    .unwrap();
+    let url = client.aggregate_hub_url(&["file", "metadata"]).await.unwrap();
+    assert_eq!(url.as_str(), "wss://media.example/shoko/signalr/aggregate?feeds=file%2Cmetadata&apikey=k+e+y");
+}
+
+/// A WebSocket server that speaks just enough SignalR: answers the handshake, then sends the given records.
+async fn fake_hub(records: Vec<String>) -> (url::Url, tokio::task::JoinHandle<Vec<String>>) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let mut received = Vec::new();
+        let Some(Ok(Message::Text(handshake))) = ws.next().await else { panic!("no handshake") };
+        received.push(handshake.to_string());
+        // The handshake answer and the first message arrive in one frame, as ASP.NET Core may send them.
+        let mut first = "{}\u{1e}".to_string();
+        let mut records = records.into_iter();
+        if let Some(record) = records.next() {
+            first.push_str(&record);
+            first.push('\u{1e}');
+        }
+        ws.send(Message::text(first)).await.unwrap();
+        for record in records {
+            ws.send(Message::text(format!("{record}\u{1e}"))).await.unwrap();
+        }
+        ws.send(Message::text("{\"type\":7,\"allowReconnect\":true}\u{1e}")).await.unwrap();
+        received
+    });
+    (format!("ws://{address}/signalr/aggregate?feeds=file").parse().unwrap(), task)
+}
+
+fn invocation(name: &str) -> String {
+    let mut message = json(name);
+    message["type"] = 1.into();
+    message.to_string()
+}
+
+#[tokio::test]
+async fn reads_events_from_the_hub_until_it_closes() {
+    let records = vec![invocation("signalr-feed-joined.json"), "{\"type\":6}".to_string(), invocation("signalr-file-deleted-503.json")];
+    let (url, server) = fake_hub(records).await;
+    let mut hub = HubConnection::connect(&url).await.unwrap();
+    assert!(matches!(hub.next().await.unwrap(), Some(ShokoEvent::FeedsJoined(feeds)) if feeds.len() == 5));
+    assert_eq!(hub.next().await.unwrap(), Some(ShokoEvent::FileLocationDeleted { file_id: 503, location_id: 704 }));
+    assert_eq!(hub.next().await.unwrap(), None);
+    let received = server.await.unwrap();
+    assert_eq!(received[0], "{\"protocol\":\"json\",\"version\":1}\u{1e}");
+}
+
+#[tokio::test]
+async fn a_refused_handshake_is_an_error() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let _ = ws.next().await;
+        ws.send(Message::text("{\"error\":\"Requested protocol 'json' is not available.\"}\u{1e}")).await.unwrap();
+    });
+    let url: url::Url = format!("ws://{address}/signalr/aggregate").parse().unwrap();
+    let error = HubConnection::connect(&url).await.err().unwrap();
+    assert!(error.to_string().contains("refused the handshake"), "{error}");
+}

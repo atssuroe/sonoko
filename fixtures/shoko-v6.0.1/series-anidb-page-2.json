@@ -1,0 +1,7 @@
+{"Total":3,"List":[
+  {"ID":9003,"ShokoID":null,"Type":"Movie","Title":"Hoshizora Relay: Midsummer","Titles":[
+    {"Name":"Hoshizora Relay: Midsummer","Language":"x-jat","Type":"Main","Default":true,"Preferred":true,"Source":"AniDB"},
+    {"Name":"HR Midsummer","Language":"x-jat","Type":"Short","Default":false,"Preferred":false,"Source":"AniDB"}],
+   "Description":null,"AirDate":"2027","EndDate":null,"Restricted":false,"Poster":null,
+   "EpisodeCount":1,"Rating":null,"Relation":null,"Verified":null}
+]}

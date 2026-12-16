@@ -1,0 +1,13 @@
+{"Total":3,"List":[
+  {"ID":9001,"ShokoID":11,"Type":"TV","Title":"Hoshizora Relay","Titles":[
+    {"Name":"Hoshizora Relay","Language":"x-jat","Type":"Main","Default":true,"Preferred":true,"Source":"AniDB"},
+    {"Name":"Starry Sky Relay","Language":"en","Type":"Official","Default":false,"Preferred":false,"Source":"AniDB"},
+    {"Name":"星空リレー","Language":"ja","Type":"Official","Default":false,"Preferred":false,"Source":"AniDB"}],
+   "Description":"A relay team trains under the night sky.","AirDate":"2026-04-03","EndDate":"2026-06-26","Restricted":false,
+   "Poster":{"UID":"8d2c51a8-0b7e-4e7f-a8a5-000000009001","PrimaryUID":"8d2c51a8-0b7e-4e7f-a8a5-000000009001","Type":"Poster","Source":"AniDB","ResourceID":"9001.jpg","ContentType":"image/jpeg","Available":true,"Preferred":true,"Disabled":false},
+   "EpisodeCount":3,"Rating":{"Value":7.9,"MaxValue":10,"Source":"AniDB","Type":null,"Votes":120},"Relation":null,"Verified":null},
+  {"ID":9002,"ShokoID":12,"Type":"TV","Title":"Hoshizora Relay 2nd Season","Titles":[
+    {"Name":"Hoshizora Relay 2nd Season","Language":"x-jat","Type":"Main","Default":true,"Preferred":true,"Source":"AniDB"}],
+   "Description":null,"AirDate":"2026-10-02","EndDate":null,"Restricted":false,"Poster":null,
+   "EpisodeCount":null,"Rating":null,"Relation":null,"Verified":null}
+]}

@@ -1,0 +1,5 @@
+[
+  {"ID":"6a6e1f0e-3f7e-4a4b-9b1e-2c1d1a1b0001","Plugin":{"ID":"00000000-0000-0000-0000-000000000000","Name":"Shoko Server"},"Name":"AniDB HTTP","Description":"AniDB's HTTP API","IsSuspended":false,"ResumesAt":null,"RetryAfterSeconds":null,"Suspensions":[]},
+  {"ID":"6a6e1f0e-3f7e-4a4b-9b1e-2c1d1a1b0002","Plugin":{"ID":"00000000-0000-0000-0000-000000000000","Name":"Shoko Server"},"Name":"AniDB UDP","Description":"AniDB's UDP API","IsSuspended":true,"ResumesAt":"2026-12-16T15:00:00Z","RetryAfterSeconds":21600,"Suspensions":[{"Kind":"Ban","Reason":"555 BANNED","RaisedAt":"2026-12-16T09:00:00Z","ResumesAt":"2026-12-16T15:00:00Z","RetryAfterSeconds":21600,"IsLiftable":false}]},
+  {"ID":"6a6e1f0e-3f7e-4a4b-9b1e-2c1d1a1b0003","Plugin":{"ID":"00000000-0000-0000-0000-000000000000","Name":"Shoko Server"},"Name":"TMDB","Description":null,"IsSuspended":false,"ResumesAt":null,"RetryAfterSeconds":null,"Suspensions":[]}
+]
