@@ -83,6 +83,10 @@ duplicate, late or reordered events are harmless.
   `MediaCover/anime/{aid}.img` under the config folder.
 - Settings sections `ui` and `metadata` are kept in the `setting` table with Sonarr's defaults; `ui` adds
   `franchiseSort` (`desc` or `asc`), the franchise page's default entry order.
+- **The Layout editor** only writes overrides through `POST /series/{id}/override` and `DELETE /override/{id}`,
+  one call at a time, in order. There is no "move to first" override, so moving the second entry up places the
+  first one after it. Toggles undo by removing the override that set them when there is one (main line, hide,
+  show inside), and add an override otherwise. Reset order removes every `order` override.
 - Routes for pages Sonoko does not have yet (`queue/details`, `indexer`, `downloadclient`, `episodeFile`, …) answer
   with empty lists so Sonarr's components load.
 

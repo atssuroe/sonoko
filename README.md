@@ -15,7 +15,7 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | **Shoko companion plugin** (`plugin/`) | **v0.1.0: built and tested** (fake Shoko only; not yet tried on a live server) |
 | Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested; not yet run against a live Shoko) |
 | Sonoko app: M1, franchise engine and view | **Done**: groups the mirror into franchises, serves them as Sonarr-shaped series, and has a read-only view (fixture-tested) |
-| Sonoko app: Sonarr UI port (`ui/`) | **Done**: Sonarr's web UI for the franchise library, franchise pages and adding franchises; the layout editor is next ([milestones](docs/milestones.md)) |
+| Sonoko app: Sonarr UI port (`ui/`) | **Done**: Sonarr's web UI for the franchise library, franchise pages, the layout editor and adding franchises ([milestones](docs/milestones.md)) |
 
 ## Sonoko app
 

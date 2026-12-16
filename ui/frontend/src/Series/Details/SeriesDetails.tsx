@@ -33,6 +33,7 @@ import DeleteSeriesModal from 'Series/Delete/DeleteSeriesModal';
 import EditSeriesModal from 'Series/Edit/EditSeriesModal';
 import { shownEntries } from 'Series/Franchise/franchise';
 import FranchiseEntry from 'Series/Franchise/FranchiseEntry';
+import FranchiseLayoutModal from 'Series/Franchise/FranchiseLayoutModal';
 import FranchiseLinks from 'Series/Franchise/FranchiseLinks';
 import { Image, SeriesStatus, Statistics } from 'Series/Series';
 import SeriesGenres from 'Series/SeriesGenres';
@@ -158,6 +159,8 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   }, [seriesId, allSeries]);
 
   const [isEditSeriesModalOpen, setIsEditSeriesModalOpen] = useState(false);
+  // Sonoko: the Layout editor.
+  const [isLayoutModalOpen, setIsLayoutModalOpen] = useState(false);
   const [isDeleteSeriesModalOpen, setIsDeleteSeriesModalOpen] = useState(false);
   const [isOverviewExpanded, setIsOverviewExpanded] = useState(false);
 
@@ -187,6 +190,15 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
 
   const handleEditSeriesPress = useCallback(() => {
     setIsEditSeriesModalOpen(true);
+  }, []);
+
+  const handleLayoutPress = useCallback(() => {
+    setIsEditSeriesModalOpen(false);
+    setIsLayoutModalOpen(true);
+  }, []);
+
+  const handleLayoutModalClose = useCallback(() => {
+    setIsLayoutModalOpen(false);
   }, []);
 
   const handleEditSeriesModalClose = useCallback(() => {
@@ -417,6 +429,15 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             label={translate('Edit')}
             iconName={icons.EDIT}
             onPress={handleEditSeriesPress}
+          />
+
+          <ToolbarItem
+            id="layout"
+            priority={1}
+            groupId="left-c"
+            label={translate('EditLayout')}
+            iconName={icons.REORDER}
+            onPress={handleLayoutPress}
           />
 
           <ToolbarItem
@@ -761,6 +782,13 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             seriesId={seriesId}
             onModalClose={handleEditSeriesModalClose}
             onDeleteSeriesPress={handleDeleteSeriesPress}
+            onEditLayoutPress={handleLayoutPress}
+          />
+
+          <FranchiseLayoutModal
+            isOpen={isLayoutModalOpen}
+            seriesId={seriesId}
+            onModalClose={handleLayoutModalClose}
           />
 
           <DeleteSeriesModal

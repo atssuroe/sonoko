@@ -29,12 +29,15 @@ export interface EditSeriesModalContentProps {
   seriesId: number;
   onModalClose: () => void;
   onDeleteSeriesPress: () => void;
+  // Sonoko: opens the Layout editor.
+  onEditLayoutPress?: () => void;
 }
 
 function EditSeriesModalContent({
   seriesId,
   onModalClose,
   onDeleteSeriesPress,
+  onEditLayoutPress,
 }: EditSeriesModalContentProps) {
   const series = useSingleSeries(seriesId)!;
 
@@ -163,6 +166,10 @@ function EditSeriesModalContent({
         >
           {translate('Delete')}
         </Button>
+
+        {onEditLayoutPress ? (
+          <Button onPress={onEditLayoutPress}>{translate('EditLayout')}</Button>
+        ) : null}
 
         <Button onPress={onModalClose}>{translate('Cancel')}</Button>
 
