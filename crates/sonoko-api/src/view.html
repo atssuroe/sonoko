@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sonoko</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #677086; --line: #dfe3ea;
+    --accent: #3a6fd8; --have: #2f9e5b; --missing: #d24b4b; --unaired: #8a93a6; --warn: #c98a12;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15181e; --panel: #1e222a; --text: #e4e7ee; --muted: #9aa3b5; --line: #2e3440; --accent: #6d9bf2; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header a.brand { font-weight: 700; font-size: 16px; color: var(--text); text-decoration: none; }
+  header .status { margin-left: auto; color: var(--muted); font-size: 12px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  a { color: var(--accent); }
+  button, input, select { font: inherit; color: inherit; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  input { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .muted { color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 4px; font-size: 15px; }
+  a.card { display: block; color: inherit; text-decoration: none; }
+  a.card:hover { border-color: var(--accent); }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
+  .bar > span { display: block; height: 100%; background: var(--have); }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.main { border-color: var(--accent); color: var(--accent); }
+  .tag.badge { border-color: var(--warn); color: var(--warn); }
+  .tag.off { text-decoration: line-through; }
+  .block { margin-top: 12px; }
+  .block summary { cursor: pointer; list-style: none; }
+  .block summary::-webkit-details-marker { display: none; }
+  .block .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .block .head h3 { margin: 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  td, th { text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); font-size: 13px; }
+  th { color: var(--muted); font-weight: 500; }
+  .st-have { color: var(--have); } .st-missing { color: var(--missing); } .st-unaired { color: var(--unaired); }
+  .hidden-entry { opacity: .55; }
+  .notice { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--warn); margin: 12px 0; }
+  .error { border-color: var(--missing); }
+  form.key { max-width: 420px; margin: 60px auto; }
+  form.key input { width: 100%; margin: 10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">Sonoko</a>
+  <span class="muted">Franchises</span>
+  <span class="status" id="status"></span>
+  <button id="forget" hidden title="Remove the API key from this browser">Sign out</button>
+</header>
+<main id="main"></main>
+<script>
+"use strict";
+// Served at the URL base; the API sits beside the page.
+const base = location.pathname.endsWith("/") ? location.pathname : location.pathname + "/";
+const KEY = "sonoko.apiKey";
+const main = document.getElementById("main");
+
+// replaceChildren would print null: show only what is there.
+function show(...children) {
+  main.replaceChildren(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+}
+
+function h(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (name === "class") node.className = value;
+    else node.setAttribute(name, value === true ? "" : String(value));
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+async function api(path) {
+  const response = await fetch(base + "api/v3/" + path, { headers: { "X-Api-Key": localStorage.getItem(KEY) || "" } });
+  if (response.status === 401) { localStorage.removeItem(KEY); throw new Error("unauthorized"); }
+  if (!response.ok) throw new Error(path + ": HTTP " + response.status);
+  return response.json();
+}
+
+function keyForm(message) {
+  document.getElementById("forget").hidden = true;
+  const input = h("input", { type: "password", placeholder: "API key", autocomplete: "current-password", required: true });
+  show(h("form", { class: "key card", onsubmit: (event) => {
+      event.preventDefault();
+      localStorage.setItem(KEY, input.value.trim());
+      route();
+    } },
+    h("h3", {}, "Sign in"),
+    h("p", { class: "muted" }, "Enter Sonoko's API key. It is in config.yaml next to the database, and stays in this browser only."),
+    message ? h("p", { class: "notice error" }, message) : null,
+    input,
+    h("button", { type: "submit" }, "Open")));
+  input.focus();
+}
+
+const KIND = { tv: "TV", web: "Web", ova: "OVA", tv_special: "TV Special", movie: "Movie", music_video: "Music Video", other: "Other" };
+const BADGE = { side_story: "Side story", summary: "Summary", alt_version: "Alternative version" };
+
+function airText(range) {
+  if (!range || !range.start) return "Not announced";
+  const start = range.start + (range.approx ? " (approx.)" : "");
+  return range.end && range.end !== range.start ? start + " → " + range.end : start;
+}
+
+function progress(stats) {
+  const of = stats.episodeCount || 0;
+  const have = stats.episodeFileCount || 0;
+  return h("div", {},
+    h("div", { class: "bar" }, h("span", { style: "width:" + (of ? Math.min(100, have * 100 / of) : 0) + "%" })),
+    h("div", { class: "muted", style: "font-size:12px;margin-top:4px" },
+      have + " / " + of + " episodes" + (stats.totalEpisodeCount > of ? " · " + (stats.totalEpisodeCount - of) + " to air" : "")));
+}
+
+async function showStatus() {
+  try {
+    const status = await api("system/status");
+    const shoko = status.shoko;
+    let text = "Sonoko " + status.version;
+    if (!shoko.configured) text += " · Shoko not configured";
+    else if (!shoko.reachable) text += " · Shoko unreachable";
+    else text += " · Shoko " + (shoko.version || "") + (shoko.signalrConnected ? " · live" : " · events down");
+    if (shoko.mirror && shoko.mirror.running) text += " · syncing " + (shoko.mirror.step || "");
+    document.getElementById("status").textContent = text;
+  } catch (error) { /* the page shows its own error */ }
+}
+
+async function library() {
+  const list = await api("series");
+  const filter = h("input", { type: "search", placeholder: "Filter", oninput: () => draw() });
+  const grid = h("div", { class: "grid" });
+  function draw() {
+    const term = filter.value.trim().toLowerCase();
+    grid.replaceChildren(...list.filter((series) => !term || series.title.toLowerCase().includes(term)).map((series) =>
+      h("a", { class: "card", href: "#/series/" + series.id },
+        h("h3", {}, series.title),
+        h("div", { class: "row muted" },
+          series.year || "", " · ", series.statistics.seasonCount + " entries", " · ", series.status,
+          series.monitored ? null : h("span", { class: "tag" }, "unmonitored"),
+          series.needsReview ? h("span", { class: "tag badge" }, "needs review") : null),
+        progress(series.statistics))));
+    if (!grid.children.length) grid.append(h("p", { class: "muted" }, list.length ? "Nothing matches." : "No franchises yet. They appear once Sonoko has mirrored Shoko, one per collected franchise."));
+  }
+  show(h("div", { class: "row" }, h("h2", { style: "margin:0 auto 0 0" }, list.length + " franchises"), filter), h("div", { style: "height:12px" }), grid);
+  draw();
+}
+
+async function franchise(id) {
+  const [series, episodes, overrides] = await Promise.all([api("series/" + id), api("episode?seriesId=" + id), api("series/" + id + "/override")]);
+  let newestFirst = series.sortDirection === "desc";
+  const blocks = h("div", {});
+  const toggle = h("button", { onclick: () => { newestFirst = !newestFirst; draw(); } });
+  function draw() {
+    toggle.textContent = newestFirst ? "Newest first" : "Oldest first";
+    const seasons = series.seasons.slice();
+    if (newestFirst) seasons.reverse();
+    blocks.replaceChildren(...seasons.map((season) => {
+      const own = episodes.filter((episode) => episode.aid === season.aid);
+      const stats = season.statistics || {};
+      const rows = own.map((episode) => h("tr", {},
+        h("td", {}, episode.episodeType === "regular" ? episode.episodeNumber : episode.episodeType[0].toUpperCase() + episode.episodeNumber),
+        h("td", { class: "muted" }, episode.absoluteEpisodeNumber || ""),
+        h("td", {}, episode.title || ""),
+        h("td", { class: "muted" }, episode.airDate || ""),
+        h("td", { class: "st-" + episode.status }, episode.status),
+        h("td", { class: "muted" }, episode.monitored ? "monitored" : "")));
+      return h("details", { class: "card block" + (season.hidden ? " hidden-entry" : "") },
+        h("summary", {},
+          h("div", { class: "head" },
+            h("h3", {}, season.title),
+            h("span", { class: "tag" }, KIND[season.kind] || season.kind),
+            season.mainLineSeason ? h("span", { class: "tag main" }, "Season " + season.mainLineSeason) : null,
+            season.relationBadge ? h("span", { class: "tag badge" }, BADGE[season.relationBadge] || season.relationBadge) : null,
+            season.hidden ? h("span", { class: "tag" }, "hidden") : null,
+            season.monitored ? null : h("span", { class: "tag off" }, "monitored"),
+            h("span", { class: "muted" }, airText(season.airRange)),
+            h("a", { href: "https://anidb.net/anime/" + season.aid, target: "_blank", rel: "noopener noreferrer", class: "muted", onclick: (event) => event.stopPropagation() }, "AniDB " + season.aid)),
+          progress(stats)),
+        own.length ? h("table", {}, h("tr", {}, h("th", {}, "#"), h("th", {}, "Abs."), h("th", {}, "Title"), h("th", {}, "Aired"), h("th", {}, "Status"), h("th", {}, "")), rows)
+          : h("p", { class: "muted" }, "No episodes known yet."));
+    }));
+  }
+  const links = (series.links || []).map((link) => h("li", {},
+    link.relatedSeriesId ? h("a", { href: "#/series/" + link.relatedSeriesId }, link.relatedTitle || "AniDB " + link.relatedAid)
+      : h("a", { href: "https://anidb.net/anime/" + link.relatedAid, target: "_blank", rel: "noopener noreferrer" }, link.relatedTitle || "AniDB " + link.relatedAid),
+    h("span", { class: "muted" }, " · " + link.type.replace(/_/g, " "))));
+  show(
+    h("p", {}, h("a", { href: "#/" }, "← Library")),
+    h("div", { class: "row" },
+      h("h2", { style: "margin:0" }, series.title),
+      h("span", { class: "muted" }, (series.year || "") + " · " + series.status + " · new entries: " + series.monitorNewEntries.replace("_", " ")),
+      h("span", { style: "margin-left:auto" }, toggle)),
+    series.needsReview ? h("p", { class: "notice" }, "This franchise reached the size limit; some related anime were left out. Check it and pin or detach entries.") : null,
+    progress(series.statistics),
+    blocks,
+    links.length ? h("div", { class: "card block" }, h("h3", {}, "Related, outside this franchise"), h("ul", {}, links)) : null,
+    overrides.length ? h("div", { class: "card block" }, h("h3", {}, "Overrides"),
+      h("ul", {}, overrides.map((item) => h("li", {}, item.kind, item.aid ? " · AniDB " + item.aid : "", item.orphaned ? h("span", { class: "tag badge" }, "orphaned") : null)))) : null);
+  draw();
+}
+
+async function route() {
+  if (!localStorage.getItem(KEY)) return keyForm();
+  document.getElementById("forget").hidden = false;
+  const match = location.hash.match(/^#\/series\/(\d+)/);
+  try {
+    if (match) await franchise(Number(match[1])); else await library();
+    showStatus();
+  } catch (error) {
+    if (error.message === "unauthorized") keyForm("That key was refused.");
+    else show(h("p", { class: "notice error" }, "Could not load: " + error.message));
+  }
+}
+
+document.getElementById("forget").addEventListener("click", () => { localStorage.removeItem(KEY); keyForm(); });
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

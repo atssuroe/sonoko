@@ -1,0 +1,14 @@
+{
+  "description": "The detached side story's own franchise: the parent's detach cuts apply to every franchise, so it stands alone. No main line: the title is the seed's.",
+  "seed": 111,
+  "global_cuts": [[110, 111]],
+  "anime": [
+    {"aid": 110, "kind": "tv_series", "title": "Lambda", "start": "2016-04-01", "end": "2016-06-24"},
+    {"aid": 111, "kind": "ova", "title": "Lambda Side", "start": "2016-12-01", "eps_regular": 1}
+  ],
+  "relations": [[110, 111, "side_story"], [111, 110, "parent_story"]],
+  "expected": {
+    "title": "Lambda Side",
+    "entries": [{"aid": 111, "kind": "ova"}]
+  }
+}

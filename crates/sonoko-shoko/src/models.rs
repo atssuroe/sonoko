@@ -105,6 +105,28 @@ pub struct AnidbAnime {
     pub episode_count: Option<i64>,
 }
 
+/// One AniDB search hit. Title-dump hits for anime Shoko has not cached carry little more than the id and titles.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AnidbSearchResult {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(rename = "ShokoID", default)]
+    pub shoko_id: Option<i64>,
+    #[serde(rename = "Type", default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub titles: Option<Vec<Title>>,
+    #[serde(default)]
+    pub air_date: Option<String>,
+    #[serde(default)]
+    pub episode_count: Option<i64>,
+    #[serde(default)]
+    pub poster: Option<Image>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Title {

@@ -2,19 +2,25 @@
 //! where Sonarr has the same resource, so the ported UI works unchanged.
 //!
 //! Every `/api` route needs the API key, sent as the `X-Api-Key` header or the
-//! `apikey` query parameter. `/ping` is open, for container health checks.
+//! `apikey` query parameter. `/ping` is open, for container health checks, and
+//! so is `/`, the read-only franchise view, which holds no data itself.
+
+mod series;
 
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
+use axum::response::Html;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::json;
-use sonoko_mirror::StatusBoard;
+use sonoko_library::Library;
+use sonoko_mirror::{Fetcher, StatusBoard};
+use sonoko_shoko::ShokoClient;
 use sonoko_store::Store;
 use tower_http::trace::TraceLayer;
 
@@ -30,6 +36,11 @@ pub struct AppInfo {
 #[derive(Clone)]
 pub struct AppState {
     pub store: Store,
+    pub library: Library,
+    /// Shoko, when configured: for AniDB search.
+    pub shoko: Option<Arc<ShokoClient>>,
+    /// Asks Shoko for anime it has not cached, when configured.
+    pub fetcher: Option<Fetcher>,
     pub status: StatusBoard,
     pub info: Arc<AppInfo>,
     pub api_key: Arc<str>,
@@ -41,10 +52,20 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/system/status", get(system_status))
         .route("/api/v3/health", get(health))
         .route("/api/v3/shoko/folder", get(shoko_folders))
+        .route("/api/v3/series", get(series::list).post(series::add))
+        .route("/api/v3/series/lookup", get(series::lookup))
+        .route("/api/v3/series/preview", get(series::preview))
+        .route("/api/v3/series/{id}", get(series::get_one).put(series::edit).delete(series::delete))
+        .route("/api/v3/series/{id}/recompute", post(series::recompute))
+        .route("/api/v3/series/{id}/override", get(series::overrides).post(series::add_override))
+        .route("/api/v3/override/{id}", delete(series::delete_override))
+        .route("/api/v3/episode", get(series::episodes))
+        .route("/api/v3/episode/monitor", put(series::monitor_episodes))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key));
-    let app = Router::new().route("/ping", get(ping)).merge(api).fallback(not_found).with_state(state.clone());
+    let app = Router::new().route("/ping", get(ping)).route("/", get(view)).merge(api).fallback(not_found).with_state(state.clone());
     let base = state.info.url_base.trim_end_matches('/');
-    let app = if base.is_empty() { app } else { Router::new().nest(base, app) };
+    // `nest` answers `/base` but not `/base/`; the view is served at both.
+    let app = if base.is_empty() { app } else { Router::new().route(&format!("{base}/"), get(view)).nest(base, app) };
     app.layer(TraceLayer::new_for_http())
 }
 
@@ -72,6 +93,11 @@ async fn ping() -> Json<serde_json::Value> {
     Json(json!({ "status": "OK" }))
 }
 
+/// The read-only franchise view. It asks for the API key and reads everything through the API.
+async fn view() -> Html<&'static str> {
+    Html(include_str!("view.html"))
+}
+
 async fn not_found() -> Response {
     (StatusCode::NOT_FOUND, Json(json!({ "message": "NotFound" }))).into_response()
 }
@@ -95,18 +121,55 @@ struct SystemStatus {
     mirror: sonoko_store::MirrorCounts,
 }
 
-struct ApiError(String);
+/// An error answer: `{"message": ...}` plus any extra fields.
+struct ApiError {
+    status: StatusCode,
+    body: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        let mut body = serde_json::Map::new();
+        body.insert("message".into(), json!(message.into()));
+        Self { status, body }
+    }
+
+    fn with(mut self, key: &str, value: serde_json::Value) -> Self {
+        self.body.insert(key.into(), value);
+        self
+    }
+
+    fn not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "NotFound")
+    }
+
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    fn internal(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        tracing::error!(error = %self.0, "API request failed");
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "message": self.0 }))).into_response()
+        if self.status.is_server_error() {
+            tracing::error!(error = ?self.body.get("message"), "API request failed");
+        }
+        (self.status, Json(serde_json::Value::Object(self.body))).into_response()
     }
 }
 
 impl From<sonoko_store::StoreError> for ApiError {
     fn from(error: sonoko_store::StoreError) -> Self {
-        ApiError(error.to_string())
+        ApiError::internal(error.to_string())
+    }
+}
+
+impl From<sonoko_store::SqlError> for ApiError {
+    fn from(error: sonoko_store::SqlError) -> Self {
+        ApiError::internal(error.to_string())
     }
 }
 

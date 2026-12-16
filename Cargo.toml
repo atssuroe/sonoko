@@ -14,6 +14,8 @@ sonoko-shoko = { path = "crates/sonoko-shoko" }
 sonoko-store = { path = "crates/sonoko-store" }
 sonoko-mirror = { path = "crates/sonoko-mirror" }
 sonoko-api = { path = "crates/sonoko-api" }
+sonoko-franchise = { path = "crates/sonoko-franchise" }
+sonoko-library = { path = "crates/sonoko-library" }
 
 anyhow = "1"
 axum = "0.8"

@@ -1,0 +1,598 @@
+//! Franchises in the database.
+//!
+//! Runs the pure franchise engine over the mirror and keeps what it computes:
+//! entries, links, orphaned overrides and episode states. Handles the parts of
+//! the bible's algorithm that need the database: identity (step 10: a merge
+//! keeps the older franchise; a split-off part becomes a new franchise with the
+//! same monitoring) and the diff (step 11: new entries follow "monitor new
+//! entries").
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+use serde::Serialize;
+use sonoko_franchise::{
+    AnimeFacts, AnimeKind, EpisodeFacts, Input, Layout, Override, OverrideAction, PartialDate, Policy, Relation, RelationEdge,
+    build_franchise,
+};
+use sonoko_store::{FranchiseEdit, NewEntry, SqliteConnection, Store, StoreError};
+use thiserror::Error;
+use tokio::sync::Mutex;
+use tracing::{info, warn};
+
+pub use sonoko_franchise::{Layout as FranchiseLayout, OverrideAction as Action};
+
+#[derive(Debug, Error)]
+pub enum LibraryError {
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+impl From<sonoko_store::SqlError> for LibraryError {
+    fn from(error: sonoko_store::SqlError) -> Self {
+        LibraryError::Store(StoreError::Sql(error))
+    }
+}
+
+pub type Result<T, E = LibraryError> = std::result::Result<T, E>;
+
+/// How a new franchise is monitored.
+#[derive(Debug, Clone)]
+pub struct AddOptions {
+    pub monitored: bool,
+    /// none | main_only | all
+    pub monitor_new_entries: String,
+}
+
+impl Default for AddOptions {
+    fn default() -> Self {
+        Self { monitored: true, monitor_new_entries: "all".into() }
+    }
+}
+
+/// What one franchise write did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    pub franchise_id: i64,
+    pub created: bool,
+    /// Related anime Shoko has not cached.
+    pub missing: Vec<i64>,
+    /// Franchises merged into this one (and deleted).
+    pub merged: Vec<i64>,
+    /// Anime that left this franchise.
+    pub removed: Vec<i64>,
+}
+
+/// The result of adding a franchise.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Added {
+    Created(Outcome),
+    /// The anime already belongs to this franchise.
+    Exists(i64),
+    /// The mirror does not hold this anime yet.
+    NotCached,
+}
+
+/// What a bulk run did.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub created: Vec<i64>,
+    pub updated: Vec<i64>,
+    pub merged: Vec<i64>,
+    pub missing: BTreeSet<i64>,
+}
+
+impl Summary {
+    fn absorb(&mut self, outcome: &Outcome) {
+        if outcome.created {
+            self.created.push(outcome.franchise_id);
+        } else {
+            self.updated.push(outcome.franchise_id);
+        }
+        self.merged.extend(&outcome.merged);
+        self.missing.extend(&outcome.missing);
+    }
+}
+
+/// The mirror as the engine reads it.
+struct EngineData {
+    anime: HashMap<i64, AnimeFacts>,
+    relations: Vec<RelationEdge>,
+    episodes: Vec<EpisodeFacts>,
+}
+
+impl EngineData {
+    async fn load(conn: &mut SqliteConnection) -> Result<Self> {
+        let anime = sonoko_store::all_anime_facts(conn)
+            .await?
+            .into_iter()
+            .map(|row| {
+                let facts = AnimeFacts {
+                    aid: row.aid,
+                    kind: AnimeKind::parse(&row.kind),
+                    title: row.title,
+                    start: row.start_date.as_deref().and_then(PartialDate::parse),
+                    end: row.end_date.as_deref().and_then(PartialDate::parse),
+                    eps_regular: row.eps_regular,
+                    start_text: row.start_date,
+                };
+                (row.aid, facts)
+            })
+            .collect();
+        let relations = sonoko_store::all_relations(conn)
+            .await?
+            .into_iter()
+            .map(|(aid, related_aid, kind)| RelationEdge { aid, related_aid, relation: Relation::parse(&kind) })
+            .collect();
+        let episodes = sonoko_store::regular_episodes(conn)
+            .await?
+            .into_iter()
+            .map(|(eid, aid, number)| EpisodeFacts { eid, aid, ep_type: 1, number })
+            .collect();
+        Ok(Self { anime, relations, episodes })
+    }
+}
+
+/// Overrides across all franchises, as the engine needs them.
+struct OverrideSet {
+    by_franchise: HashMap<i64, Vec<Override>>,
+    global_cuts: Vec<(i64, i64)>,
+    /// Pinned aid → franchise.
+    pins: HashMap<i64, i64>,
+}
+
+impl OverrideSet {
+    async fn load(conn: &mut SqliteConnection) -> Result<Self> {
+        let mut set = OverrideSet { by_franchise: HashMap::new(), global_cuts: Vec::new(), pins: HashMap::new() };
+        for row in sonoko_store::all_overrides(conn).await? {
+            let action: OverrideAction = match serde_json::from_str(&row.payload_json) {
+                Ok(action) => action,
+                Err(error) => {
+                    warn!(id = row.id, %error, "skipping an override that does not parse");
+                    continue;
+                }
+            };
+            set.global_cuts.extend(action.global_cuts(row.aid));
+            if let (OverrideAction::Pin {}, Some(aid)) = (&action, row.aid) {
+                set.pins.insert(aid, row.franchise_id);
+            }
+            set.by_franchise.entry(row.franchise_id).or_default().push(Override { id: row.id, aid: row.aid, action });
+        }
+        Ok(set)
+    }
+
+    fn excluded_for(&self, franchise_id: Option<i64>) -> HashSet<i64> {
+        self.pins.iter().filter(|(_, owner)| Some(**owner) != franchise_id).map(|(aid, _)| *aid).collect()
+    }
+}
+
+/// The id used for a franchise's title override, applied after every stored override.
+const TITLE_OVERRIDE_ID: i64 = i64::MAX;
+
+/// Franchise operations. Cheap to clone; writes are serialized.
+#[derive(Clone)]
+pub struct Library {
+    store: Store,
+    policy: Arc<Policy>,
+    lock: Arc<Mutex<()>>,
+}
+
+enum Target {
+    Existing(i64),
+    New { seed: i64, options: AddOptions },
+}
+
+impl Library {
+    pub fn new(store: Store) -> Self {
+        Self { store, policy: Arc::new(Policy::default()), lock: Arc::new(Mutex::new(())) }
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    fn policy_for(&self, policy_json: Option<&str>) -> Policy {
+        policy_json.and_then(|json| serde_json::from_str(json).ok()).unwrap_or_else(|| (*self.policy).clone())
+    }
+
+    /// The layout an anime would get as a new franchise, without saving anything.
+    pub async fn preview(&self, aid: i64) -> Result<Layout> {
+        let mut conn = self.store.pool().acquire().await?;
+        let data = EngineData::load(&mut conn).await?;
+        let overrides = OverrideSet::load(&mut conn).await?;
+        Ok(build(&data, aid, &self.policy, &[], &overrides.global_cuts, &overrides.excluded_for(None)))
+    }
+
+    /// Adds the franchise around an anime.
+    pub async fn add(&self, aid: i64, options: AddOptions) -> Result<Added> {
+        let _guard = self.lock.lock().await;
+        if let Some(id) = self.store.franchise_of(aid).await? {
+            return Ok(Added::Exists(id));
+        }
+        let data = EngineData::load(&mut *self.store.pool().acquire().await?).await?;
+        if !data.anime.contains_key(&aid) {
+            return Ok(Added::NotCached);
+        }
+        let outcome = self.persist(&data, Target::New { seed: aid, options }).await?;
+        self.home_removed(&data, std::slice::from_ref(&outcome)).await?;
+        Ok(Added::Created(outcome))
+    }
+
+    /// Recomputes one franchise. `None` when it does not exist.
+    pub async fn recompute(&self, franchise_id: i64) -> Result<Option<Outcome>> {
+        let _guard = self.lock.lock().await;
+        if self.store.franchise(franchise_id).await?.is_none() {
+            return Ok(None);
+        }
+        let data = EngineData::load(&mut *self.store.pool().acquire().await?).await?;
+        let outcome = self.persist(&data, Target::Existing(franchise_id)).await?;
+        self.home_removed(&data, std::slice::from_ref(&outcome)).await?;
+        Ok(Some(outcome))
+    }
+
+    /// Recomputes every franchise, then gives every collected anime without one a franchise (bible mirror step 7).
+    pub async fn recompute_all(&self) -> Result<Summary> {
+        let _guard = self.lock.lock().await;
+        let data = EngineData::load(&mut *self.store.pool().acquire().await?).await?;
+        let mut summary = Summary::default();
+        let mut outcomes = Vec::new();
+        for franchise in self.store.franchises().await? {
+            // A franchise merged away earlier in this run is gone.
+            if self.store.franchise(franchise.id).await?.is_none() {
+                continue;
+            }
+            let outcome = self.persist(&data, Target::Existing(franchise.id)).await?;
+            summary.absorb(&outcome);
+            outcomes.push(outcome);
+        }
+        let homed = self.home_removed(&data, &outcomes).await?;
+        merge_summary(&mut summary, homed);
+        let unassigned = self.sync_unassigned_locked(&data).await?;
+        merge_summary(&mut summary, unassigned);
+        self.refresh_status_locked().await?;
+        info!(created = summary.created.len(), updated = summary.updated.len(), merged = summary.merged.len(), "franchises recomputed");
+        Ok(summary)
+    }
+
+    /// Recomputes the franchises an anime change can affect (those holding it or a relation of it), then gives
+    /// collected anime without a franchise one.
+    pub async fn anime_changed(&self, aids: &[i64]) -> Result<Summary> {
+        let _guard = self.lock.lock().await;
+        let data = EngineData::load(&mut *self.store.pool().acquire().await?).await?;
+        let touched = sonoko_store::franchises_touching(&mut *self.store.pool().acquire().await?, aids).await?;
+        let mut summary = Summary::default();
+        let mut outcomes = Vec::new();
+        for id in touched {
+            if self.store.franchise(id).await?.is_none() {
+                continue;
+            }
+            let outcome = self.persist(&data, Target::Existing(id)).await?;
+            summary.absorb(&outcome);
+            outcomes.push(outcome);
+        }
+        let homed = self.home_removed(&data, &outcomes).await?;
+        merge_summary(&mut summary, homed);
+        let unassigned = self.sync_unassigned_locked(&data).await?;
+        merge_summary(&mut summary, unassigned);
+        self.refresh_status_locked().await?;
+        Ok(summary)
+    }
+
+    async fn sync_unassigned_locked(&self, data: &EngineData) -> Result<Summary> {
+        let mut summary = Summary::default();
+        loop {
+            let unassigned = sonoko_store::collected_unassigned(&mut *self.store.pool().acquire().await?).await?;
+            let Some(&seed) = unassigned.first() else { break };
+            let outcome = self.persist(data, Target::New { seed, options: AddOptions::default() }).await?;
+            let made_progress = self.store.franchise_of(seed).await?.is_some();
+            summary.absorb(&outcome);
+            if !made_progress {
+                warn!(seed, "could not place a collected anime in a franchise");
+                break;
+            }
+        }
+        Ok(summary)
+    }
+
+    /// Anime that left a franchise and still have files become a franchise of their own, monitored like the old one.
+    async fn home_removed(&self, data: &EngineData, outcomes: &[Outcome]) -> Result<Summary> {
+        let mut summary = Summary::default();
+        for outcome in outcomes {
+            if outcome.removed.is_empty() {
+                continue;
+            }
+            let Some(old) = self.store.franchise(outcome.franchise_id).await? else { continue };
+            let with_files = sonoko_store::aids_with_files(&mut *self.store.pool().acquire().await?, &outcome.removed).await?;
+            for &aid in &outcome.removed {
+                if !with_files.contains(&aid) || self.store.franchise_of(aid).await?.is_some() {
+                    continue;
+                }
+                let options = AddOptions { monitored: old.monitored, monitor_new_entries: old.monitor_new_entries.clone() };
+                let split = self.persist(data, Target::New { seed: aid, options }).await?;
+                let mut tx = self.store.begin().await?;
+                let detail = serde_json::json!({ "splitFrom": outcome.franchise_id, "anchor": aid }).to_string();
+                sonoko_store::add_history(&mut tx, "franchise.restructured", Some(split.franchise_id), &detail).await?;
+                tx.commit().await?;
+                summary.absorb(&split);
+            }
+        }
+        Ok(summary)
+    }
+
+    /// Recomputes every episode's status from the files Shoko has.
+    pub async fn refresh_status(&self) -> Result<()> {
+        let _guard = self.lock.lock().await;
+        self.refresh_status_locked().await
+    }
+
+    async fn refresh_status_locked(&self) -> Result<()> {
+        let mut conn = self.store.pool().acquire().await?;
+        sonoko_store::refresh_episode_status(&mut conn, &today()).await?;
+        Ok(())
+    }
+
+    /// Adds an override to a franchise and recomputes it. Answers the override's id.
+    pub async fn add_override(&self, franchise_id: i64, aid: Option<i64>, action: OverrideAction) -> Result<i64> {
+        let id = {
+            let _guard = self.lock.lock().await;
+            let Some(_) = self.store.franchise(franchise_id).await? else {
+                return Err(LibraryError::Invalid(format!("no franchise {franchise_id}")));
+            };
+            let entries: HashSet<i64> = self.store.entries(franchise_id).await?.into_iter().map(|entry| entry.aid).collect();
+            let action = match action {
+                OverrideAction::Title { .. } => action,
+                OverrideAction::Pin {} => {
+                    let aid = aid.ok_or_else(|| LibraryError::Invalid("pin needs an aid".into()))?;
+                    if self.store.anime(aid).await?.is_none() {
+                        return Err(LibraryError::Invalid(format!("anime {aid} is not in the mirror")));
+                    }
+                    action
+                }
+                OverrideAction::Detach { .. } => {
+                    let aid = aid
+                        .filter(|aid| entries.contains(aid))
+                        .ok_or_else(|| LibraryError::Invalid("detach needs an aid of this franchise".into()))?;
+                    // Cut every relation between the anime and the rest of this franchise.
+                    let mut cuts = BTreeSet::new();
+                    for relation in self.store.relations_of(aid).await? {
+                        if entries.contains(&relation.related_aid) {
+                            cuts.insert((aid, relation.related_aid));
+                        }
+                    }
+                    for other in &entries {
+                        if self.store.relations_of(*other).await?.iter().any(|relation| relation.related_aid == aid) {
+                            cuts.insert((*other, aid));
+                        }
+                    }
+                    OverrideAction::Detach { cuts: cuts.into_iter().collect() }
+                }
+                _ => {
+                    if !aid.is_some_and(|aid| entries.contains(&aid)) {
+                        return Err(LibraryError::Invalid(format!("{} needs an aid of this franchise", action.name())));
+                    }
+                    action
+                }
+            };
+            let payload = serde_json::to_string(&action).expect("overrides serialize");
+            let mut tx = self.store.begin().await?;
+            let id = sonoko_store::insert_override(&mut tx, franchise_id, aid, action.name(), &payload).await?;
+            tx.commit().await?;
+            id
+        };
+        self.recompute(franchise_id).await?;
+        // A detached anime gets its franchise (if collected) right away.
+        let data = EngineData::load(&mut *self.store.pool().acquire().await?).await?;
+        let _guard = self.lock.lock().await;
+        self.sync_unassigned_locked(&data).await?;
+        self.refresh_status_locked().await?;
+        Ok(id)
+    }
+
+    /// Removes an override and recomputes its franchise. `false` when there was none.
+    pub async fn delete_override(&self, id: i64) -> Result<bool> {
+        let franchise_id = {
+            let _guard = self.lock.lock().await;
+            let mut tx = self.store.begin().await?;
+            let franchise_id = sonoko_store::delete_override(&mut tx, id).await?;
+            tx.commit().await?;
+            franchise_id
+        };
+        match franchise_id {
+            Some(franchise_id) => {
+                self.recompute(franchise_id).await?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// Edits a franchise; a title change recomputes it.
+    pub async fn edit(&self, franchise_id: i64, edit: FranchiseEdit) -> Result<bool> {
+        {
+            let _guard = self.lock.lock().await;
+            if self.store.franchise(franchise_id).await?.is_none() {
+                return Ok(false);
+            }
+            let mut tx = self.store.begin().await?;
+            sonoko_store::edit_franchise(&mut tx, franchise_id, &edit).await?;
+            tx.commit().await?;
+        }
+        if edit.title_override.is_some() {
+            self.recompute(franchise_id).await?;
+        }
+        Ok(true)
+    }
+
+    /// Removes a franchise from Sonoko. Files are never touched; collected anime get a franchise again on the next sync.
+    pub async fn delete(&self, franchise_id: i64) -> Result<bool> {
+        let _guard = self.lock.lock().await;
+        let mut tx = self.store.begin().await?;
+        let deleted = sonoko_store::delete_franchise(&mut tx, franchise_id).await?;
+        tx.commit().await?;
+        Ok(deleted)
+    }
+
+    /// Runs the engine for a target and writes the result, merging with franchises that share anime.
+    async fn persist(&self, data: &EngineData, mut target: Target) -> Result<Outcome> {
+        let mut merged = Vec::new();
+        let mut must_include: Option<i64> = None;
+        for _ in 0..4 {
+            let mut tx = self.store.begin().await?;
+            let overrides = OverrideSet::load(&mut tx).await?;
+            let (franchise_id, seed, franchise) = match &target {
+                Target::Existing(id) => {
+                    let franchise = sonoko_store::franchise_row(&mut tx, *id)
+                        .await?
+                        .ok_or_else(|| LibraryError::Invalid(format!("no franchise {id}")))?;
+                    (Some(*id), franchise.anchor_aid, Some(franchise))
+                }
+                Target::New { seed, .. } => (None, *seed, None),
+            };
+            let policy = self.policy_for(franchise.as_ref().and_then(|franchise| franchise.policy_json.as_deref()));
+            let mut own = franchise_id.and_then(|id| overrides.by_franchise.get(&id).cloned()).unwrap_or_default();
+            if let Some(title) = franchise.as_ref().and_then(|franchise| franchise.title_override.clone()) {
+                own.push(Override { id: TITLE_OVERRIDE_ID, aid: None, action: OverrideAction::Title { text: title } });
+            }
+            let layout = build(data, seed, &policy, &own, &overrides.global_cuts, &overrides.excluded_for(franchise_id));
+            if layout.entries.is_empty() {
+                // The anchor left the mirror: keep the franchise as it is until it comes back.
+                tx.rollback().await?;
+                return Ok(Outcome { franchise_id: franchise_id.unwrap_or(0), missing: layout.missing, ..Outcome::default() });
+            }
+
+            // Step 10: anime already in other franchises merge them; the oldest franchise survives.
+            let owners = sonoko_store::entry_owners(&mut tx).await?;
+            let others: BTreeSet<i64> = layout
+                .entries
+                .iter()
+                .filter_map(|entry| owners.get(&entry.aid))
+                .copied()
+                .filter(|owner| Some(*owner) != franchise_id)
+                .collect();
+            if let Some(&oldest_other) = others.first()
+                && franchise_id.is_none_or(|id| oldest_other < id)
+            {
+                // This franchise folds into the older one.
+                if let Some(id) = franchise_id {
+                    sonoko_store::move_overrides(&mut tx, id, oldest_other).await?;
+                    sonoko_store::delete_franchise(&mut tx, id).await?;
+                    let detail = serde_json::json!({ "mergedInto": oldest_other }).to_string();
+                    sonoko_store::add_history(&mut tx, "franchise.restructured", Some(id), &detail).await?;
+                    merged.push(id);
+                }
+                tx.commit().await?;
+                must_include = Some(seed);
+                target = Target::Existing(oldest_other);
+                continue;
+            }
+            // Only an existing franchise gets here with others: a new one folds into the oldest above.
+            if let Some(id) = franchise_id {
+                for &other in &others {
+                    sonoko_store::move_overrides(&mut tx, other, id).await?;
+                    sonoko_store::delete_franchise(&mut tx, other).await?;
+                    let detail = serde_json::json!({ "mergedInto": id }).to_string();
+                    sonoko_store::add_history(&mut tx, "franchise.restructured", Some(other), &detail).await?;
+                    merged.push(other);
+                }
+            }
+
+            let created = franchise_id.is_none();
+            let (id, mode) = match (&target, &franchise) {
+                (Target::New { options, .. }, _) => {
+                    let id = sonoko_store::insert_franchise(&mut tx, seed, &layout.title, options.monitored, &options.monitor_new_entries)
+                        .await?;
+                    (id, options.monitor_new_entries.clone())
+                }
+                (Target::Existing(id), Some(franchise)) => (*id, franchise.monitor_new_entries.clone()),
+                (Target::Existing(_), None) => unreachable!("an existing franchise was loaded"),
+            };
+            sonoko_store::update_franchise_layout(&mut tx, id, &layout.title, layout.needs_review).await?;
+            let entries: Vec<NewEntry> = layout
+                .entries
+                .iter()
+                .map(|entry| NewEntry {
+                    aid: entry.aid,
+                    kind: entry.kind.to_string(),
+                    relation_badge: entry.badge.map(|badge| badge.name().to_string()),
+                    hidden: entry.hidden,
+                    sort_date: entry.sort_date.clone(),
+                    approx_date: entry.approx,
+                    season_number: entry.season_number,
+                    merged_into_aid: entry.merged_into,
+                })
+                .collect();
+            let removed = sonoko_store::write_entries(&mut tx, id, &entries, |entry| {
+                !entry.hidden
+                    && match mode.as_str() {
+                        "none" => false,
+                        "main_only" => entry.season_number.is_some(),
+                        _ => true,
+                    }
+            })
+            .await?;
+            let links: Vec<(i64, i64, String)> =
+                layout.links.iter().map(|link| (link.aid, link.related_aid, link.relation.name().to_string())).collect();
+            sonoko_store::replace_links(&mut tx, id, &links).await?;
+            let orphaned: Vec<i64> = layout.orphaned.iter().copied().filter(|id| *id != TITLE_OVERRIDE_ID).collect();
+            sonoko_store::flag_orphans(&mut tx, id, &orphaned).await?;
+            let absolute: HashMap<i64, i64> = layout.absolute.iter().copied().collect();
+            sonoko_store::write_episode_states(&mut tx, id, &absolute).await?;
+            sonoko_store::refresh_episode_status(&mut tx, &today()).await?;
+            if created {
+                let detail = serde_json::json!({ "anchor": seed, "entries": entries.len() }).to_string();
+                sonoko_store::add_history(&mut tx, "franchise.added", Some(id), &detail).await?;
+            }
+            // An anime merged in from outside this franchise's closure is pinned, so it stays.
+            if let Some(aid) = must_include.take()
+                && !entries.iter().any(|entry| entry.aid == aid)
+                && data.anime.contains_key(&aid)
+            {
+                let payload = serde_json::to_string(&OverrideAction::Pin {}).expect("overrides serialize");
+                sonoko_store::insert_override(&mut tx, id, Some(aid), "pin", &payload).await?;
+                tx.commit().await?;
+                target = Target::Existing(id);
+                continue;
+            }
+            tx.commit().await?;
+            return Ok(Outcome { franchise_id: id, created: created && merged.is_empty(), missing: layout.missing, merged, removed });
+        }
+        Err(LibraryError::Invalid("franchise layout did not settle after merges".into()))
+    }
+}
+
+fn merge_summary(into: &mut Summary, from: Summary) {
+    into.created.extend(from.created);
+    into.updated.extend(from.updated);
+    into.merged.extend(from.merged);
+    into.missing.extend(from.missing);
+}
+
+fn build(
+    data: &EngineData,
+    seed: i64,
+    policy: &Policy,
+    overrides: &[Override],
+    global_cuts: &[(i64, i64)],
+    excluded: &HashSet<i64>,
+) -> Layout {
+    build_franchise(&Input {
+        seed,
+        anime: &data.anime,
+        relations: &data.relations,
+        episodes: &data.episodes,
+        policy,
+        overrides,
+        global_cuts,
+        excluded,
+    })
+}
+
+/// Today's date in UTC, `YYYY-MM-DD`.
+pub fn today() -> String {
+    let now = time::OffsetDateTime::now_utc();
+    format!("{:04}-{:02}-{:02}", now.year(), u8::from(now.month()), now.day())
+}

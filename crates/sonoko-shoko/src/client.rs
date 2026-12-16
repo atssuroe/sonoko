@@ -220,6 +220,40 @@ impl ShokoClient {
         self.get_optional("api/plugin/sonoko/v1/status", &[]).await
     }
 
+    /// `GET /api/v3/Series/AniDB/Search`: AniDB's title dump, cached anime or not. At most 100 results.
+    pub async fn search_anidb(&self, query: &str, limit: u32) -> Result<Vec<AnidbSearchResult>, ShokoError> {
+        let query = [
+            ("query", query.to_string()),
+            ("fuzzy", "True".into()),
+            ("includeTitles", "True".into()),
+            ("searchById", "True".into()),
+            ("pageSize", limit.clamp(1, 100).to_string()),
+            ("page", "1".into()),
+        ];
+        let page: ListResult<AnidbSearchResult> = self.get("api/v3/Series/AniDB/Search", &query).await?;
+        Ok(page.list)
+    }
+
+    /// `POST /api/plugin/sonoko/v1/fetch?aid=`: asks the companion plugin to fetch an anime from AniDB, within Shoko's
+    /// own rate limits. Answers `false` when the plugin is not installed.
+    pub async fn plugin_fetch(&self, aid: i64) -> Result<bool, ShokoError> {
+        let route = "api/plugin/sonoko/v1/fetch";
+        let response = self.send(Method::POST, route, &[("aid", aid.to_string())]).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        check(route, response).await.map(|()| true)
+    }
+
+    /// `POST /api/v3/Series/AniDB/{aid}/Refresh`: queues Shoko's AniDB refresh for an anime, without its relations and
+    /// without adding it to the collection. Needs an admin key.
+    pub async fn refresh_anidb(&self, aid: i64) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Series/AniDB/{aid}/Refresh");
+        let query = [("downloadRelations", "False".to_string()), ("createSeriesEntry", "False".into()), ("immediate", "False".into())];
+        let response = self.send(Method::POST, &route, &query).await?;
+        check(&route, response).await
+    }
+
     /// The SignalR aggregate hub's URL for the given feeds, as a WebSocket URL carrying the API key.
     pub async fn aggregate_hub_url(&self, feeds: &[&str]) -> Result<Url, ShokoError> {
         let key = self.api_key().await?;
@@ -229,6 +263,16 @@ impl ShokoClient {
         url.query_pairs_mut().append_pair("feeds", &feeds.join(",")).append_pair("apikey", &key);
         Ok(url)
     }
+}
+
+/// Accepts any successful answer, whatever its body.
+async fn check(route: &str, response: reqwest::Response) -> Result<(), ShokoError> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = response.text().await.unwrap_or_default();
+    Err(ShokoError::Status { status: status.as_u16(), route: route.to_string(), body: body.chars().take(500).collect() })
 }
 
 async fn decode<T: DeserializeOwned>(route: &str, response: reqwest::Response) -> Result<T, ShokoError> {

@@ -1,0 +1,23 @@
+[package]
+name = "sonoko-library"
+description = "Franchises in the database: runs the franchise engine over the mirror and keeps its results"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sonoko-franchise.workspace = true
+sonoko-store.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+
+[lints]
+workspace = true

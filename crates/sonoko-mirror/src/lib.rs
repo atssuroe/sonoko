@@ -14,5 +14,5 @@ mod status;
 pub use live::apply_event;
 pub use map::*;
 pub use mirror::{MirrorError, MirrorKind, MirrorOptions, MirrorReport, run_mirror};
-pub use service::{ServiceOptions, ShokoService};
+pub use service::{Fetcher, ServiceOptions, ShokoService};
 pub use status::{HealthCheck, HealthLevel, MirrorProgress, ShokoStatus, StatusBoard};

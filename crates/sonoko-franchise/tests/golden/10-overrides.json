@@ -1,0 +1,41 @@
+{
+  "description": "Every display override at once, applied in creation order; one points at an anime not in scope and is orphaned.",
+  "seed": 100,
+  "anime": [
+    {"aid": 100, "kind": "tv_series", "title": "Iota", "start": "2018-01-05", "end": "2018-03-30", "eps_regular": 2},
+    {"aid": 101, "kind": "tv_series", "title": "Iota 2", "start": "2018-07-06", "end": "2018-09-28", "eps_regular": 2},
+    {"aid": 102, "kind": "tv_series", "title": "Iota 2 Part 2", "start": "2019-01-11", "end": "2019-03-29", "eps_regular": 2},
+    {"aid": 103, "kind": "music_video", "title": "Iota MV", "start": "2018-04-01"},
+    {"aid": 104, "kind": "ova", "title": "Iota OVA", "start": "2018-05-01", "eps_regular": 1},
+    {"aid": 105, "kind": "tv_series", "title": "Unrelated Kappa", "start": "2018-02-01"},
+    {"aid": 106, "kind": "tv_special", "title": "Iota Recap", "start": "2018-06-20", "eps_regular": 1},
+    {"aid": 107, "kind": "ova", "title": "Iota Side", "start": "2018-11-01"}
+  ],
+  "relations": [[100, 101, "sequel"], [101, 102, "sequel"], [100, 103, "side_story"], [100, 104, "side_story"], [101, 106, "summary"], [101, 107, "side_story"]],
+  "episodes": [[1001, 100, 1, 1], [1002, 100, 1, 2], [1011, 101, 1, 1], [1012, 101, 1, 2], [1021, 102, 1, 1], [1022, 102, 1, 2], [1041, 104, 1, 1]],
+  "overrides": [
+    {"id": 1, "aid": 103, "action": {"hide": {}}},
+    {"id": 2, "aid": 104, "action": {"order": {"after_aid": 101}}},
+    {"id": 3, "aid": 102, "action": {"main_line": {"on": false}}},
+    {"id": 4, "aid": 102, "action": {"merge_display": {"into_aid": 101}}},
+    {"id": 5, "aid": 105, "action": {"pin": {}}},
+    {"id": 6, "aid": 101, "action": {"cut_edge": {"related_aid": 107}}},
+    {"id": 7, "action": {"title": {"text": "Iota Franchise"}}},
+    {"id": 8, "aid": 999, "action": {"hide": {}}},
+    {"id": 9, "aid": 104, "action": {"main_line": {"on": true}}}
+  ],
+  "expected": {
+    "title": "Iota Franchise",
+    "entries": [
+      {"aid": 100, "kind": "tv", "season": 1},
+      {"aid": 105, "kind": "tv"},
+      {"aid": 103, "kind": "music_video", "badge": "side_story", "hidden": true},
+      {"aid": 106, "kind": "tv_special", "badge": "summary"},
+      {"aid": 101, "kind": "tv", "season": 2},
+      {"aid": 104, "kind": "ova", "season": 3},
+      {"aid": 102, "kind": "tv", "merged_into": 101}
+    ],
+    "absolute": [[1001, 1], [1002, 2], [1011, 3], [1012, 4], [1041, 5]],
+    "orphaned": [8]
+  }
+}

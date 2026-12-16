@@ -3,6 +3,7 @@
 //! Queries are checked at run time against the migrated schema by the tests
 //! in this crate. Every write that belongs together runs in one transaction.
 
+mod library;
 mod mirror;
 
 use std::path::Path;
@@ -15,6 +16,7 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use time::macros::format_description;
 
+pub use library::*;
 pub use mirror::*;
 pub use sqlx::{Error as SqlError, SqliteConnection, Transaction};
 

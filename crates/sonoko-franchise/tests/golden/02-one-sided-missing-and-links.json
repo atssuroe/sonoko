@@ -1,0 +1,19 @@
+{
+  "description": "A relation recorded on one side only still joins; an uncached sequel is reported missing; loose relations become links.",
+  "seed": 10,
+  "anime": [
+    {"aid": 10, "kind": "tv_series", "title": "Alpha", "start": "2015-01-05", "end": "2015-03-30"},
+    {"aid": 11, "kind": "tv_series", "title": "Alpha 2", "start": "2016-01-04", "end": "2016-03-28"},
+    {"aid": 20, "kind": "tv_series", "title": "Beta", "start": "2017-04-01"}
+  ],
+  "relations": [[11, 10, "prequel"], [11, 12, "sequel"], [10, 20, "same_setting"], [10, 21, "other"], [10, 22, "character"]],
+  "expected": {
+    "title": "Alpha",
+    "entries": [
+      {"aid": 10, "kind": "tv", "season": 1},
+      {"aid": 11, "kind": "tv", "season": 2}
+    ],
+    "missing": [12],
+    "links": [[10, 20, "same_setting"], [10, 21, "other"], [10, 22, "character"]]
+  }
+}

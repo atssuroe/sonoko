@@ -39,6 +39,34 @@ duplicate, late or reordered events are harmless.
 - Queries are checked at run time by the store's tests, not at compile time: sqlx's compile-time checks need a
   live database or a committed `.sqlx` cache in every build. Revisit when the query count grows.
 
+## Franchises
+
+- **Seasons are entries.** In the API a franchise is a Sonarr `series` and each entry a `season`, numbered by
+  position (oldest first). The main-line index, the "season" in a season-tagged release, is `mainLineSeason`.
+  Entry and episode fields Sonarr lacks are added beside its own (`aid`, `kind`, `relationBadge`, `airRange`,
+  `absoluteEpisodeNumber`, `status`, ...).
+- **Policy.** The engine's defaults are the global policy until the settings pages exist; a franchise's
+  `policy_json`, when set, replaces them for that franchise.
+- **Detach** stores the relations it cuts, and those cuts apply everywhere, so the detached anime stays out of
+  the franchise however it is reached. A **pin** keeps an anime in its franchise and out of every other.
+- **Identity.** A franchise is found again by its `anchor_aid`. When anime of two franchises meet, the older
+  franchise (lower ID) survives and takes the other's overrides; an anime that a recompute pulls in from outside the
+  surviving franchise's own closure is pinned there, so it stays. An entry that leaves a franchise is deleted; if it
+  has files it gets a franchise of its own with the old one's monitoring, instead of the bible's "detached" state.
+- **New entries** are monitored by the franchise's "monitor new entries" mode (`all`, `main_only`, `none`);
+  hidden entries never are. Existing entries keep their monitoring through recomputes.
+- **Fetching missing relations** goes through the companion plugin's `fetch` route when the plugin is enabled,
+  else `POST /api/v3/Series/AniDB/{aid}/Refresh` with `downloadRelations` and `createSeriesEntry` off (that needs an
+  admin key). Requests are recorded in `fetch_request` and not repeated within 7 days, skipped while AniDB is
+  paused, and capped at 50 per pass.
+- **Recomputes** read the whole mirror's anime, relations and regular episodes each time and are serialized by
+  one lock. Events are batched until the feed is quiet for 2 s.
+
+## View
+
+- Until the Sonarr UI is ported, `/` serves one static page (library and franchise pages, read-only). It holds no
+  data: it asks for the API key, keeps it in the browser's local storage and reads the API like any client.
+
 ## Configuration
 
 - The Shoko connection (`shoko.url`, `shoko.api_key` or `shoko.username`/`password`) lives in `config.yaml` (mode

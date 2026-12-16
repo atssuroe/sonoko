@@ -1,0 +1,20 @@
+{
+  "description": "Announced entries without dates go last: main-line ones in sequel order, then the rest by kind.",
+  "seed": 80,
+  "anime": [
+    {"aid": 80, "kind": "tv_series", "title": "Theta", "start": "2022-01-07", "end": "2022-03-25"},
+    {"aid": 83, "kind": "movie", "title": "Theta Movie"},
+    {"aid": 84, "kind": "tv_series", "title": "Theta Final Part 1"},
+    {"aid": 85, "kind": "tv_series", "title": "Theta Final Part 2"}
+  ],
+  "relations": [[80, 84, "sequel"], [85, 84, "prequel"], [80, 83, "side_story"]],
+  "expected": {
+    "title": "Theta",
+    "entries": [
+      {"aid": 80, "kind": "tv", "season": 1},
+      {"aid": 84, "kind": "tv", "season": 2},
+      {"aid": 85, "kind": "tv", "season": 3},
+      {"aid": 83, "kind": "movie", "badge": "side_story"}
+    ]
+  }
+}

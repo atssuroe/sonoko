@@ -287,3 +287,54 @@ async fn a_refused_handshake_is_an_error() {
     let error = HubConnection::connect(&url).await.err().unwrap();
     assert!(error.to_string().contains("refused the handshake"), "{error}");
 }
+
+#[tokio::test]
+async fn searches_anidb_and_asks_shoko_to_fetch() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Series/AniDB/Search"))
+        .and(query_param("query", "hoshizora"))
+        .and(query_param("pageSize", "25"))
+        .and(header("apikey", "key"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("series-anidb-search.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/plugin/sonoko/v1/fetch"))
+        .and(query_param("aid", "9005"))
+        .respond_with(ResponseTemplate::new(202).set_body_string(fixture("plugin-fetch.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/Series/AniDB/9005/Refresh"))
+        .and(query_param("downloadRelations", "False"))
+        .and(query_param("createSeriesEntry", "False"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("false"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/Series/AniDB/9006/Refresh"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+
+    let hits = client.search_anidb("hoshizora", 25).await.unwrap();
+    let summary: Vec<_> = hits.iter().map(|hit| (hit.id, hit.shoko_id, hit.kind.as_deref(), hit.air_date.as_deref())).collect();
+    assert_eq!(summary, vec![(9001, Some(11), Some("TV"), Some("2026-04-03")), (9005, None, Some("Unknown"), None)]);
+    assert_eq!(hits[1].title, "Hoshizora Relay: Afterglow");
+
+    assert!(client.plugin_fetch(9005).await.unwrap());
+    client.refresh_anidb(9005).await.unwrap();
+    assert!(matches!(client.refresh_anidb(9006).await, Err(ShokoError::Unauthorized { status: 403 })));
+}
+
+#[tokio::test]
+async fn plugin_fetch_without_the_plugin_is_false() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/api/plugin/sonoko/v1/fetch")).respond_with(ResponseTemplate::new(404)).mount(&server).await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+    assert!(!client.plugin_fetch(1).await.unwrap());
+}

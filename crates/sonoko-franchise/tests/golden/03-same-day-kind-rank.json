@@ -1,0 +1,20 @@
+{
+  "description": "Four entries start the same day: the show first, then web, TV special and movie. Seeded from the movie.",
+  "seed": 30,
+  "anime": [
+    {"aid": 30, "kind": "movie", "title": "Gamma Movie", "start": "2019-07-12"},
+    {"aid": 31, "kind": "tv_series", "title": "Gamma", "start": "2019-07-12", "end": "2019-09-27"},
+    {"aid": 32, "kind": "web", "title": "Gamma Web", "start": "2019-07-12"},
+    {"aid": 33, "kind": "tv_special", "title": "Gamma Special", "start": "2019-07-12"}
+  ],
+  "relations": [[31, 30, "side_story"], [31, 32, "side_story"], [31, 33, "summary"]],
+  "expected": {
+    "title": "Gamma",
+    "entries": [
+      {"aid": 31, "kind": "tv", "season": 1},
+      {"aid": 32, "kind": "web", "badge": "side_story"},
+      {"aid": 33, "kind": "tv_special", "badge": "summary"},
+      {"aid": 30, "kind": "movie", "badge": "side_story"}
+    ]
+  }
+}

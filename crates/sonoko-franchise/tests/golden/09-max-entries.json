@@ -1,0 +1,23 @@
+{
+  "description": "Past max_entries the nearest entries to the seed are kept, the rest linked, and the franchise flagged for review.",
+  "seed": 92,
+  "policy": {"max_entries": 3},
+  "anime": [
+    {"aid": 90, "kind": "tv_series", "title": "Mu 0", "start": "2000-01-01"},
+    {"aid": 91, "kind": "tv_series", "title": "Mu 1", "start": "2001-01-01"},
+    {"aid": 92, "kind": "tv_series", "title": "Mu 2", "start": "2002-01-01"},
+    {"aid": 93, "kind": "tv_series", "title": "Mu 3", "start": "2003-01-01"},
+    {"aid": 94, "kind": "tv_series", "title": "Mu 4", "start": "2004-01-01"}
+  ],
+  "relations": [[90, 91, "sequel"], [91, 92, "sequel"], [92, 93, "sequel"], [93, 94, "sequel"]],
+  "expected": {
+    "title": "Mu 1",
+    "entries": [
+      {"aid": 91, "kind": "tv", "season": 1},
+      {"aid": 92, "kind": "tv", "season": 2},
+      {"aid": 93, "kind": "tv", "season": 3}
+    ],
+    "links": [[91, 90, "prequel"], [93, 94, "sequel"]],
+    "needs_review": true
+  }
+}

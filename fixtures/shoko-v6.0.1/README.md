@@ -18,5 +18,7 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `series-anidb-9004.json` | `GET /api/v3/Series/AniDB/9004` |
 | `series-anidb-9004-relations.json` | `GET /api/v3/Series/AniDB/9004/Relations` |
 | `series-anidb-9004-episode.json` | `GET /api/v3/Series/AniDB/9004/Episode?pageSize=0&include...=True` |
+| `series-anidb-search.json` | `GET /api/v3/Series/AniDB/Search?query=hoshizora&fuzzy=True&includeTitles=True&searchById=True&pageSize=25&page=1`: a cached anime, then a title-dump-only one (`Type` `Unknown`, no dates) |
 | `plugin-status.json` | `GET /api/plugin/sonoko/v1/status` (companion plugin, camelCase) |
+| `plugin-fetch.json` | `POST /api/plugin/sonoko/v1/fetch?aid=9005` (202) |
 | `signalr-*.json` | Aggregate hub messages: `{target, arguments}` as the client receives them |

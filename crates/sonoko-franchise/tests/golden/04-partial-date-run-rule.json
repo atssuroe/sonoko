@@ -1,0 +1,18 @@
+{
+  "description": "A movie known only by year sorts as 1 January, but could have premiered during the show's run, so it follows the show.",
+  "seed": 40,
+  "anime": [
+    {"aid": 40, "kind": "tv_series", "title": "Delta", "start": "2020-04-02", "end": "2020-09-24"},
+    {"aid": 41, "kind": "movie", "title": "Delta: Movie", "start": "2020"},
+    {"aid": 42, "kind": "tv_series", "title": "Delta 2", "start": "2021-01-07", "end": "2021-03-25"}
+  ],
+  "relations": [[40, 42, "sequel"], [42, 40, "prequel"], [41, 40, "parent_story"]],
+  "expected": {
+    "title": "Delta",
+    "entries": [
+      {"aid": 40, "kind": "tv", "season": 1},
+      {"aid": 41, "kind": "movie", "badge": "side_story", "approx": true},
+      {"aid": 42, "kind": "tv", "season": 2}
+    ]
+  }
+}

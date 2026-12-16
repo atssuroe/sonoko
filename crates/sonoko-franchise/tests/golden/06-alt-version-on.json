@@ -1,0 +1,17 @@
+{
+  "description": "With join_alt_version the remake joins with an Alt version badge and stays off the main line.",
+  "seed": 60,
+  "policy": {"join_alt_version": true},
+  "anime": [
+    {"aid": 60, "kind": "tv_series", "title": "Zeta", "start": "2005-04-01", "end": "2005-09-30"},
+    {"aid": 61, "kind": "tv_series", "title": "Zeta (2019)", "start": "2019-04-01", "end": "2019-09-30"}
+  ],
+  "relations": [[61, 60, "alternative_version"], [60, 61, "alternative_version"]],
+  "expected": {
+    "title": "Zeta",
+    "entries": [
+      {"aid": 60, "kind": "tv", "season": 1},
+      {"aid": 61, "kind": "tv", "badge": "alt_version"}
+    ]
+  }
+}

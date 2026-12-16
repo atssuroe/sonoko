@@ -13,6 +13,7 @@ rand.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
 sonoko-api.workspace = true
+sonoko-library.workspace = true
 sonoko-mirror.workspace = true
 sonoko-shoko.workspace = true
 sonoko-store.workspace = true

@@ -7,10 +7,16 @@
 //! as they come, re-check Shoko every minute and run a full re-sync once a
 //! day. When anything breaks, wait (2 s doubling to 5 min) and start a new
 //! session.
+//!
+//! After each sync the franchises are recomputed; events batch up and, once
+//! the feed has been quiet for a moment, recompute the franchises they touch.
+//! Related anime Shoko has not cached are asked for, a few at a time.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sonoko_library::Library;
 use sonoko_shoko::events::FEEDS;
 use sonoko_shoko::signalr::HubConnection;
 use sonoko_shoko::{ShokoClient, ShokoError, ShokoEvent};
@@ -33,6 +39,12 @@ pub struct ServiceOptions {
     pub check_every: Duration,
     pub backoff_start: Duration,
     pub backoff_max: Duration,
+    /// How long the feed must be quiet before batched events recompute franchises.
+    pub settle: Duration,
+    /// How many uncached related anime one pass asks Shoko to fetch.
+    pub fetch_per_pass: usize,
+    /// How long before the same anime is asked for again.
+    pub fetch_again_after: Duration,
 }
 
 impl Default for ServiceOptions {
@@ -43,12 +55,17 @@ impl Default for ServiceOptions {
             check_every: Duration::from_secs(60),
             backoff_start: Duration::from_secs(2),
             backoff_max: Duration::from_secs(300),
+            settle: Duration::from_secs(2),
+            fetch_per_pass: 50,
+            fetch_again_after: Duration::from_secs(7 * 24 * 60 * 60),
         }
     }
 }
 
 pub struct ShokoService {
     client: Arc<ShokoClient>,
+    library: Library,
+    fetcher: Fetcher,
     store: Store,
     status: StatusBoard,
     options: ServiceOptions,
@@ -69,9 +86,11 @@ impl Drop for AbortOnDrop {
 }
 
 impl ShokoService {
-    pub fn new(client: Arc<ShokoClient>, store: Store, status: StatusBoard, options: ServiceOptions) -> Self {
+    pub fn new(client: Arc<ShokoClient>, library: Library, status: StatusBoard, options: ServiceOptions) -> Self {
         status.update(|status| status.configured = true);
-        Self { client, store, status, options }
+        let store = library.store().clone();
+        let fetcher = Fetcher::new(client.clone(), store.clone(), status.clone(), &options);
+        Self { client, library, fetcher, store, status, options }
     }
 
     /// Runs until the task is aborted.
@@ -134,6 +153,7 @@ impl ShokoService {
                 // Without the feed, still make the first mirror (or finish an interrupted one), so there is data to show.
                 if self.sync_kind().await? == MirrorKind::Full {
                     run_mirror(&self.client, &self.store, &self.status, MirrorKind::Full, self.options.mirror).await?;
+                    self.after_sync().await;
                 }
                 return Err(error.into());
             }
@@ -169,13 +189,16 @@ impl ShokoService {
         // Events queue in the channel while this runs, and are applied after it.
         let kind = self.sync_kind().await?;
         run_mirror(&self.client, &self.store, &self.status, kind, self.options.mirror).await?;
+        self.after_sync().await;
 
+        let mut pending = Pending::default();
         let mut next_full = Instant::now() + self.options.full_resync_every;
         let mut check = tokio::time::interval_at(Instant::now() + self.options.check_every, self.options.check_every);
         loop {
             tokio::select! {
                 message = feed.recv() => match message {
                     Some(Feed::Event(event)) => {
+                        pending.note(&event, self.options.settle);
                         if let Err(error) = apply_event(&self.client, &self.store, &self.status, event).await {
                             // One bad event must not drop the feed; the next re-sync repairs the mirror.
                             error!(%error, "could not apply a Shoko event");
@@ -185,11 +208,40 @@ impl ShokoService {
                     Some(Feed::Closed(Some(error))) => return Err(error.into()),
                 },
                 _ = check.tick() => self.check().await?,
+                _ = sleep_until_some(pending.due) => self.settle(std::mem::take(&mut pending)).await,
                 _ = tokio::time::sleep_until(next_full) => {
                     run_mirror(&self.client, &self.store, &self.status, MirrorKind::Full, self.options.mirror).await?;
+                    self.after_sync().await;
                     next_full = Instant::now() + self.options.full_resync_every;
                 }
             }
+        }
+    }
+
+    /// Recomputes every franchise after a sync. Franchise trouble is logged, never fatal to the feed.
+    async fn after_sync(&self) {
+        match self.library.recompute_all().await {
+            Ok(summary) => {
+                self.fetcher.fetch(summary.missing).await;
+            }
+            Err(error) => error!(%error, "could not recompute franchises"),
+        }
+    }
+
+    /// Recomputes what a batch of events touched.
+    async fn settle(&self, pending: Pending) {
+        if !pending.aids.is_empty() {
+            let aids: Vec<i64> = pending.aids.into_iter().collect();
+            match self.library.anime_changed(&aids).await {
+                Ok(summary) => {
+                    self.fetcher.fetch(summary.missing).await;
+                }
+                Err(error) => error!(%error, "could not recompute franchises"),
+            }
+        } else if pending.files
+            && let Err(error) = self.library.refresh_status().await
+        {
+            error!(%error, "could not refresh episode status");
         }
     }
 
@@ -198,5 +250,105 @@ impl ShokoService {
         let interrupted = self.store.cursor("mirror.run").await?.is_some();
         let completed = self.store.cursor("mirror.completed_at").await?.is_some();
         Ok(if interrupted || !completed { MirrorKind::Full } else { MirrorKind::Files })
+    }
+}
+
+/// Events waiting to recompute franchises.
+#[derive(Default)]
+struct Pending {
+    aids: BTreeSet<i64>,
+    files: bool,
+    due: Option<Instant>,
+}
+
+impl Pending {
+    fn note(&mut self, event: &ShokoEvent, settle: Duration) {
+        match event {
+            ShokoEvent::AnimeChanged { aid, .. } | ShokoEvent::EpisodeChanged { aid, .. } => {
+                self.aids.insert(*aid);
+            }
+            ShokoEvent::FileChanged { .. } | ShokoEvent::FileLocationDeleted { .. } => self.files = true,
+            _ => return,
+        }
+        self.due = Some(Instant::now() + settle);
+    }
+}
+
+async fn sleep_until_some(due: Option<Instant>) {
+    match due {
+        Some(due) => tokio::time::sleep_until(due).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Asks Shoko to fetch anime it has not cached, so franchises fill in (bible: "fetching missing relations").
+///
+/// Through the companion plugin when it is there, else Shoko's own refresh route; never while AniDB is paused, at
+/// most `fetch_per_pass` at a time, and each anime at most once per `fetch_again_after`.
+#[derive(Clone)]
+pub struct Fetcher {
+    client: Arc<ShokoClient>,
+    store: Store,
+    status: StatusBoard,
+    per_pass: usize,
+    again_after: Duration,
+}
+
+impl Fetcher {
+    pub fn new(client: Arc<ShokoClient>, store: Store, status: StatusBoard, options: &ServiceOptions) -> Self {
+        Self { client, store, status, per_pass: options.fetch_per_pass, again_after: options.fetch_again_after }
+    }
+
+    /// Answers how many anime Shoko was asked for.
+    pub async fn fetch(&self, missing: BTreeSet<i64>) -> usize {
+        if missing.is_empty() {
+            return 0;
+        }
+        let status = self.status.snapshot();
+        if status.anidb.iter().any(|provider| provider.is_suspended) {
+            info!(count = missing.len(), "AniDB is paused; not asking Shoko for uncached anime");
+            return 0;
+        }
+        let plugin = status.plugin.as_ref().is_some_and(|plugin| plugin.enabled);
+        let again_after = time::Duration::try_from(self.again_after).unwrap_or(time::Duration::WEEK);
+        let cutoff = sonoko_store::format_time(time::OffsetDateTime::now_utc() - again_after);
+        let mut asked = 0;
+        for aid in missing {
+            if asked >= self.per_pass {
+                break;
+            }
+            let last = match self.store.pool().acquire().await {
+                Ok(mut conn) => sonoko_store::fetch_requested_at(&mut conn, aid).await,
+                Err(error) => Err(error.into()),
+            };
+            match last {
+                Ok(Some(at)) if at > cutoff => continue,
+                Ok(_) => {}
+                Err(error) => {
+                    error!(%error, "could not read the fetch ledger");
+                    break;
+                }
+            }
+            let (result, via) = if plugin {
+                (self.client.plugin_fetch(aid).await.map(|_| ()), "plugin")
+            } else {
+                (self.client.refresh_anidb(aid).await, "refresh")
+            };
+            if let Err(error) = result {
+                // Most likely a key without admin rights; the next pass tries again.
+                warn!(aid, %error, "Shoko would not fetch an uncached anime");
+                break;
+            }
+            asked += 1;
+            if let Ok(mut conn) = self.store.pool().acquire().await
+                && let Err(error) = sonoko_store::record_fetch_request(&mut conn, aid, via).await
+            {
+                error!(%error, "could not record a fetch request");
+            }
+        }
+        if asked > 0 {
+            info!(asked, "asked Shoko to fetch uncached anime");
+        }
+        asked
     }
 }

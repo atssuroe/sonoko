@@ -1,0 +1,14 @@
+{
+  "description": "By default an alternative version starts its own franchise and is only linked.",
+  "seed": 60,
+  "anime": [
+    {"aid": 60, "kind": "tv_series", "title": "Zeta", "start": "2005-04-01", "end": "2005-09-30"},
+    {"aid": 61, "kind": "tv_series", "title": "Zeta (2019)", "start": "2019-04-01", "end": "2019-09-30"}
+  ],
+  "relations": [[61, 60, "alternative_version"], [60, 61, "alternative_version"]],
+  "expected": {
+    "title": "Zeta",
+    "entries": [{"aid": 60, "kind": "tv", "season": 1}],
+    "links": [[60, 61, "alternative_version"]]
+  }
+}

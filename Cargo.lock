@@ -1720,6 +1720,7 @@ dependencies = [
  "serde",
  "serde_yaml",
  "sonoko-api",
+ "sonoko-library",
  "sonoko-mirror",
  "sonoko-shoko",
  "sonoko-store",
@@ -1736,11 +1737,37 @@ dependencies = [
  "axum",
  "serde",
  "serde_json",
+ "sonoko-franchise",
+ "sonoko-library",
  "sonoko-mirror",
+ "sonoko-shoko",
  "sonoko-store",
  "tokio",
  "tower",
  "tower-http",
+ "tracing",
+]
+
+[[package]]
+name = "sonoko-franchise"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sonoko-library"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sonoko-franchise",
+ "sonoko-store",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
  "tracing",
 ]
 
@@ -1752,10 +1779,12 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "sonoko-library",
  "sonoko-shoko",
  "sonoko-store",
  "sqlx",
  "thiserror",
+ "time",
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tracing",

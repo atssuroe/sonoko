@@ -14,15 +14,20 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | --- | --- |
 | **Shoko companion plugin** (`plugin/`) | **v0.1.0: built and tested** (fake Shoko only; not yet tried on a live server) |
 | Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested; not yet run against a live Shoko) |
-| Sonoko app: M1, franchise engine and view | Next ([milestones](docs/milestones.md)) |
+| Sonoko app: M1, franchise engine and view | **Done**: groups the mirror into franchises, serves them as Sonarr-shaped series, and has a read-only view (fixture-tested) |
+| Sonoko app: Sonarr UI port | Next ([milestones](docs/milestones.md)) |
 
-## Sonoko app (M0)
+## Sonoko app (M0–M1)
 
 The Rust server keeps a copy of what Shoko knows: every AniDB anime Shoko has cached (owned or not) with titles,
 relations and episodes, every file with its locations and the episodes it holds, and Shoko's managed folders. It
 makes the copy on first start (resuming page by page if interrupted), then follows Shoko's SignalR events, and
-re-syncs files after every reconnect and everything once a day. There is no web UI yet; M0 exposes the server's
-status and health.
+re-syncs files after every reconnect and everything once a day.
+
+From that copy it builds **franchises**: every collected anime joins one, grouped along AniDB's sequel, prequel and
+side-story relations and ordered by air date, with the main line numbered as seasons. Related anime Shoko has not
+cached yet are asked for through the companion plugin. Open `http://localhost:8995/` for a read-only view of the
+library and each franchise (the full Sonarr interface comes next).
 
 ### Run
 
@@ -59,6 +64,13 @@ Send the key from `config.yaml` as `X-Api-Key` (or `?apikey=`).
 | `GET /api/v3/system/status` | Version, database and schema version, the Shoko connection (reachable, version, event feed, companion plugin, AniDB pauses, mirror progress) and mirror row counts |
 | `GET /api/v3/health` | Sonarr-style findings: Shoko unreachable, event feed down, plugin missing or incompatible, AniDB paused, sync failed |
 | `GET /api/v3/shoko/folder` | Shoko's managed folders with their drop source / destination flags |
+| `GET /api/v3/series`, `GET /api/v3/series/{id}` | Franchises as Sonarr series; entries are its seasons |
+| `POST /api/v3/series` | Add the franchise around an anime: `{"aid": 1234, "monitorNewEntries": "all"}` (`all`, `main_only` or `none`) |
+| `PUT /api/v3/series/{id}`, `DELETE /api/v3/series/{id}` | Monitoring, title override, sort direction, season monitoring; remove (files are never touched) |
+| `GET /api/v3/series/lookup?term=`, `GET /api/v3/series/preview?aid=` | Find anime (the mirror, then AniDB through Shoko); the layout an anime would get |
+| `POST /api/v3/series/{id}/recompute` | Recompute a franchise now |
+| `GET`/`POST /api/v3/series/{id}/override`, `DELETE /api/v3/override/{id}` | Layout overrides: `{"aid": 12, "action": {"hide": {}}}`, `order`, `main_line`, `merge_display`, `pin`, `detach`, `cut_edge`, `title` |
+| `GET /api/v3/episode?seriesId=`, `PUT /api/v3/episode/monitor` | Episodes with absolute numbers and status; monitor or unmonitor some |
 
 ### Build and test
 

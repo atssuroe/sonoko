@@ -9,6 +9,7 @@ Read `docs/design-bible.md` first; it is the spec. One milestone per work sessio
   - `docs/plugin-notes.md` records where the plugin differs from the bible; keep it current.
 - The Rust app: a Cargo workspace in `crates/` (Rust 2024).
   - Check: `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`.
+  - `sonoko-franchise` is pure (no I/O, no database): change a layout rule by adding or editing a golden file in its `tests/golden/` first.
   - Only `sonoko-shoko` (and later the other adapter crates) may depend on reqwest or talk to the network.
   - Adapters are tested against `fixtures/shoko-v6.0.1`; add a fixture for every new Shoko route or event.
   - Schema changes go in a new file in `crates/sonoko-store/migrations/`; never edit an applied migration.

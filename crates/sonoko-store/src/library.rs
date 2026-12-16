@@ -1,0 +1,760 @@
+//! Writes and reads for the library tables: franchises, entries, overrides and episode states.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Serialize;
+use sqlx::{Row, SqliteConnection};
+
+use crate::{Result, Store, now};
+
+/// What the franchise engine needs from one mirrored anime.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnimeFactsRow {
+    pub aid: i64,
+    pub kind: String,
+    pub title: String,
+    pub start_date: Option<String>,
+    pub end_date: Option<String>,
+    pub eps_regular: Option<i64>,
+    pub shoko_series_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FranchiseRow {
+    pub id: i64,
+    pub anchor_aid: i64,
+    pub title: String,
+    pub title_override: Option<String>,
+    pub sort_title: Option<String>,
+    pub monitored: bool,
+    pub monitor_new_entries: String,
+    pub quality_profile_id: i64,
+    pub target_folder_id: Option<i64>,
+    pub sort_direction: Option<String>,
+    pub policy_json: Option<String>,
+    pub needs_review: bool,
+    pub added_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryRow {
+    pub franchise_id: i64,
+    pub aid: i64,
+    pub kind: String,
+    pub relation_badge: Option<String>,
+    pub visibility: String,
+    pub sort_date: Option<String>,
+    pub approx_date: bool,
+    pub sort_order: i64,
+    pub season_number: Option<i64>,
+    pub merged_into_aid: Option<i64>,
+    pub monitored: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverrideRow {
+    pub id: i64,
+    pub franchise_id: i64,
+    pub aid: Option<i64>,
+    pub kind: String,
+    pub payload_json: String,
+    pub created_at: String,
+    pub orphaned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRow {
+    pub aid: i64,
+    pub related_aid: i64,
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The linked anime's title, when the mirror has it.
+    pub related_title: Option<String>,
+    /// The franchise holding the linked anime, if any.
+    pub related_franchise_id: Option<i64>,
+}
+
+/// An episode of a franchise, joined with its mirror row and file coverage.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodeView {
+    pub eid: i64,
+    pub aid: i64,
+    pub franchise_id: i64,
+    pub ep_type: i64,
+    pub ep_number: i64,
+    pub title_en: Option<String>,
+    pub title_romaji: Option<String>,
+    pub air_date: Option<String>,
+    pub absolute_number: Option<i64>,
+    pub monitored: bool,
+    pub status: String,
+    pub file_count: i64,
+    pub shoko_episode_id: Option<i64>,
+}
+
+/// Counts for one franchise, for the library list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FranchiseStats {
+    pub entry_count: i64,
+    /// Regular episodes that aired, on shown entries.
+    pub episode_count: i64,
+    /// Regular episodes on shown entries, aired or not.
+    pub total_episode_count: i64,
+    /// Regular episodes Shoko has a whole file for.
+    pub episode_file_count: i64,
+    pub monitored_missing: i64,
+    pub size_on_disk: i64,
+}
+
+/// One entry's input to [`write_entries`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewEntry {
+    pub aid: i64,
+    pub kind: String,
+    pub relation_badge: Option<String>,
+    pub hidden: bool,
+    pub sort_date: Option<String>,
+    pub approx_date: bool,
+    pub season_number: Option<i64>,
+    pub merged_into_aid: Option<i64>,
+}
+
+const FRANCHISE_COLUMNS: &str = "id, anchor_aid, title, title_override, sort_title, monitored, monitor_new_entries, quality_profile_id, \
+     target_folder_id, sort_direction, policy_json, needs_review, added_at";
+
+fn franchise_from(row: &sqlx::sqlite::SqliteRow) -> FranchiseRow {
+    FranchiseRow {
+        id: row.get(0),
+        anchor_aid: row.get(1),
+        title: row.get(2),
+        title_override: row.get(3),
+        sort_title: row.get(4),
+        monitored: row.get(5),
+        monitor_new_entries: row.get(6),
+        quality_profile_id: row.get(7),
+        target_folder_id: row.get(8),
+        sort_direction: row.get(9),
+        policy_json: row.get(10),
+        needs_review: row.get(11),
+        added_at: row.get(12),
+    }
+}
+
+const ENTRY_COLUMNS: &str =
+    "franchise_id, aid, kind, relation_badge, visibility, sort_date, approx_date, sort_order, season_number, merged_into_aid, monitored";
+
+fn entry_from(row: &sqlx::sqlite::SqliteRow) -> EntryRow {
+    EntryRow {
+        franchise_id: row.get(0),
+        aid: row.get(1),
+        kind: row.get(2),
+        relation_badge: row.get(3),
+        visibility: row.get(4),
+        sort_date: row.get(5),
+        approx_date: row.get(6),
+        sort_order: row.get(7),
+        season_number: row.get(8),
+        merged_into_aid: row.get(9),
+        monitored: row.get(10),
+    }
+}
+
+fn override_from(row: &sqlx::sqlite::SqliteRow) -> OverrideRow {
+    OverrideRow {
+        id: row.get(0),
+        franchise_id: row.get(1),
+        aid: row.get(2),
+        kind: row.get(3),
+        payload_json: row.get(4),
+        created_at: row.get(5),
+        orphaned: row.get(6),
+    }
+}
+
+// ── Reads for the engine ────────────────────────────────────────────────────
+
+pub async fn all_anime_facts(conn: &mut SqliteConnection) -> Result<Vec<AnimeFactsRow>> {
+    let rows = sqlx::query("SELECT aid, type, main_title, start_date, end_date, eps_regular, shoko_series_id FROM anidb_anime")
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|row| AnimeFactsRow {
+            aid: row.get(0),
+            kind: row.get(1),
+            title: row.get(2),
+            start_date: row.get(3),
+            end_date: row.get(4),
+            eps_regular: row.get(5),
+            shoko_series_id: row.get(6),
+        })
+        .collect())
+}
+
+pub async fn all_relations(conn: &mut SqliteConnection) -> Result<Vec<(i64, i64, String)>> {
+    let rows = sqlx::query("SELECT aid, related_aid, type FROM anidb_relation").fetch_all(&mut *conn).await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect())
+}
+
+/// `(eid, aid, ep_number)` of every regular episode.
+pub async fn regular_episodes(conn: &mut SqliteConnection) -> Result<Vec<(i64, i64, i64)>> {
+    let rows = sqlx::query("SELECT eid, aid, ep_number FROM anidb_episode WHERE ep_type = 1").fetch_all(&mut *conn).await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect())
+}
+
+/// Collected anime (with a Shoko series) that no franchise holds, oldest first.
+pub async fn collected_unassigned(conn: &mut SqliteConnection) -> Result<Vec<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT aid FROM anidb_anime WHERE shoko_series_id IS NOT NULL AND aid NOT IN (SELECT aid FROM franchise_entry)
+         ORDER BY start_date IS NULL, start_date, aid",
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Franchises holding any of the anime, or an entry related to one of them.
+pub async fn franchises_touching(conn: &mut SqliteConnection, aids: &[i64]) -> Result<Vec<i64>> {
+    let mut found = Vec::new();
+    for aid in aids {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT DISTINCT franchise_id FROM franchise_entry WHERE aid = ?1
+               OR aid IN (SELECT related_aid FROM anidb_relation WHERE aid = ?1)
+               OR aid IN (SELECT aid FROM anidb_relation WHERE related_aid = ?1)",
+        )
+        .bind(aid)
+        .fetch_all(&mut *conn)
+        .await?;
+        found.extend(ids);
+    }
+    found.sort_unstable();
+    found.dedup();
+    Ok(found)
+}
+
+/// Every entry's franchise, by aid.
+pub async fn entry_owners(conn: &mut SqliteConnection) -> Result<HashMap<i64, i64>> {
+    let rows = sqlx::query("SELECT aid, franchise_id FROM franchise_entry").fetch_all(&mut *conn).await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+}
+
+pub async fn all_overrides(conn: &mut SqliteConnection) -> Result<Vec<OverrideRow>> {
+    let rows = sqlx::query("SELECT id, franchise_id, aid, kind, payload_json, created_at, orphaned FROM franchise_override ORDER BY id")
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(rows.iter().map(override_from).collect())
+}
+
+pub async fn franchise_row(conn: &mut SqliteConnection, id: i64) -> Result<Option<FranchiseRow>> {
+    let row = sqlx::query(&format!("SELECT {FRANCHISE_COLUMNS} FROM franchise WHERE id = ?")).bind(id).fetch_optional(&mut *conn).await?;
+    Ok(row.as_ref().map(franchise_from))
+}
+
+pub async fn entry_rows(conn: &mut SqliteConnection, franchise_id: i64) -> Result<Vec<EntryRow>> {
+    let rows = sqlx::query(&format!("SELECT {ENTRY_COLUMNS} FROM franchise_entry WHERE franchise_id = ? ORDER BY sort_order"))
+        .bind(franchise_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(rows.iter().map(entry_from).collect())
+}
+
+/// Of the given anime, those some Shoko file holds.
+pub async fn aids_with_files(conn: &mut SqliteConnection, aids: &[i64]) -> Result<HashSet<i64>> {
+    let mut found = HashSet::new();
+    for aid in aids {
+        let has: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM local_file_episode WHERE aid = ? AND shoko_file_id IN (SELECT shoko_file_id FROM local_file))",
+        )
+        .bind(aid)
+        .fetch_one(&mut *conn)
+        .await?;
+        if has {
+            found.insert(*aid);
+        }
+    }
+    Ok(found)
+}
+
+// ── Writes ──────────────────────────────────────────────────────────────────
+
+/// A lower-case title without a leading article, for sorting.
+pub fn sort_title(title: &str) -> String {
+    let lower = title.trim().to_lowercase();
+    for article in ["the ", "a ", "an "] {
+        if let Some(rest) = lower.strip_prefix(article) {
+            return rest.to_string();
+        }
+    }
+    lower
+}
+
+pub async fn insert_franchise(
+    conn: &mut SqliteConnection,
+    anchor_aid: i64,
+    title: &str,
+    monitored: bool,
+    monitor_new_entries: &str,
+) -> Result<i64> {
+    let id = sqlx::query_scalar(
+        "INSERT INTO franchise (anchor_aid, title, sort_title, monitored, monitor_new_entries, quality_profile_id, added_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?) RETURNING id",
+    )
+    .bind(anchor_aid)
+    .bind(title)
+    .bind(sort_title(title))
+    .bind(monitored)
+    .bind(monitor_new_entries)
+    .bind(now())
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+pub async fn update_franchise_layout(conn: &mut SqliteConnection, id: i64, title: &str, needs_review: bool) -> Result<()> {
+    sqlx::query("UPDATE franchise SET title = ?, sort_title = ?, needs_review = ? WHERE id = ?")
+        .bind(title)
+        .bind(sort_title(title))
+        .bind(needs_review)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// The user-editable fields of a franchise.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FranchiseEdit {
+    pub monitored: Option<bool>,
+    pub monitor_new_entries: Option<String>,
+    /// `Some(None)` clears it.
+    pub title_override: Option<Option<String>>,
+    pub sort_direction: Option<Option<String>>,
+}
+
+pub async fn edit_franchise(conn: &mut SqliteConnection, id: i64, edit: &FranchiseEdit) -> Result<()> {
+    if let Some(monitored) = edit.monitored {
+        sqlx::query("UPDATE franchise SET monitored = ? WHERE id = ?").bind(monitored).bind(id).execute(&mut *conn).await?;
+    }
+    if let Some(mode) = &edit.monitor_new_entries {
+        sqlx::query("UPDATE franchise SET monitor_new_entries = ? WHERE id = ?").bind(mode).bind(id).execute(&mut *conn).await?;
+    }
+    if let Some(title) = &edit.title_override {
+        sqlx::query("UPDATE franchise SET title_override = ? WHERE id = ?").bind(title).bind(id).execute(&mut *conn).await?;
+    }
+    if let Some(direction) = &edit.sort_direction {
+        sqlx::query("UPDATE franchise SET sort_direction = ? WHERE id = ?").bind(direction).bind(id).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+/// Removes a franchise with its entries, links, episode states and overrides. Files are never touched.
+pub async fn delete_franchise(conn: &mut SqliteConnection, id: i64) -> Result<bool> {
+    sqlx::query("DELETE FROM franchise_override WHERE franchise_id = ?").bind(id).execute(&mut *conn).await?;
+    let done = sqlx::query("DELETE FROM franchise WHERE id = ?").bind(id).execute(&mut *conn).await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Replaces a franchise's entries with the computed ones, in display order.
+///
+/// Entries already there keep their monitoring; new ones get `monitored_for_new`. Entries no longer computed are
+/// removed (the library gives collected ones a franchise of their own). Answers the removed aids.
+pub async fn write_entries(
+    conn: &mut SqliteConnection,
+    franchise_id: i64,
+    entries: &[NewEntry],
+    monitored_for_new: impl Fn(&NewEntry) -> bool,
+) -> Result<Vec<i64>> {
+    let existing: HashMap<i64, EntryRow> = entry_rows(conn, franchise_id).await?.into_iter().map(|row| (row.aid, row)).collect();
+    let computed: HashSet<i64> = entries.iter().map(|entry| entry.aid).collect();
+    let mut removed: Vec<i64> = existing.keys().copied().filter(|aid| !computed.contains(aid)).collect();
+    removed.sort_by_key(|aid| existing[aid].sort_order);
+    for aid in &removed {
+        sqlx::query("DELETE FROM franchise_entry WHERE franchise_id = ? AND aid = ?")
+            .bind(franchise_id)
+            .bind(aid)
+            .execute(&mut *conn)
+            .await?;
+    }
+    for (index, entry) in entries.iter().enumerate() {
+        let monitored = existing.get(&entry.aid).map(|row| row.monitored).unwrap_or_else(|| monitored_for_new(entry));
+        sqlx::query(
+            "INSERT INTO franchise_entry (franchise_id, aid, kind, relation_badge, visibility, sort_date, approx_date, sort_order, season_number, merged_into_aid, monitored)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT (franchise_id, aid) DO UPDATE SET kind = excluded.kind, relation_badge = excluded.relation_badge,
+               visibility = excluded.visibility, sort_date = excluded.sort_date, approx_date = excluded.approx_date,
+               sort_order = excluded.sort_order, season_number = excluded.season_number, merged_into_aid = excluded.merged_into_aid",
+        )
+        .bind(franchise_id)
+        .bind(entry.aid)
+        .bind(&entry.kind)
+        .bind(&entry.relation_badge)
+        .bind(if entry.hidden { "hidden" } else { "shown" })
+        .bind(&entry.sort_date)
+        .bind(entry.approx_date)
+        .bind(index as i64 + 1)
+        .bind(entry.season_number)
+        .bind(entry.merged_into_aid)
+        .bind(monitored)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(removed)
+}
+
+pub async fn replace_links(conn: &mut SqliteConnection, franchise_id: i64, links: &[(i64, i64, String)]) -> Result<()> {
+    sqlx::query("DELETE FROM franchise_link WHERE franchise_id = ?").bind(franchise_id).execute(&mut *conn).await?;
+    for (aid, related_aid, kind) in links {
+        sqlx::query("INSERT OR IGNORE INTO franchise_link (franchise_id, aid, related_aid, type) VALUES (?, ?, ?, ?)")
+            .bind(franchise_id)
+            .bind(aid)
+            .bind(related_aid)
+            .bind(kind)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Marks exactly the given overrides of a franchise as orphaned.
+pub async fn flag_orphans(conn: &mut SqliteConnection, franchise_id: i64, orphaned: &[i64]) -> Result<()> {
+    sqlx::query("UPDATE franchise_override SET orphaned = 0 WHERE franchise_id = ?").bind(franchise_id).execute(&mut *conn).await?;
+    for id in orphaned {
+        sqlx::query("UPDATE franchise_override SET orphaned = 1 WHERE id = ? AND franchise_id = ?")
+            .bind(id)
+            .bind(franchise_id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+pub async fn insert_override(
+    conn: &mut SqliteConnection,
+    franchise_id: i64,
+    aid: Option<i64>,
+    kind: &str,
+    payload_json: &str,
+) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO franchise_override (franchise_id, aid, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(franchise_id)
+    .bind(aid)
+    .bind(kind)
+    .bind(payload_json)
+    .bind(now())
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Removes an override; answers its franchise.
+pub async fn delete_override(conn: &mut SqliteConnection, id: i64) -> Result<Option<i64>> {
+    Ok(sqlx::query_scalar("DELETE FROM franchise_override WHERE id = ? RETURNING franchise_id").bind(id).fetch_optional(&mut *conn).await?)
+}
+
+/// Hands every override of one franchise to another (after a merge).
+pub async fn move_overrides(conn: &mut SqliteConnection, from: i64, to: i64) -> Result<()> {
+    sqlx::query("UPDATE franchise_override SET franchise_id = ? WHERE franchise_id = ?").bind(to).bind(from).execute(&mut *conn).await?;
+    Ok(())
+}
+
+/// Brings a franchise's episode states in line with its entries: one row per episode of a shown or hidden entry,
+/// with the absolute numbers given. New rows are monitored when their entry is, the episode is regular and the entry
+/// is shown; existing rows keep their monitoring.
+pub async fn write_episode_states(conn: &mut SqliteConnection, franchise_id: i64, absolute: &HashMap<i64, i64>) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM episode_state WHERE franchise_id = ?1 AND eid NOT IN (
+           SELECT e.eid FROM anidb_episode e JOIN franchise_entry fe ON fe.aid = e.aid
+           WHERE fe.franchise_id = ?1 AND fe.visibility <> 'detached')",
+    )
+    .bind(franchise_id)
+    .execute(&mut *conn)
+    .await?;
+    // An episode moving between franchises takes its row along.
+    sqlx::query(
+        "INSERT INTO episode_state (eid, franchise_id, monitored, status)
+         SELECT e.eid, fe.franchise_id, fe.monitored AND e.ep_type = 1 AND fe.visibility = 'shown', 'missing'
+         FROM anidb_episode e JOIN franchise_entry fe ON fe.aid = e.aid
+         WHERE fe.franchise_id = ?1 AND fe.visibility <> 'detached'
+         ON CONFLICT (eid) DO UPDATE SET franchise_id = excluded.franchise_id",
+    )
+    .bind(franchise_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE episode_state SET absolute_number = NULL WHERE franchise_id = ?").bind(franchise_id).execute(&mut *conn).await?;
+    for (eid, number) in absolute {
+        sqlx::query("UPDATE episode_state SET absolute_number = ? WHERE eid = ? AND franchise_id = ?")
+            .bind(number)
+            .bind(eid)
+            .bind(franchise_id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Recomputes every episode's status from the mirror: `have` when Shoko's files hold it whole (alone or in parts),
+/// `unaired` when it has no air date yet or airs after `today` (`YYYY-MM-DD`), else `missing`. `grabbed` and
+/// `ignored` are kept until a file arrives.
+pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<u64> {
+    let done = sqlx::query(
+        "UPDATE episode_state SET status = CASE
+           WHEN COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe
+                          WHERE lfe.eid = episode_state.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)), 0) >= 100 THEN 'have'
+           WHEN status IN ('grabbed', 'ignored') THEN status
+           WHEN (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) IS NULL
+             OR (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) > ?1 THEN 'unaired'
+           ELSE 'missing' END",
+    )
+    .bind(today)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+pub async fn set_episode_monitored(conn: &mut SqliteConnection, eids: &[i64], monitored: bool) -> Result<u64> {
+    let mut changed = 0;
+    for eid in eids {
+        changed += sqlx::query("UPDATE episode_state SET monitored = ? WHERE eid = ?")
+            .bind(monitored)
+            .bind(eid)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected();
+    }
+    Ok(changed)
+}
+
+pub async fn set_entry_monitored(conn: &mut SqliteConnection, franchise_id: i64, aid: i64, monitored: bool) -> Result<bool> {
+    let done = sqlx::query("UPDATE franchise_entry SET monitored = ? WHERE franchise_id = ? AND aid = ?")
+        .bind(monitored)
+        .bind(franchise_id)
+        .bind(aid)
+        .execute(&mut *conn)
+        .await?;
+    if done.rows_affected() > 0 {
+        sqlx::query(
+            "UPDATE episode_state SET monitored = ? WHERE franchise_id = ? AND eid IN (SELECT eid FROM anidb_episode WHERE aid = ? AND ep_type = 1)",
+        )
+        .bind(monitored)
+        .bind(franchise_id)
+        .bind(aid)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(done.rows_affected() > 0)
+}
+
+pub async fn add_history(conn: &mut SqliteConnection, event: &str, franchise_id: Option<i64>, data_json: &str) -> Result<()> {
+    sqlx::query("INSERT INTO history (at, event, franchise_id, data_json) VALUES (?, ?, ?, ?)")
+        .bind(now())
+        .bind(event)
+        .bind(franchise_id)
+        .bind(data_json)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// When Sonoko last asked Shoko to fetch an anime.
+pub async fn fetch_requested_at(conn: &mut SqliteConnection, aid: i64) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT requested_at FROM fetch_request WHERE aid = ?").bind(aid).fetch_optional(&mut *conn).await?)
+}
+
+pub async fn record_fetch_request(conn: &mut SqliteConnection, aid: i64, via: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO fetch_request (aid, requested_at, via) VALUES (?, ?, ?)
+         ON CONFLICT (aid) DO UPDATE SET requested_at = excluded.requested_at, via = excluded.via",
+    )
+    .bind(aid)
+    .bind(now())
+    .bind(via)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+// ── Reads for the API ───────────────────────────────────────────────────────
+
+impl Store {
+    pub async fn franchises(&self) -> Result<Vec<FranchiseRow>> {
+        let rows =
+            sqlx::query(&format!("SELECT {FRANCHISE_COLUMNS} FROM franchise ORDER BY sort_title, id")).fetch_all(self.pool()).await?;
+        Ok(rows.iter().map(franchise_from).collect())
+    }
+
+    pub async fn franchise(&self, id: i64) -> Result<Option<FranchiseRow>> {
+        franchise_row(&mut *self.pool().acquire().await?, id).await
+    }
+
+    pub async fn entries(&self, franchise_id: i64) -> Result<Vec<EntryRow>> {
+        entry_rows(&mut *self.pool().acquire().await?, franchise_id).await
+    }
+
+    pub async fn all_entries(&self) -> Result<Vec<EntryRow>> {
+        let rows = sqlx::query(&format!("SELECT {ENTRY_COLUMNS} FROM franchise_entry ORDER BY franchise_id, sort_order"))
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows.iter().map(entry_from).collect())
+    }
+
+    pub async fn franchise_of(&self, aid: i64) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar("SELECT franchise_id FROM franchise_entry WHERE aid = ?").bind(aid).fetch_optional(self.pool()).await?)
+    }
+
+    pub async fn overrides(&self, franchise_id: i64) -> Result<Vec<OverrideRow>> {
+        let rows = sqlx::query("SELECT id, franchise_id, aid, kind, payload_json, created_at, orphaned FROM franchise_override WHERE franchise_id = ? ORDER BY id")
+            .bind(franchise_id)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows.iter().map(override_from).collect())
+    }
+
+    pub async fn links(&self, franchise_id: i64) -> Result<Vec<LinkRow>> {
+        let rows = sqlx::query(
+            "SELECT l.aid, l.related_aid, l.type, a.main_title, fe.franchise_id
+             FROM franchise_link l LEFT JOIN anidb_anime a ON a.aid = l.related_aid LEFT JOIN franchise_entry fe ON fe.aid = l.related_aid
+             WHERE l.franchise_id = ? ORDER BY l.aid, l.related_aid, l.type",
+        )
+        .bind(franchise_id)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| LinkRow {
+                aid: row.get(0),
+                related_aid: row.get(1),
+                kind: row.get(2),
+                related_title: row.get(3),
+                related_franchise_id: row.get(4),
+            })
+            .collect())
+    }
+
+    /// Counts per franchise, by franchise ID. `today` is `YYYY-MM-DD`.
+    pub async fn franchise_stats(&self) -> Result<HashMap<i64, FranchiseStats>> {
+        let rows = sqlx::query(
+            "SELECT fe.franchise_id,
+               COUNT(DISTINCT CASE WHEN fe.visibility = 'shown' THEN fe.aid END),
+               SUM(CASE WHEN fe.visibility = 'shown' AND e.ep_type = 1 AND es.status <> 'unaired' THEN 1 ELSE 0 END),
+               SUM(CASE WHEN fe.visibility = 'shown' AND e.ep_type = 1 THEN 1 ELSE 0 END),
+               SUM(CASE WHEN fe.visibility = 'shown' AND e.ep_type = 1 AND es.status = 'have' THEN 1 ELSE 0 END),
+               SUM(CASE WHEN fe.visibility = 'shown' AND es.monitored AND es.status = 'missing' THEN 1 ELSE 0 END)
+             FROM franchise_entry fe
+             LEFT JOIN anidb_episode e ON e.aid = fe.aid
+             LEFT JOIN episode_state es ON es.eid = e.eid
+             GROUP BY fe.franchise_id",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        let mut stats: HashMap<i64, FranchiseStats> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.get::<i64, _>(0),
+                    FranchiseStats {
+                        entry_count: row.get(1),
+                        episode_count: row.get::<Option<i64>, _>(2).unwrap_or(0),
+                        total_episode_count: row.get::<Option<i64>, _>(3).unwrap_or(0),
+                        episode_file_count: row.get::<Option<i64>, _>(4).unwrap_or(0),
+                        monitored_missing: row.get::<Option<i64>, _>(5).unwrap_or(0),
+                        size_on_disk: 0,
+                    },
+                )
+            })
+            .collect();
+        let sizes = sqlx::query(
+            "SELECT fe.franchise_id, SUM(f.size) FROM (
+               SELECT DISTINCT lfe.shoko_file_id, lfe.aid FROM local_file_episode lfe
+             ) x
+             JOIN franchise_entry fe ON fe.aid = x.aid
+             JOIN (SELECT shoko_file_id, MAX(size) AS size FROM local_file GROUP BY shoko_file_id) f ON f.shoko_file_id = x.shoko_file_id
+             GROUP BY fe.franchise_id",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        for row in sizes {
+            if let Some(entry) = stats.get_mut(&row.get::<i64, _>(0)) {
+                entry.size_on_disk = row.get::<Option<i64>, _>(1).unwrap_or(0);
+            }
+        }
+        Ok(stats)
+    }
+
+    /// A franchise's episodes, by entry order then type and number.
+    pub async fn franchise_episodes(&self, franchise_id: i64) -> Result<Vec<EpisodeView>> {
+        let rows = sqlx::query(
+            "SELECT e.eid, e.aid, es.franchise_id, e.ep_type, e.ep_number, e.title_en, e.title_romaji, e.air_date,
+                    es.absolute_number, es.monitored, es.status,
+                    (SELECT COUNT(DISTINCT lfe.shoko_file_id) FROM local_file_episode lfe
+                     WHERE lfe.eid = e.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)),
+                    e.shoko_episode_id
+             FROM episode_state es JOIN anidb_episode e ON e.eid = es.eid JOIN franchise_entry fe ON fe.aid = e.aid AND fe.franchise_id = es.franchise_id
+             WHERE es.franchise_id = ? ORDER BY fe.sort_order, e.ep_type, e.ep_number",
+        )
+        .bind(franchise_id)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| EpisodeView {
+                eid: row.get(0),
+                aid: row.get(1),
+                franchise_id: row.get(2),
+                ep_type: row.get(3),
+                ep_number: row.get(4),
+                title_en: row.get(5),
+                title_romaji: row.get(6),
+                air_date: row.get(7),
+                absolute_number: row.get(8),
+                monitored: row.get(9),
+                status: row.get(10),
+                file_count: row.get(11),
+                shoko_episode_id: row.get(12),
+            })
+            .collect())
+    }
+}
+
+impl Store {
+    /// What the engine knows of every mirrored anime, by aid.
+    pub async fn anime_facts(&self) -> Result<HashMap<i64, AnimeFactsRow>> {
+        let mut conn = self.pool().acquire().await?;
+        Ok(all_anime_facts(&mut conn).await?.into_iter().map(|row| (row.aid, row)).collect())
+    }
+
+    /// Mirrored anime whose main title or any other title contains `term` (case-insensitive for ASCII), best first.
+    pub async fn search_anime(&self, term: &str, limit: i64) -> Result<Vec<AnimeFactsRow>> {
+        let escaped = term.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
+        let rows = sqlx::query(
+            "SELECT aid, type, main_title, start_date, end_date, eps_regular, shoko_series_id FROM anidb_anime a
+             WHERE a.main_title LIKE ?1 ESCAPE '\\'
+                OR EXISTS (SELECT 1 FROM anidb_title t WHERE t.aid = a.aid AND t.title LIKE ?1 ESCAPE '\\')
+             ORDER BY a.main_title LIKE ?2 ESCAPE '\\' DESC, a.shoko_series_id IS NULL, a.start_date, a.aid
+             LIMIT ?3",
+        )
+        .bind(&pattern)
+        .bind(format!("{escaped}%"))
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| AnimeFactsRow {
+                aid: row.get(0),
+                kind: row.get(1),
+                title: row.get(2),
+                start_date: row.get(3),
+                end_date: row.get(4),
+                eps_regular: row.get(5),
+                shoko_series_id: row.get(6),
+            })
+            .collect())
+    }
+}

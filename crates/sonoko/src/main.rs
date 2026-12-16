@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use sonoko_api::{AppInfo, AppState};
-use sonoko_mirror::{ServiceOptions, ShokoService, StatusBoard};
+use sonoko_library::Library;
+use sonoko_mirror::{Fetcher, ServiceOptions, ShokoService, StatusBoard};
 use sonoko_shoko::ShokoClient;
 use sonoko_store::Store;
 use tracing::{info, warn};
@@ -86,20 +87,27 @@ async fn main() -> Result<()> {
     info!(database = %db_path.display(), schema = store.schema_version().await?, "database ready");
 
     let status = StatusBoard::new();
-    let service = match config::shoko_settings(&config.shoko)? {
+    let library = Library::new(store.clone());
+    let (service, shoko, fetcher) = match config::shoko_settings(&config.shoko)? {
         Some(settings) => {
             info!(url = %settings.base_url, "Shoko configured");
             let client = Arc::new(ShokoClient::new(settings)?);
-            Some(ShokoService::new(client, store.clone(), status.clone(), ServiceOptions::default()).spawn())
+            let options = ServiceOptions::default();
+            let fetcher = Fetcher::new(client.clone(), store.clone(), status.clone(), &options);
+            let service = ShokoService::new(client.clone(), library.clone(), status.clone(), options).spawn();
+            (Some(service), Some(client), Some(fetcher))
         }
         None => {
             warn!("Shoko is not configured: set shoko.url and shoko.api_key (or a user) in config.yaml, or SONOKO_SHOKO_URL");
-            None
+            (None, None, None)
         }
     };
 
     let state = AppState {
         store: store.clone(),
+        library,
+        shoko,
+        fetcher,
         status,
         info: Arc::new(AppInfo {
             version: env!("CARGO_PKG_VERSION").into(),

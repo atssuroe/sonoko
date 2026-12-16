@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use common::*;
+use sonoko_library::Library;
 use sonoko_mirror::{ServiceOptions, ShokoService, StatusBoard};
 use sonoko_store::Store;
 
@@ -75,17 +76,25 @@ async fn the_service_mirrors_then_follows_events() {
 
     let store = Store::open_in_memory().await.unwrap();
     let status = StatusBoard::new();
-    let options = ServiceOptions { mirror: small_pages(), ..ServiceOptions::default() };
-    let service = ShokoService::new(Arc::new(client_for(&format!("http://{address}"))), store.clone(), status.clone(), options);
+    let options = ServiceOptions { mirror: small_pages(), settle: Duration::from_millis(50), ..ServiceOptions::default() };
+    let service =
+        ShokoService::new(Arc::new(client_for(&format!("http://{address}"))), Library::new(store.clone()), status.clone(), options);
     let task = service.spawn();
 
-    // The full mirror runs first, then the queued "series added" event brings in 9004.
+    // The full mirror runs first and builds the franchise; then the queued "series added" event brings in 9004,
+    // which joins it once the feed settles.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    while store.anime(9004).await.unwrap().is_none() {
-        assert!(tokio::time::Instant::now() < deadline, "9004 never arrived; status: {:?}", status.snapshot());
+    while store.franchise_of(9004).await.unwrap().is_none() {
+        assert!(tokio::time::Instant::now() < deadline, "9004 never joined a franchise; status: {:?}", status.snapshot());
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     task.abort();
+
+    let franchises = store.franchises().await.unwrap();
+    assert_eq!(franchises.len(), 1);
+    let mut aids: Vec<i64> = store.entries(franchises[0].id).await.unwrap().iter().map(|entry| entry.aid).collect();
+    aids.sort_unstable();
+    assert_eq!(aids, [9001, 9002, 9003, 9004]);
 
     let counts = store.mirror_counts().await.unwrap();
     assert_eq!((counts.anime, counts.files, counts.folders), (4, 3, 2));
@@ -108,8 +117,13 @@ async fn an_unreachable_shoko_shows_on_the_status_board() {
     drop(listener);
     let store = Store::open_in_memory().await.unwrap();
     let status = StatusBoard::new();
-    let task =
-        ShokoService::new(Arc::new(client_for(&format!("http://{address}"))), store, status.clone(), ServiceOptions::default()).spawn();
+    let task = ShokoService::new(
+        Arc::new(client_for(&format!("http://{address}"))),
+        Library::new(store),
+        status.clone(),
+        ServiceOptions::default(),
+    )
+    .spawn();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while status.snapshot().last_error.is_none() {
         assert!(tokio::time::Instant::now() < deadline);
@@ -131,7 +145,8 @@ async fn without_the_event_feed_the_first_mirror_still_runs() {
     let store = Store::open_in_memory().await.unwrap();
     let status = StatusBoard::new();
     let options = ServiceOptions { mirror: small_pages(), ..ServiceOptions::default() };
-    let task = ShokoService::new(Arc::new(client_for(&format!("http://{address}"))), store.clone(), status.clone(), options).spawn();
+    let task =
+        ShokoService::new(Arc::new(client_for(&format!("http://{address}"))), Library::new(store.clone()), status.clone(), options).spawn();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while status.snapshot().signalr_error.is_none() {
         assert!(tokio::time::Instant::now() < deadline, "{:?}", status.snapshot());

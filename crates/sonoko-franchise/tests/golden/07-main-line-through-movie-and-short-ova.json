@@ -1,0 +1,24 @@
+{
+  "description": "The sequel chain runs through a movie and a 2-episode OVA; only TV and the 6-episode OVA get season numbers and absolute numbers.",
+  "seed": 70,
+  "anime": [
+    {"aid": 70, "kind": "tv_series", "title": "Eta", "start": "2012-01-06", "end": "2012-03-23", "eps_regular": 2},
+    {"aid": 71, "kind": "movie", "title": "Eta Movie", "start": "2012-08-25"},
+    {"aid": 72, "kind": "tv_series", "title": "Eta 2", "start": "2013-01-11", "end": "2013-03-29", "eps_regular": 2},
+    {"aid": 73, "kind": "ova", "title": "Eta OVA", "start": "2013-06-01", "eps_regular": 2},
+    {"aid": 74, "kind": "ova", "title": "Eta Final OVA", "start": "2014-02-01", "end": "2014-07-01", "eps_regular": 6}
+  ],
+  "relations": [[70, 71, "sequel"], [71, 72, "sequel"], [72, 73, "sequel"], [73, 74, "sequel"]],
+  "episodes": [[701, 70, 1, 1], [702, 70, 1, 2], [721, 72, 1, 1], [722, 72, 1, 2], [731, 73, 1, 1], [741, 74, 1, 1], [742, 74, 1, 2]],
+  "expected": {
+    "title": "Eta",
+    "entries": [
+      {"aid": 70, "kind": "tv", "season": 1},
+      {"aid": 71, "kind": "movie"},
+      {"aid": 72, "kind": "tv", "season": 2},
+      {"aid": 73, "kind": "ova"},
+      {"aid": 74, "kind": "ova", "season": 3}
+    ],
+    "absolute": [[701, 1], [702, 2], [721, 3], [722, 4], [741, 5], [742, 6]]
+  }
+}

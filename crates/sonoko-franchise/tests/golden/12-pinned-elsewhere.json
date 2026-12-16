@@ -1,0 +1,15 @@
+{
+  "description": "An anime pinned to another franchise is left out and linked.",
+  "seed": 120,
+  "excluded": [121],
+  "anime": [
+    {"aid": 120, "kind": "tv_series", "title": "Nu", "start": "2014-10-03", "end": "2014-12-19"},
+    {"aid": 121, "kind": "movie", "title": "Nu Movie", "start": "2015-08-01"}
+  ],
+  "relations": [[120, 121, "side_story"]],
+  "expected": {
+    "title": "Nu",
+    "entries": [{"aid": 120, "kind": "tv", "season": 1}],
+    "links": [[120, 121, "side_story"]]
+  }
+}
