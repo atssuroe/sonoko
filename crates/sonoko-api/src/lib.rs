@@ -6,6 +6,7 @@
 //! (see [`ui`]); its scripts and images are open, as in Sonarr.
 
 mod app;
+pub mod auth;
 mod hub;
 mod import;
 mod integrations;
@@ -90,7 +91,12 @@ pub struct AppState {
     pub secrets: SecretBox,
     pub status: StatusBoard,
     pub info: Arc<AppInfo>,
-    pub api_key: Arc<str>,
+    /// The API key, which can be regenerated.
+    pub api_key: auth::ApiKey,
+    /// Signs session cookies (derived from the secret key by the binary; random in tests).
+    pub session_key: Arc<[u8; 32]>,
+    /// Saves a regenerated API key (to `config.yaml`); set by the binary.
+    pub save_api_key: Option<auth::SaveApiKey>,
     /// Where the web UI's files come from.
     pub ui: UiSource,
     /// Where posters fetched from Shoko are kept.
@@ -119,7 +125,9 @@ impl AppState {
             secrets: SecretBox::new(&SecretBox::generate_key_text()).expect("a generated key is long enough"),
             status,
             info: Arc::new(info),
-            api_key: Arc::from(api_key),
+            api_key: auth::ApiKey::new(api_key),
+            session_key: Arc::new(rand::random()),
+            save_api_key: None,
             ui: UiSource::default(),
             media_dir,
             hub: Hub::new(),
@@ -137,6 +145,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/health", get(health))
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))
+        .route("/api/v3/config/auth", get(auth::get_auth).put(auth::put_auth))
+        .route("/api/v3/config/auth/apikey", post(auth::regenerate_api_key))
         .route("/api/v3/config/shoko/test", post(settings::test_shoko))
         .route("/api/v3/config/prowlarr", get(integrations::get_prowlarr).put(integrations::put_prowlarr))
         .route("/api/v3/config/prowlarr/test", post(integrations::test_prowlarr))
@@ -223,6 +233,7 @@ pub fn router(state: AppState) -> Router {
     let app = Router::new()
         .route("/ping", get(ping))
         .route("/login", get(ui::login_page).post(ui::login))
+        .route("/login/setup", post(ui::setup))
         .route("/logout", get(ui::logout))
         .route("/initialize.json", get(ui::initialize))
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
@@ -255,8 +266,7 @@ async fn fallback(state: State<AppState>, request: Request) -> Response {
     if looks_like_file || path.starts_with("/assets/") || path.starts_with("/Content/") {
         return ui::asset(state, request.uri().clone()).await;
     }
-    let headers = request.headers().clone();
-    ui::shell(state, headers, request).await
+    ui::shell(state, request).await
 }
 
 /// Sends the library's changes to the browsers, a burst at a time.
@@ -313,7 +323,7 @@ async fn require_api_key(State(state): State<AppState>, request: Request, next: 
         .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("apikey=").map(|value| value.to_string())));
     let given = from_header.or(from_query);
     match given {
-        Some(key) if constant_time_eq(key.as_bytes(), state.api_key.as_bytes()) => next.run(request).await,
+        Some(key) if state.api_key.matches(&key) => next.run(request).await,
         _ => (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "ApiKey")], Json(json!({ "message": "Unauthorized" }))).into_response(),
     }
 }
@@ -395,6 +405,14 @@ impl ApiError {
     }
 
     /// Sonarr's validation failure: 400 with a list of `{propertyName, errorMessage, severity}`.
+    /// Names the field a validation failure is about.
+    fn with_property(mut self, property: &str) -> Self {
+        if let Some(first) = self.body.get_mut(0) {
+            first["propertyName"] = json!(property);
+        }
+        self
+    }
+
     fn validation(problems: Vec<String>) -> Self {
         let failures: Vec<serde_json::Value> =
             problems.into_iter().map(|problem| json!({ "propertyName": "", "errorMessage": problem, "severity": "error" })).collect();

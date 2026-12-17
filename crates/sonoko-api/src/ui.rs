@@ -10,15 +10,13 @@ use std::path::{Path as FsPath, PathBuf};
 use axum::Form;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use hmac::{Hmac, Mac};
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::json;
-use sha2::Sha256;
 
-use crate::{AppState, constant_time_eq};
+use crate::AppState;
 
 /// The built front-end. Empty when `ui/dist` did not exist at build time; then the M1 page is served instead.
 #[derive(RustEmbed)]
@@ -61,34 +59,13 @@ impl UiSource {
     }
 }
 
-pub const COOKIE: &str = "SonokoAuth";
-const REMEMBER_FOR: i64 = 30 * 24 * 60 * 60;
-
-/// The session cookie's value: an HMAC of a fixed label under the API key, so it needs no storage, survives
-/// restarts, and stops working when the key changes.
-pub fn session_token(api_key: &str) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(api_key.as_bytes()).expect("HMAC takes any key length");
-    mac.update(b"sonoko-session-v1");
-    mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Whether the request carries a valid session cookie.
-pub fn has_session(state: &AppState, headers: &HeaderMap) -> bool {
-    let expected = session_token(&state.api_key);
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .any(|(name, value)| name == COOKIE && constant_time_eq(value.as_bytes(), expected.as_bytes()))
-}
+pub use crate::auth::COOKIE;
 
 fn base(state: &AppState) -> &str {
     state.info.url_base.trim_end_matches('/')
 }
 
-fn cookie_path(state: &AppState) -> String {
+pub(crate) fn cookie_path(state: &AppState) -> String {
     let base = base(state);
     if base.is_empty() { "/".into() } else { base.to_string() }
 }
@@ -121,12 +98,14 @@ async fn theme(state: &AppState) -> String {
 
 /// A small page for when the front-end is not built.
 const FALLBACK_LOGIN: &str = r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sign in - Sonoko</title></head>
-<body><form method="POST"><p>Sonoko's API key (in config.yaml):</p><input type="password" name="apiKey" autofocus required>
+<body><form method="POST"><p>Sonoko's API key (in config.yaml). Build the web UI to sign in with an account.</p><input type="password" name="apiKey" autofocus required>
 <input type="hidden" name="rememberMe" value="true"><button type="submit">Sign in</button></form></body></html>"#;
 
 pub async fn login_page(State(state): State<AppState>) -> Response {
+    let needs_account = state.store.user().await.ok().flatten().is_none();
     let page = match state.ui.get("login.html") {
-        Some(asset) => map_html(&state, &String::from_utf8_lossy(&asset.bytes), &theme(&state).await),
+        Some(asset) => map_html(&state, &String::from_utf8_lossy(&asset.bytes), &theme(&state).await)
+            .replace("__NEEDS_ACCOUNT__", if needs_account { "true" } else { "false" }),
         None => FALLBACK_LOGIN.to_string(),
     };
     no_store(Html(page).into_response())
@@ -135,6 +114,11 @@ pub async fn login_page(State(state): State<AppState>) -> Response {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoginForm {
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
+    /// Signing in with the API key instead of the account.
     #[serde(default)]
     api_key: String,
     #[serde(default)]
@@ -158,25 +142,53 @@ fn safe_return(state: &AppState, url: Option<&str>) -> String {
     }
 }
 
+fn failed(state: &AppState, query: &ReturnTo, flag: &str) -> Response {
+    let mut target = format!("{}/login?{flag}=true", base(state));
+    if let Some(url) = &query.return_url {
+        target.push_str("&returnUrl=");
+        target.push_str(&encode(url));
+    }
+    Redirect::to(&target).into_response()
+}
+
 pub async fn login(State(state): State<AppState>, Query(query): Query<ReturnTo>, Form(form): Form<LoginForm>) -> Response {
-    let base = base(&state).to_string();
-    if !constant_time_eq(form.api_key.trim().as_bytes(), state.api_key.as_bytes()) {
-        tracing::warn!("a sign-in with a wrong API key");
-        let mut target = format!("{base}/login?loginFailed=true");
-        if let Some(url) = &query.return_url {
-            target.push_str("&returnUrl=");
-            target.push_str(&encode(url));
+    let remember = matches!(form.remember_me.as_deref(), Some("true" | "on"));
+    match crate::auth::sign_in(&state, &form.username, &form.password, &form.api_key, remember).await {
+        Some(cookie) => crate::auth::with_cookie(Redirect::to(&safe_return(&state, query.return_url.as_deref())).into_response(), &cookie),
+        None => {
+            tracing::warn!("a sign-in was refused");
+            // Slows guessing down.
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            failed(&state, &query, "loginFailed")
         }
-        return Redirect::to(&target).into_response();
     }
-    let remember = form.remember_me.as_deref() == Some("true") || form.remember_me.as_deref() == Some("on");
-    let mut cookie = format!("{COOKIE}={}; Path={}; HttpOnly; SameSite=Lax", session_token(&state.api_key), cookie_path(&state));
-    if remember {
-        cookie.push_str(&format!("; Max-Age={REMEMBER_FOR}"));
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetupForm {
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
+    #[serde(default)]
+    confirm: String,
+}
+
+/// `POST /login/setup`: makes the account, only while there is none, and signs it in.
+pub async fn setup(State(state): State<AppState>, Query(query): Query<ReturnTo>, Form(form): Form<SetupForm>) -> Response {
+    if form.password != form.confirm {
+        return failed(&state, &query, "setupMismatch");
     }
-    let mut response = Redirect::to(&safe_return(&state, query.return_url.as_deref())).into_response();
-    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).expect("cookie is ASCII"));
-    response
+    match crate::auth::create_first_account(&state, &form.username, &form.password).await {
+        Ok(cookie) => {
+            tracing::info!("the web UI account was made");
+            crate::auth::with_cookie(Redirect::to(&safe_return(&state, query.return_url.as_deref())).into_response(), &cookie)
+        }
+        Err(problem) => {
+            tracing::warn!(%problem, "the account was not made");
+            failed(&state, &query, "setupFailed")
+        }
+    }
 }
 
 pub async fn logout(State(state): State<AppState>) -> Response {
@@ -196,15 +208,15 @@ fn encode(text: &str) -> String {
 }
 
 /// `initialize.json`: what the page needs to start, the API key included, so only for a signed-in browser.
-pub async fn initialize(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if !has_session(&state, &headers) {
+pub async fn initialize(State(state): State<AppState>, request: Request) -> Response {
+    if !crate::auth::has_session(&state, request.headers(), crate::auth::peer(&request)).await {
         return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "message": "Unauthorized" }))).into_response();
     }
     let base = base(&state);
     no_store(
         axum::Json(json!({
             "apiRoot": format!("{base}/api/v3"),
-            "apiKey": &*state.api_key,
+            "apiKey": state.api_key.get(),
             "release": format!("{}-main", state.info.version),
             "version": state.info.version,
             "instanceName": "Sonoko",
@@ -243,11 +255,11 @@ pub async fn asset(State(state): State<AppState>, uri: Uri) -> Response {
 
 /// Every other page: the app's shell for a signed-in browser, else the sign-in page. Without a front-end build, the
 /// small M1 page (which asks for the key itself).
-pub async fn shell(State(state): State<AppState>, headers: HeaderMap, request: Request) -> Response {
+pub async fn shell(State(state): State<AppState>, request: Request) -> Response {
     let Some(index) = state.ui.get("index.html") else {
         return Html(include_str!("view.html")).into_response();
     };
-    if !has_session(&state, &headers) {
+    if !crate::auth::has_session(&state, request.headers(), crate::auth::peer(&request)).await {
         let base = base(&state);
         let wanted = request.uri().path_and_query().map(|path| path.as_str()).unwrap_or("/");
         let wanted = wanted.strip_prefix(base).unwrap_or(wanted);
@@ -265,14 +277,12 @@ pub async fn shell(State(state): State<AppState>, headers: HeaderMap, request: R
 
 /// `GET /MediaCover/anime/{aid}/{file}`: an anime's poster from Shoko, kept on disk after the first fetch. Sonarr's
 /// UI asks for sized copies (`poster-250.jpg`); every size is the same image here.
-pub async fn poster(State(state): State<AppState>, headers: HeaderMap, uri: Uri, Path((aid, _file)): Path<(i64, String)>) -> Response {
-    let by_key = uri.query().is_some_and(|query| {
-        query
-            .split('&')
-            .filter_map(|pair| pair.strip_prefix("apikey="))
-            .any(|key| crate::constant_time_eq(key.as_bytes(), state.api_key.as_bytes()))
-    });
-    if !by_key && !has_session(&state, &headers) {
+pub async fn poster(State(state): State<AppState>, Path((aid, _file)): Path<(i64, String)>, request: Request) -> Response {
+    let by_key = request
+        .uri()
+        .query()
+        .is_some_and(|query| query.split('&').filter_map(|pair| pair.strip_prefix("apikey=")).any(|key| state.api_key.matches(key)));
+    if !by_key && !crate::auth::has_session(&state, request.headers(), crate::auth::peer(&request)).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let cached = state.media_dir.join("anime").join(format!("{aid}.img"));

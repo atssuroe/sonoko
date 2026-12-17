@@ -306,6 +306,12 @@
         pointer-events: none;
       }
 
+      .setup-note {
+        margin: 0 0 16px;
+        line-height: 1.5;
+        font-size: 13px;
+      }
+
       @media (pointer: coarse) {
         .form-input {
           font-size: 16px;
@@ -323,19 +329,31 @@
           </div>
 
           <div id="sign-in-panel" class="panel-body">
-            <div class="sign-in">SIGN IN TO CONTINUE</div>
+            <!-- Sonoko: the account form, the first-run account setup, and signing in with the API key. -->
+            <div id="sign-in-title" class="sign-in">SIGN IN TO CONTINUE</div>
 
-            <!-- Sonoko has no user accounts yet: its API key (config.yaml) signs you in. -->
-            <form role="form" novalidate="" class="mb-lg" method="POST">
+            <form id="account-form" role="form" novalidate="" class="mb-lg" method="POST">
+              <div class="form-group">
+                <input
+                  type="text"
+                  name="username"
+                  class="form-input"
+                  placeholder="Username"
+                  autocomplete="username"
+                  autocapitalize="off"
+                  required
+                  autofocus="true"
+                />
+              </div>
+
               <div class="form-group">
                 <input
                   type="password"
-                  name="apiKey"
+                  name="password"
                   class="form-input"
-                  placeholder="API key"
+                  placeholder="Password"
                   autocomplete="current-password"
                   required
-                  autofocus="true"
                 />
               </div>
 
@@ -350,12 +368,48 @@
                   />
                   <label for="rememberMe">Remember Me</label>
                 </span>
+                <a href="#" id="use-api-key" class="forgot-password">Use the API key</a>
               </div>
               <button type="submit" class="button">Login</button>
 
               <div id="login-failed" class="login-failed hidden">
-                That API key is not Sonoko's. It is in config.yaml, next to the database.
+                Incorrect username or password.
               </div>
+            </form>
+
+            <form id="setup-form" role="form" novalidate="" class="mb-lg hidden" method="POST">
+              <p class="setup-note">
+                Make the account that signs in to Sonoko. The password needs at least 8 characters.
+              </p>
+              <div class="form-group">
+                <input type="text" name="username" class="form-input" placeholder="Username" autocomplete="username" autocapitalize="off" required />
+              </div>
+              <div class="form-group">
+                <input type="password" name="password" class="form-input" placeholder="Password" autocomplete="new-password" required minlength="8" />
+              </div>
+              <div class="form-group">
+                <input type="password" name="confirm" class="form-input" placeholder="Password again" autocomplete="new-password" required minlength="8" />
+              </div>
+              <button type="submit" class="button">Create Account</button>
+
+              <div id="setup-failed" class="login-failed hidden">
+                The account was not made: use a username, and a password of at least 8 characters.
+              </div>
+              <div id="setup-mismatch" class="login-failed hidden">
+                The two passwords differ.
+              </div>
+            </form>
+
+            <form id="key-form" role="form" novalidate="" class="mb-lg hidden" method="POST">
+              <p class="setup-note">
+                Sonoko's API key is in config.yaml, next to the database. Use it if you forgot the password, then change
+                the password in Settings &gt; General.
+              </p>
+              <div class="form-group">
+                <input type="password" name="apiKey" class="form-input" placeholder="API key" autocomplete="off" required />
+              </div>
+              <input type="hidden" name="rememberMe" value="true" />
+              <button type="submit" class="button">Login</button>
             </form>
           </div>
         </div>
@@ -368,8 +422,42 @@
   </body>
 
   <script type="text/javascript">
-    if (new URLSearchParams(window.location.search).get('loginFailed') === 'true') {
-      document.getElementById('login-failed').classList.remove('hidden');
-    }
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var needsAccount = '__NEEDS_ACCOUNT__' === 'true';
+      var returnUrl = params.get('returnUrl');
+      var query = returnUrl ? '?returnUrl=' + encodeURIComponent(returnUrl) : '';
+      var show = function (id, visible) {
+        document.getElementById(id).classList.toggle('hidden', !visible);
+      };
+
+      document.getElementById('account-form').action = 'login' + query;
+      document.getElementById('key-form').action = 'login' + query;
+      document.getElementById('setup-form').action = 'login/setup' + query;
+
+      if (needsAccount) {
+        show('account-form', false);
+        show('setup-form', true);
+        document.getElementById('sign-in-title').textContent = 'CREATE YOUR ACCOUNT';
+        document.querySelector('#setup-form input[name=username]').focus();
+      }
+
+      document.getElementById('use-api-key').addEventListener('click', function (event) {
+        event.preventDefault();
+        show('account-form', false);
+        show('key-form', true);
+        document.querySelector('#key-form input[name=apiKey]').focus();
+      });
+
+      if (params.get('loginFailed') === 'true') {
+        show('login-failed', true);
+      }
+      if (params.get('setupFailed') === 'true') {
+        show('setup-failed', true);
+      }
+      if (params.get('setupMismatch') === 'true') {
+        show('setup-mismatch', true);
+      }
+    })();
   </script>
 </html>

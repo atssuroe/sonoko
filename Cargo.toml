@@ -24,6 +24,7 @@ sonoko-sonarr = { path = "crates/sonoko-sonarr" }
 
 aes-gcm = "0.10"
 anyhow = "1"
+bcrypt = "0.17"
 axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
 hmac = "0.12"

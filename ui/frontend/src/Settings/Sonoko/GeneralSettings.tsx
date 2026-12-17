@@ -20,6 +20,7 @@ import { FileInputChanged, InputChanged } from 'typings/inputs';
 import { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
+import SecuritySettings from './SecuritySettings';
 import styles from './GeneralSettings.module.css';
 
 interface Counts {
@@ -74,10 +75,6 @@ function useBackupImport() {
   });
 }
 
-function ignoreChange() {
-  // The API key is shown, not edited.
-}
-
 function countsText(counts: Counts) {
   return translate('ImportCounts', { ...counts });
 }
@@ -129,19 +126,7 @@ function GeneralSettings() {
             title={translate('General')}
           />
 
-          <FieldSet legend={translate('Security')}>
-            <FormRow>
-              <FormLabel>{translate('ApiKey')}</FormLabel>
-              <FormInputHelpText text={translate('SonokoApiKeyHelpText')} />
-              <FormInput
-                type={inputTypes.TEXT}
-                name="apiKey"
-                value={window.Sonoko.apiKey}
-                readOnly={true}
-                onChange={ignoreChange}
-              />
-            </FormRow>
-          </FieldSet>
+          <SecuritySettings />
 
           <FieldSet legend={translate('ImportFromSonarr')}>
             <Alert kind={kinds.INFO}>{translate('ImportFromSonarrInfo')}</Alert>

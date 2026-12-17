@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -485,8 +485,12 @@ pub async fn restart(State(state): State<AppState>) -> Json<Value> {
 }
 
 /// `GET /backup/{kind}/{file}`: downloads a backup. Needs the session cookie (or the API key), like the pages.
-pub async fn download_backup(State(state): State<AppState>, headers: HeaderMap, Path((kind, name)): Path<(String, String)>) -> Response {
-    if !crate::ui::has_session(&state, &headers) {
+pub async fn download_backup(
+    State(state): State<AppState>,
+    Path((kind, name)): Path<(String, String)>,
+    request: axum::extract::Request,
+) -> Response {
+    if !crate::auth::has_session(&state, request.headers(), crate::auth::peer(&request)).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let known = matches!(kind.as_str(), "scheduled" | "manual")

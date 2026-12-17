@@ -90,8 +90,8 @@ async fn api(state: &AppState, method: &str, uri: &str, body: Option<Value>) -> 
     call(state, method, uri, &[("X-Api-Key", KEY)], body.map(|body| ("application/json", body.to_string()))).await
 }
 
-fn cookie() -> String {
-    format!("{}={}", ui::COOKIE, ui::session_token(KEY))
+fn cookie(state: &AppState) -> String {
+    format!("{}={}", ui::COOKIE, sonoko_api::auth::key_session_token(state))
 }
 
 #[tokio::test]
@@ -145,14 +145,14 @@ async fn signing_in_with_the_api_key_opens_the_app() {
             .await;
     assert_eq!(right.location(), "/sonoko/series");
     let set = right.headers[header::SET_COOKIE].to_str().unwrap();
-    assert!(set.starts_with(&cookie()), "{set}");
+    assert!(set.starts_with(&cookie(&state)), "{set}");
     assert!(set.contains("HttpOnly") && set.contains("Path=/sonoko") && set.contains("Max-Age="), "{set}");
     // Never back to another site.
     let away =
         call(&state, "POST", "/sonoko/login?returnUrl=//evil.example/x", &[], Some(("application/x-www-form-urlencoded", form))).await;
     assert_eq!(away.location(), "/sonoko/");
 
-    let with = [("Cookie", cookie())];
+    let with = [("Cookie", cookie(&state))];
     let with: Vec<(&str, &str)> = with.iter().map(|(name, value)| (*name, value.as_str())).collect();
     let shell = call(&state, "GET", "/sonoko/series/some-show-3", &with, None).await;
     assert_eq!(shell.status, StatusCode::OK);
@@ -317,7 +317,7 @@ async fn posters_come_from_shoko_and_are_kept() {
     seed_anime(&state, 8, "No Poster", None).await;
 
     assert_eq!(call(&state, "GET", "/p/MediaCover/anime/7/poster-250.jpg", &[], None).await.status, StatusCode::UNAUTHORIZED);
-    let with = cookie();
+    let with = cookie(&state);
     for _ in 0..2 {
         let image = call(&state, "GET", "/p/MediaCover/anime/7/poster-250.jpg", &[("Cookie", &with)], None).await;
         assert_eq!(image.status, StatusCode::OK);

@@ -5,6 +5,7 @@ mod config;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use sha2::Digest;
 use sonoko_api::{AppInfo, AppState, UiSource};
 use sonoko_library::Library;
 use sonoko_mirror::{ServiceOptions, ShokoLink, StatusBoard};
@@ -142,6 +143,15 @@ async fn main() -> Result<()> {
     let mut state = AppState::new(store.clone(), library, status, info, &config.api_key, dir.join("MediaCover"));
     state.shoko = shoko.clone();
     state.secrets = secrets;
+    // Session cookies are signed with a key derived from the secret key, so regenerating the API key keeps browsers
+    // signed in.
+    state.session_key = std::sync::Arc::new(sha2::Sha256::digest(format!("sonoko-session-v2|{key_text}").as_bytes()).into());
+    let (saved_config, saved_path) = (std::sync::Arc::new(std::sync::Mutex::new(config.clone())), config_path.clone());
+    state.save_api_key = Some(std::sync::Arc::new(move |key: &str| {
+        let mut config = saved_config.lock().map_err(|_| "the config is locked".to_string())?;
+        config.api_key = key.to_string();
+        config::save(&saved_path, &config).map_err(|error| error.to_string())
+    }));
     state.run_services = true;
     state.jobs = sonoko_jobs::Jobs::new(store.clone(), sonoko_jobs::JobOptions::default());
     info!(time_zone = %state.jobs.time_zone_name(), "scheduled tasks follow this time zone (set TZ to change it)");
@@ -168,7 +178,10 @@ async fn main() -> Result<()> {
             }
         }
     };
-    axum::serve(listener, sonoko_api::router(state)).with_graceful_shutdown(stopping).await?;
+    // With each connection's address, for "disabled for local addresses".
+    axum::serve(listener, sonoko_api::router(state).into_make_service_with_connect_info::<std::net::SocketAddr>())
+        .with_graceful_shutdown(stopping)
+        .await?;
 
     info!("stopping");
     live_updates.abort();

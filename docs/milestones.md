@@ -195,5 +195,4 @@ than the lead anime's, and fanart.
    written from each project's source or API definition, not recorded.
 
 **Not in M2** (deferred on purpose): searching, grabbing and the decision checks themselves (M3); adding to,
-polling and removing from download clients, and the hand-off (M4); the internal event bus and `/api/v3/ws`; Connect (webhook and Discord); the
-bible's forms login with bcrypt (sign-in is still with the API key).
+polling and removing from download clients, and the hand-off (M4); the internal event bus and `/api/v3/ws`; Connect (webhook and Discord).

@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::{AppState, constant_time_eq};
+use crate::AppState;
 
 const RECORD: char = '\u{1e}';
 /// The version Sonarr's UI requires before it acts on a message.
@@ -56,7 +56,7 @@ pub struct HubQuery {
 }
 
 fn authorized(state: &AppState, query: &HubQuery) -> bool {
-    query.access_token.as_deref().is_some_and(|token| constant_time_eq(token.as_bytes(), state.api_key.as_bytes()))
+    query.access_token.as_deref().is_some_and(|token| state.api_key.matches(token))
 }
 
 /// `POST /signalr/messages/negotiate`: WebSockets only.

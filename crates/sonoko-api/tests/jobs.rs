@@ -91,7 +91,7 @@ async fn backups_are_made_listed_downloaded_and_deleted() {
         router(state.clone()).oneshot(request.body(Body::empty()).unwrap())
     };
     assert_eq!(get(None).await.unwrap().status(), StatusCode::UNAUTHORIZED);
-    let response = get(Some(format!("{}={}", ui::COOKIE, ui::session_token(common::KEY)))).await.unwrap();
+    let response = get(Some(format!("{}={}", ui::COOKIE, sonoko_api::auth::key_session_token(&state)))).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 26).await.unwrap();
     assert!(bytes.starts_with(b"SQLite format 3\0"));

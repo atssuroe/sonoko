@@ -10,6 +10,7 @@ mod profiles;
 mod secret;
 mod settings;
 mod ui;
+mod users;
 
 use std::path::Path;
 use std::str::FromStr;
@@ -29,6 +30,7 @@ pub use secret::*;
 pub use settings::*;
 pub use sqlx::{Error as SqlError, SqliteConnection, Transaction};
 pub use ui::*;
+pub use users::*;
 
 #[derive(Debug, Error)]
 pub enum StoreError {

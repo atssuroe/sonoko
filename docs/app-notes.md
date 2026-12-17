@@ -69,10 +69,20 @@ duplicate, late or reordered events are harmless.
   from M1 at `/`, which asks for the API key itself.
 - Sonarr's current UI talks to `/api/v5`; Sonoko keeps the bible's `/api/v3`, and `fetchJson.ts` points there.
   Fields only v5 sends (`seasonTypes`, `seasonType`) are optional in the UI's types.
-- **Sign-in** is a form that takes the API key, not a user and password: Sonoko has no users yet. A right key sets
-  the `SonokoAuth` cookie (an HMAC of the key, so changing the key signs everyone out; HttpOnly, SameSite=Lax, 30
-  days with "remember me"). The cookie opens the pages, `initialize.json` and posters; `initialize.json` then gives
-  the page the API key, and every `/api` call sends it as `X-Api-Key`. The cookie alone does not open `/api`.
+- **Sign-in** (the bible's forms login): one account, bcrypt-hashed in `app_user`, made on the first visit to
+  `/login` ("create your account"), as Sonarr v4 asks for one. The `SonokoAuth` cookie is
+  `v2.<subject>.<expires>.<mac>`, signed with a key derived from `SONOKO_SECRET_KEY` and covering the account's
+  password hash, so it needs no storage, survives restarts, and a password change signs other browsers out
+  (HttpOnly, SameSite=Lax, 30 days with "remember me", else up to 7). The API key can still sign a browser in ("Use
+  the API key" on the sign-in page): it opens the whole API anyway, and it recovers a lost password. The cookie opens
+  the pages, `initialize.json` and posters; `initialize.json` then gives the page the API key, and every `/api` call
+  sends it as `X-Api-Key`. The cookie alone does not open `/api`, so the API needs no CSRF token.
+- **Disabled for local addresses** (opt-in, Settings > General) skips sign-in for loopback, private and link-local
+  addresses, judged by the connection's own address: `X-Forwarded-For` is not trusted, so behind a reverse proxy
+  every visitor may look local. The API still needs the key.
+- **The API key** can be regenerated in Settings > General (`POST /config/auth/apikey`); it is saved to
+  `config.yaml`, scripts need the new one, and browsers stay signed in. `/config/auth` changes the account (the
+  current password is needed) and the local-address setting.
 - **Live updates** use a small SignalR hub at `/signalr/messages`, the protocol Sonarr's UI speaks, instead of the
   bible's `/api/v3/ws`. It sends `series` updates and removals from the library's change events (batched for
   300 ms), `series` `sync` when many changed at once or messages were missed, and `command` updates.

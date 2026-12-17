@@ -27,8 +27,8 @@ re-syncs files after every reconnect and everything once a day.
 
 From that copy it builds **franchises**: every collected anime joins one, grouped along AniDB's sequel, prequel and
 side-story relations and ordered by air date, with the main line numbered as seasons. Related anime Shoko has not
-cached yet are asked for through the companion plugin. Open `http://localhost:8995/` and sign in with the API key
-from `config.yaml` for Sonarr's interface: the library, each franchise with its entries as season panels, and Add
+cached yet are asked for through the companion plugin. Open `http://localhost:8995/`, make the account the first
+visit asks for, and sign in for Sonarr's interface: the library, each franchise with its entries as season panels, and Add
 New, which previews the franchise an anime would join before adding it.
 
 ### Run
@@ -37,7 +37,7 @@ New, which previews the franchise an anime would join before adding it.
 cargo run --release -p sonoko -- --config-dir ./config
 ```
 
-The first start writes `config/config.yaml` with a new API key. Then sign in with that key and point Sonoko at Shoko
+The first start writes `config/config.yaml` with a new API key. Open the web UI, make your account, and point Sonoko at Shoko
 under **Settings > Shoko** (or set the `SONOKO_SHOKO_*` variables, which are saved into the database at every start).
 Set `SONOKO_SECRET_KEY` to 32 or more random characters (`openssl rand -base64 32`): Sonoko seals the passwords and
 API keys it stores with it. Without it, Sonoko makes `config/secret.key` and warns, since a key next to the database

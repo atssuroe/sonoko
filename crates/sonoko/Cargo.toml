@@ -12,6 +12,7 @@ axum.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
+sha2.workspace = true
 sonoko-api.workspace = true
 sonoko-jobs.workspace = true
 sonoko-library.workspace = true
