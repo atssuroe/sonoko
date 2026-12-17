@@ -57,6 +57,9 @@ export interface Release extends ModelBase {
   customFormats: CustomFormat[];
   customFormatScore: number;
   sceneMapping?: AlternateTitle;
+  // Sonoko: how sure the mapping to AniDB episodes is (0–1); uncertain below the automatic-grab confidence.
+  mappingConfidence?: number;
+  uncertain?: boolean;
 }
 
 export interface ParsedInfo {

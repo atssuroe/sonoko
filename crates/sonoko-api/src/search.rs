@@ -1,0 +1,784 @@
+//! Searching (M3; bible, "Search actions"): text queries to Prowlarr, every result parsed, mapped and decided on.
+//!
+//! - `GET /release?episodeId=` and `?seriesId=&seasonNumber=`: interactive search, in Sonarr's release shape, every
+//!   release with its rejections.
+//! - The commands `EpisodeSearch`, `SeasonSearch`, `SeriesSearch` and `MissingEpisodeSearch`: automatic search. The
+//!   best accepted releases are recorded in history; handing them to a download client arrives with M4.
+//!
+//! Identical queries are answered from a 15-minute cache, so automatic and interactive searches don't hit indexers
+//! twice.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sonoko_decision::decide::{
+    Blocked, Context, Decision, ExistingFile, Protocol, QueuedGrab, Rejection, RejectionType, ReleaseInfo, Rules, SizeRange, decide_all,
+    sort_best,
+};
+use sonoko_decision::map::{Catalog, EntryInfo, EpisodeInfo, FranchiseInfo, KnownFile};
+use sonoko_decision::queries::{SearchTarget, build_queries};
+use sonoko_decision::{DelayProfile, QualityProfile};
+use sonoko_jobs::{JobContext, JobError, JobResult};
+use sonoko_prowlarr::{ProwlarrClient, ReleaseCandidate, SearchQuery};
+use sonoko_store::{CatalogEpisode, EntryRow, FranchiseRow, JsonTable};
+
+use crate::{ApiError, AppState};
+
+/// How long a query's results are reused.
+const CACHE_FOR: Duration = Duration::from_secs(15 * 60);
+/// The default anime category (bible, "Indexers via Prowlarr").
+const ANIME_CATEGORY: i64 = 5070;
+/// How many missing episodes the daily sweep searches (bible `missing_sweep_batch`).
+const MISSING_SWEEP_BATCH: usize = 25;
+
+/// When a query was asked, and what came back.
+type Cached = (Instant, Vec<ReleaseCandidate>);
+
+/// Prowlarr results by query, kept for 15 minutes.
+#[derive(Clone, Default)]
+pub struct SearchCache {
+    inner: Arc<Mutex<HashMap<SearchQuery, Cached>>>,
+}
+
+impl SearchCache {
+    fn get(&self, query: &SearchQuery) -> Option<Vec<ReleaseCandidate>> {
+        let mut inner = self.inner.lock().expect("search cache lock");
+        inner.retain(|_, (at, _)| at.elapsed() < CACHE_FOR);
+        inner.get(query).map(|(_, results)| results.clone())
+    }
+
+    fn put(&self, query: SearchQuery, results: Vec<ReleaseCandidate>) {
+        self.inner.lock().expect("search cache lock").insert(query, (Instant::now(), results));
+    }
+}
+
+/// Search and decision settings (Settings → Indexers → Options).
+#[derive(Debug, Clone)]
+struct Settings {
+    min_seeders: i64,
+    retention_days: i64,
+    minimum_age: i64,
+    maximum_size: i64,
+    auto_grab_confidence: f64,
+    batch_min_coverage: f64,
+    max_queries: usize,
+}
+
+async fn settings(state: &AppState) -> Result<Settings, ApiError> {
+    let section = crate::app::read_section(state, "indexer").await?;
+    let number = |key: &str, default: f64| section[key].as_f64().unwrap_or(default);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Ok(Settings {
+        min_seeders: number("minimumSeeders", 1.0) as i64,
+        retention_days: number("retention", 0.0) as i64,
+        minimum_age: number("minimumAge", 0.0) as i64,
+        maximum_size: number("maximumSize", 0.0) as i64,
+        auto_grab_confidence: (number("autoGrabConfidence", 85.0) / 100.0).clamp(0.0, 1.0),
+        batch_min_coverage: (number("batchMinCoverage", 50.0) / 100.0).clamp(0.0, 1.0),
+        max_queries: number("maxQueriesPerSearch", 6.0).clamp(1.0, 20.0) as usize,
+    })
+}
+
+/// Everything loaded for one search.
+struct Loaded {
+    context: Context,
+    settings: Settings,
+    episodes: HashMap<i64, CatalogEpisode>,
+    entries: HashMap<i64, EntryRow>,
+    franchises: HashMap<i64, FranchiseRow>,
+    titles: HashMap<i64, Vec<String>>,
+    aliases: HashMap<i64, Vec<String>>,
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Loads the catalog, rules and state the decision engine needs.
+async fn load(state: &AppState, automatic: bool) -> Result<Loaded, ApiError> {
+    let store = &state.store;
+    let settings = settings(state).await?;
+    let franchises: HashMap<i64, FranchiseRow> = store.franchises().await?.into_iter().map(|row| (row.id, row)).collect();
+    let entries: Vec<EntryRow> = store.all_entries().await?;
+    let catalog_episodes = store.catalog_episodes().await?;
+    let mut titles: HashMap<i64, Vec<String>> = HashMap::new();
+    for (aid, title) in store.entry_titles().await? {
+        titles.entry(aid).or_default().push(title);
+    }
+    let mut aliases: HashMap<i64, Vec<String>> = HashMap::new();
+    for alias in store.search_aliases().await? {
+        aliases.entry(alias.franchise_id).or_default().push(alias.alias);
+    }
+    let files = store.files_on_disk().await?;
+
+    // The catalog.
+    let mut by_entry: HashMap<(i64, i64), Vec<EpisodeInfo>> = HashMap::new();
+    for episode in &catalog_episodes {
+        by_entry.entry((episode.franchise_id, episode.aid)).or_default().push(EpisodeInfo {
+            eid: episode.eid,
+            ep_type: i32::try_from(episode.ep_type).unwrap_or(6),
+            number: i32::try_from(episode.ep_number).unwrap_or(0),
+            absolute: episode.absolute_number.and_then(|number| i32::try_from(number).ok()),
+        });
+    }
+    let mut franchise_infos = Vec::new();
+    for franchise in franchises.values() {
+        let mut names: Vec<String> = franchise.title_override.iter().cloned().chain([franchise.title.clone()]).collect();
+        names.extend(aliases.get(&franchise.id).cloned().unwrap_or_default());
+        let infos = entries
+            .iter()
+            .filter(|entry| entry.franchise_id == franchise.id && entry.visibility != "detached")
+            .map(|entry| EntryInfo {
+                aid: entry.aid,
+                kind: entry.kind.clone(),
+                season_number: entry.season_number.and_then(|season| i32::try_from(season).ok()),
+                titles: titles.get(&entry.aid).cloned().unwrap_or_default(),
+                episodes: by_entry.remove(&(franchise.id, entry.aid)).unwrap_or_default(),
+            })
+            .collect();
+        franchise_infos.push(FranchiseInfo { franchise_id: franchise.id, titles: names, entries: infos });
+    }
+    let mut known: BTreeMap<i64, KnownFile> = BTreeMap::new();
+    for file in &files {
+        if let (Some(group), Some(crc)) = (&file.release_group, &file.crc32) {
+            known
+                .entry(file.shoko_file_id)
+                .or_insert_with(|| KnownFile { group: group.clone(), crc32: crc.clone(), aid: file.aid, eids: Vec::new() })
+                .eids
+                .push(file.eid);
+        }
+    }
+    let mut context = Context::new(Catalog::new(franchise_infos, known.into_values().collect()));
+    context.automatic = automatic;
+    context.min_seeders = settings.min_seeders;
+    context.retention_days = settings.retention_days;
+    context.minimum_age_minutes = settings.minimum_age;
+    context.maximum_size_mb = settings.maximum_size;
+    context.auto_grab_confidence = settings.auto_grab_confidence;
+    context.batch_min_coverage = settings.batch_min_coverage;
+
+    // Shared rules.
+    context.formats = crate::profiles::formats(state).await?;
+    let names = crate::profiles::format_names(store).await?;
+    let mut profiles: HashMap<i64, QualityProfile> = HashMap::new();
+    for (id, body) in store.json_rows(JsonTable::QualityProfile).await? {
+        profiles.insert(id, crate::profiles::read_profile(id, &body, &names)?);
+    }
+    for definition in store.quality_definitions().await? {
+        if let Some(min) = definition.min_size {
+            context.sizes.insert(
+                definition.quality_id,
+                SizeRange { min, max: definition.max_size, preferred: definition.preferred_size.unwrap_or(min) },
+            );
+        }
+    }
+    context.blocklist = store
+        .blocklist()
+        .await?
+        .into_iter()
+        .map(|row| Blocked { franchise_id: row.franchise_id, guid: row.guid, info_hash: row.info_hash, title: row.release_title })
+        .collect();
+    context.queue = store
+        .open_grabs()
+        .await?
+        .into_iter()
+        .map(|grab| QueuedGrab {
+            eids: serde_json::from_str(&grab.eids_json).unwrap_or_default(),
+            quality_id: sonoko_parser::parse_quality(&grab.release_title).quality.id().into(),
+            format_score: 0,
+        })
+        .collect();
+    for (gid, name, short) in store.anidb_groups().await? {
+        for name in [name, short].into_iter().flatten() {
+            context.anidb_groups.insert(name.to_lowercase(), gid);
+        }
+    }
+    context.known_files = files
+        .iter()
+        .filter_map(|file| Some((file.release_group.as_deref()?.to_lowercase(), file.crc32.as_deref()?.to_lowercase())))
+        .collect();
+
+    // Each franchise's rules.
+    let release_profiles = crate::profiles::release_profiles(state).await?;
+    let delay_profiles = crate::profiles::delay_profiles(state).await?;
+    let tags = store.franchise_tags().await?;
+    let mut existing: HashMap<i64, ExistingFile> = HashMap::new();
+    for file in &files {
+        let parsed = sonoko_parser::parse_release(file_name(&file.path));
+        let quality = parsed.as_ref().map_or_else(|| sonoko_parser::parse_quality(file_name(&file.path)), |parsed| parsed.quality);
+        existing.insert(
+            file.eid,
+            ExistingFile {
+                quality_id: quality.quality.id().into(),
+                format_score: 0,
+                group: file.release_group.clone().or_else(|| parsed.as_ref().and_then(|parsed| parsed.group.clone())),
+                version: file.version.and_then(|version| u32::try_from(version).ok()).unwrap_or(quality.revision.version),
+            },
+        );
+    }
+    let episodes: HashMap<i64, CatalogEpisode> = catalog_episodes.into_iter().map(|episode| (episode.eid, episode)).collect();
+    for franchise in franchises.values() {
+        let Some(profile) = profiles.get(&franchise.quality_profile_id).cloned() else { continue };
+        let franchise_tags: HashSet<i64> = tags.get(&franchise.id).cloned().unwrap_or_default().into_iter().collect();
+        let delay = delay_profiles
+            .iter()
+            .find(|delay| !delay.tags.is_empty() && delay.tags.iter().any(|tag| franchise_tags.contains(tag)))
+            .or_else(|| delay_profiles.iter().find(|delay| delay.tags.is_empty()))
+            .cloned()
+            .unwrap_or_else(DelayProfile::default_profile);
+        let release_profiles = release_profiles
+            .iter()
+            .filter(|profile| profile.tags.is_empty() || profile.tags.iter().any(|tag| franchise_tags.contains(tag)))
+            .filter(|profile| !profile.excluded_tags.iter().any(|tag| franchise_tags.contains(tag)))
+            .cloned()
+            .collect();
+        let mine: Vec<&CatalogEpisode> = episodes.values().filter(|episode| episode.franchise_id == franchise.id).collect();
+        let mut missing_by_entry: HashMap<i64, Vec<i64>> = HashMap::new();
+        for episode in mine.iter().filter(|episode| episode.monitored && episode.status == "missing") {
+            missing_by_entry.entry(episode.aid).or_default().push(episode.eid);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let runtime = mine.iter().filter_map(|episode| Some((episode.eid, episode.length_min? as f64))).collect();
+        context.rules.insert(
+            franchise.id,
+            Rules {
+                franchise_id: franchise.id,
+                profile,
+                release_profiles,
+                delay,
+                monitored: mine.iter().filter(|episode| episode.monitored && franchise.monitored).map(|episode| episode.eid).collect(),
+                missing_by_entry,
+                existing: mine.iter().filter_map(|episode| existing.get(&episode.eid).map(|file| (episode.eid, file.clone()))).collect(),
+                runtime,
+            },
+        );
+    }
+    Ok(Loaded {
+        context,
+        settings,
+        episodes,
+        entries: entries.into_iter().map(|entry| (entry.aid, entry)).collect(),
+        franchises,
+        titles,
+        aliases,
+    })
+}
+
+/// What a search is for.
+#[derive(Debug, Clone)]
+pub enum Scope {
+    Episodes(Vec<i64>),
+    /// Every regular episode of an entry (interactive), or its monitored missing ones (automatic).
+    Entry {
+        franchise_id: i64,
+        aid: i64,
+    },
+    /// A franchise's monitored missing episodes.
+    Franchise(i64),
+    /// Monitored missing episodes: these, or the ones searched longest ago.
+    Missing(Option<Vec<i64>>),
+}
+
+fn wanted(loaded: &Loaded, scope: &Scope, automatic: bool) -> Vec<i64> {
+    let missing = |episode: &&CatalogEpisode| episode.monitored && episode.status == "missing" && episode.ep_type <= 2;
+    let mut eids: Vec<i64> = match scope {
+        Scope::Episodes(eids) => eids.iter().copied().filter(|eid| loaded.episodes.contains_key(eid)).collect(),
+        Scope::Entry { franchise_id, aid } => loaded
+            .episodes
+            .values()
+            .filter(|episode| episode.franchise_id == *franchise_id && episode.aid == *aid && episode.ep_type == 1)
+            .filter(|episode| !automatic || missing(episode))
+            .map(|episode| episode.eid)
+            .collect(),
+        Scope::Franchise(id) => {
+            loaded.episodes.values().filter(|episode| episode.franchise_id == *id).filter(missing).map(|episode| episode.eid).collect()
+        }
+        Scope::Missing(Some(eids)) => {
+            eids.iter().copied().filter(|eid| loaded.episodes.get(eid).is_some_and(|episode| missing(&episode))).collect()
+        }
+        Scope::Missing(None) => {
+            let mut all: Vec<&CatalogEpisode> = loaded
+                .episodes
+                .values()
+                .filter(missing)
+                .filter(|episode| loaded.franchises.get(&episode.franchise_id).is_some_and(|franchise| franchise.monitored))
+                .collect();
+            all.sort_by(|a, b| a.last_searched_at.cmp(&b.last_searched_at).then(a.eid.cmp(&b.eid)));
+            all.into_iter().take(MISSING_SWEEP_BATCH).map(|episode| episode.eid).collect()
+        }
+    };
+    eids.sort_unstable();
+    eids.dedup();
+    eids
+}
+
+/// Queries for the wanted episodes, entry by entry.
+fn queries_for(loaded: &Loaded, eids: &[i64], whole_entry: bool) -> Vec<String> {
+    let mut groups: BTreeMap<(i64, i64), Vec<&CatalogEpisode>> = BTreeMap::new();
+    for eid in eids {
+        if let Some(episode) = loaded.episodes.get(eid) {
+            groups.entry((episode.franchise_id, episode.aid)).or_default().push(episode);
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for ((franchise_id, aid), episodes) in groups {
+        let Some(franchise) = loaded.franchises.get(&franchise_id) else { continue };
+        let entry = loaded.entries.get(&aid);
+        let regular_count = loaded.episodes.values().filter(|episode| episode.aid == aid && episode.ep_type == 1).count();
+        let policy: Value = franchise.policy_json.as_deref().and_then(|text| serde_json::from_str(text).ok()).unwrap_or(Value::Null);
+        let target = SearchTarget {
+            franchise_title: franchise.title_override.clone().unwrap_or_else(|| franchise.title.clone()),
+            entry_titles: loaded.titles.get(&aid).cloned().unwrap_or_default(),
+            aliases: loaded.aliases.get(&franchise_id).cloned().unwrap_or_default(),
+            entry_kind: entry.map_or_else(|| "tv".to_string(), |entry| entry.kind.clone()),
+            season_number: entry.and_then(|entry| entry.season_number).and_then(|season| i32::try_from(season).ok()),
+            entry_episode_count: regular_count,
+            episodes: episodes
+                .iter()
+                .map(|episode| {
+                    (i32::try_from(episode.ep_number).unwrap_or(0), episode.absolute_number.and_then(|number| i32::try_from(number).ok()))
+                })
+                .collect(),
+            specials: episodes.iter().all(|episode| episode.ep_type == 2),
+            want_batch: whole_entry || episodes.len() > 1,
+            season_tags: policy["season_tags"].as_bool().or(policy["seasonTags"].as_bool()).unwrap_or(false),
+        };
+        for query in build_queries(&target, loaded.settings.max_queries) {
+            if !out.contains(&query) {
+                out.push(query);
+            }
+        }
+    }
+    out
+}
+
+/// The indexers to ask, their priorities, and the categories to ask for.
+async fn indexers(state: &AppState, automatic: bool) -> Result<(Vec<i64>, HashMap<i64, i64>, Vec<i64>), ApiError> {
+    let now = sonoko_store::now();
+    let mut ids = Vec::new();
+    let mut priorities = HashMap::new();
+    let mut categories: Vec<i64> = vec![ANIME_CATEGORY];
+    for indexer in state.store.prowlarr_indexers().await? {
+        let setting = state.store.indexer_setting(indexer.id).await?;
+        priorities.insert(indexer.id, setting.priority);
+        let wanted = if automatic { setting.enable_automatic_search } else { setting.enable_interactive_search };
+        let backing_off = indexer.disabled_till.as_deref().is_some_and(|till| till > now.as_str());
+        if !indexer.enabled || !wanted || backing_off {
+            continue;
+        }
+        ids.push(indexer.id);
+        for category in serde_json::from_str::<Vec<i64>>(&setting.extra_categories_json).unwrap_or_default() {
+            if !categories.contains(&category) {
+                categories.push(category);
+            }
+        }
+    }
+    Ok((ids, priorities, categories))
+}
+
+async fn prowlarr(state: &AppState) -> Result<ProwlarrClient, ApiError> {
+    let row = state.store.prowlarr_config().await?.unwrap_or_default();
+    crate::integrations::prowlarr_client(&row, state)?
+        .ok_or_else(|| ApiError::bad_request("Prowlarr is not set up: add it in Settings > Indexers"))
+}
+
+fn release_info(candidate: ReleaseCandidate, priorities: &HashMap<i64, i64>) -> ReleaseInfo {
+    ReleaseInfo {
+        indexer_priority: priorities.get(&candidate.indexer_id).copied().unwrap_or(25),
+        guid: candidate.guid,
+        title: candidate.title,
+        size: candidate.size,
+        protocol: if candidate.protocol == "torrent" { Protocol::Torrent } else { Protocol::Usenet },
+        indexer_id: candidate.indexer_id,
+        indexer: candidate.indexer,
+        age_minutes: candidate.age_minutes,
+        seeders: candidate.seeders,
+        leechers: candidate.leechers,
+        download_url: candidate.download_url,
+        magnet_url: candidate.magnet_url,
+        info_hash: candidate.info_hash,
+        info_url: candidate.info_url,
+        publish_date: candidate.publish_date,
+        categories: candidate.categories,
+        indexer_flags: 0,
+    }
+}
+
+/// The outcome of a search.
+pub struct Searched {
+    pub decisions: Vec<Decision>,
+    pub wanted: Vec<i64>,
+    pub queries: Vec<String>,
+    loaded: Loaded,
+}
+
+/// Runs a search: queries Prowlarr (or the cache) and decides on every result.
+pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<Searched, ApiError> {
+    let loaded = load(state, automatic).await?;
+    let wanted = wanted(&loaded, &scope, automatic);
+    let whole_entry = matches!(scope, Scope::Entry { .. });
+    let episodes_only = matches!(scope, Scope::Episodes(_));
+    let queries = queries_for(&loaded, &wanted, whole_entry);
+    if queries.is_empty() {
+        return Ok(Searched { decisions: Vec::new(), wanted, queries, loaded });
+    }
+    let client = prowlarr(state).await?;
+    let (indexer_ids, priorities, categories) = indexers(state, automatic).await?;
+    let mut candidates: Vec<ReleaseCandidate> = Vec::new();
+    let mut failures = Vec::new();
+    for text in &queries {
+        let query = SearchQuery { query: text.clone(), indexer_ids: indexer_ids.clone(), categories: categories.clone() };
+        let results = match state.search_cache.get(&query) {
+            Some(results) => results,
+            None => match client.search(&query).await {
+                Ok(results) => {
+                    state.search_cache.put(query, results.clone());
+                    results
+                }
+                Err(error) => {
+                    failures.push(error.to_string());
+                    continue;
+                }
+            },
+        };
+        for result in results {
+            if !candidates.iter().any(|have| have.guid == result.guid && have.indexer_id == result.indexer_id) {
+                candidates.push(result);
+            }
+        }
+    }
+    if candidates.is_empty() && failures.len() == queries.len() {
+        return Err(ApiError::bad_request(format!("Prowlarr search failed: {}", failures.join("; "))));
+    }
+    let releases = candidates.into_iter().map(|candidate| release_info(candidate, &priorities)).collect();
+    let mut decisions = decide_all(&loaded.context, releases);
+    // Releases for other episodes are shown, as in Sonarr, but not chosen.
+    let wanted_set: HashSet<i64> = wanted.iter().copied().collect();
+    for decision in &mut decisions {
+        let Some(mapping) = decision.mapping.as_ref().filter(|mapping| !mapping.eids.is_empty()) else { continue };
+        let requested = mapping.eids.iter().any(|eid| wanted_set.contains(eid));
+        let extra = mapping.eids.iter().filter(|eid| !wanted_set.contains(eid)).count();
+        if !requested {
+            decision.rejections.push(Rejection {
+                code: "episodeNotRequested",
+                reason: "Not an episode this search asked for".into(),
+                kind: RejectionType::Permanent,
+            });
+        } else if episodes_only && extra > 0 {
+            // As in Sonarr: an episode search does not take a season pack.
+            decision.rejections.push(Rejection {
+                code: "batchForEpisodeSearch",
+                reason: format!("Holds {extra} more episode(s) than this search asked for: search the season for batches"),
+                kind: RejectionType::Permanent,
+            });
+        }
+    }
+    sort_best(&loaded.context, &mut decisions);
+    Ok(Searched { decisions, wanted, queries, loaded })
+}
+
+// ── Interactive search ──────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseQuery {
+    episode_id: Option<i64>,
+    series_id: Option<i64>,
+    season_number: Option<i64>,
+    /// Sonoko: an entry by its AniDB ID.
+    season_aid: Option<i64>,
+}
+
+/// `GET /release`: interactive search for an episode or an entry (the UI's season is the entry's position).
+pub async fn list(State(state): State<AppState>, Query(query): Query<ReleaseQuery>) -> Result<Json<Vec<Value>>, ApiError> {
+    let scope = if let Some(eid) = query.episode_id {
+        Scope::Episodes(vec![eid])
+    } else if let Some(franchise_id) = query.series_id {
+        let entries = state.store.entries(franchise_id).await?;
+        let entry = match (query.season_aid, query.season_number) {
+            (Some(aid), _) => entries.iter().find(|entry| entry.aid == aid),
+            (None, Some(position)) => entries.iter().find(|entry| entry.sort_order == position),
+            (None, None) => None,
+        };
+        match entry {
+            Some(entry) => Scope::Entry { franchise_id, aid: entry.aid },
+            None if query.season_number.is_none() && query.season_aid.is_none() => Scope::Franchise(franchise_id),
+            None => return Err(ApiError::not_found()),
+        }
+    } else if let Some(aid) = query.season_aid {
+        let franchise_id = state.store.franchise_of(aid).await?.ok_or_else(ApiError::not_found)?;
+        Scope::Entry { franchise_id, aid }
+    } else {
+        return Err(ApiError::bad_request("give episodeId, or seriesId with seasonNumber"));
+    };
+    let searched = search(&state, scope, false).await?;
+    let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
+    Ok(Json(searched.decisions.iter().map(|decision| release_resource(&searched.loaded, decision, &wanted)).collect()))
+}
+
+/// `POST /release`: grabbing needs the download-client hand-off (M4).
+pub async fn grab(Json(_body): Json<Value>) -> Result<Json<Value>, ApiError> {
+    Err(ApiError::bad_request("Grabbing arrives with M4: Sonoko does not hand releases to download clients yet"))
+}
+
+fn source_name(source: sonoko_parser::QualitySource) -> &'static str {
+    use sonoko_parser::QualitySource as S;
+    match source {
+        S::Unknown => "unknown",
+        S::Television => "television",
+        S::TelevisionRaw => "televisionRaw",
+        S::Web => "web",
+        S::WebRip => "webRip",
+        S::Dvd => "dvd",
+        S::Bluray => "bluray",
+        S::BlurayRaw => "blurayRaw",
+    }
+}
+
+/// A decision in the shape the UI's interactive search reads (Sonarr's `ReleaseResource`, nested form).
+fn release_resource(loaded: &Loaded, decision: &Decision, wanted: &HashSet<i64>) -> Value {
+    let release = &decision.release;
+    let parsed = decision.parsed.as_ref();
+    let mapping = decision.mapping.as_ref();
+    let quality = decision.quality;
+    let entries = &loaded.entries;
+    let mapped_episodes: Vec<Value> = mapping
+        .map(|mapping| {
+            mapping
+                .eids
+                .iter()
+                .filter_map(|eid| loaded.episodes.get(eid))
+                .map(|episode| {
+                    json!({
+                        "id": episode.eid,
+                        "episodeFileId": 0,
+                        "seasonNumber": entries.get(&episode.aid).map_or(0, |entry| entry.sort_order),
+                        "episodeNumber": episode.ep_number,
+                        "absoluteEpisodeNumber": episode.absolute_number,
+                        "title": "",
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mapped_season = mapping.and_then(|mapping| entries.get(&mapping.aid)).map(|entry| entry.sort_order);
+    let languages: Vec<Value> = parsed
+        .map(|parsed| sonoko_decision::decide::languages(parsed, &release.title))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| json!({ "id": id, "name": if id == 1 { "English" } else { "Japanese" } }))
+        .collect();
+    let episode_requested = mapping.is_some_and(|mapping| mapping.eids.iter().any(|eid| wanted.contains(eid)));
+    let hours = release.age_minutes / 60.0;
+    json!({
+        "id": 0,
+        "guid": release.guid,
+        "parsedInfo": {
+            "quality": {
+                "quality": { "id": quality.quality.id(), "name": quality.quality.name(), "source": source_name(quality.quality.source()), "resolution": quality.quality.resolution() },
+                "revision": { "version": quality.revision.version, "real": quality.revision.real, "isRepack": quality.revision.is_repack },
+            },
+            "releaseGroup": parsed.and_then(|parsed| parsed.group.clone()).unwrap_or_default(),
+            "releaseHash": parsed.and_then(|parsed| parsed.crc32.clone()).unwrap_or_default(),
+            "fullSeason": parsed.is_some_and(|parsed| parsed.batch),
+            "seasonNumbers": parsed.and_then(|parsed| parsed.season.or(parsed.season_hint)).map(|season| vec![season]).unwrap_or_default(),
+            "seriesTitle": parsed.map(|parsed| parsed.title_raw.clone()).unwrap_or_default(),
+            "episodeNumbers": parsed.filter(|parsed| !parsed.absolute).map(|parsed| parsed.episodes.clone()).unwrap_or_default(),
+            "absoluteEpisodeNumbers": parsed.filter(|parsed| parsed.absolute).map(|parsed| parsed.episodes.clone()).unwrap_or_default(),
+            "isDaily": parsed.is_some_and(|parsed| parsed.air_date.is_some()),
+            "isAbsoluteNumbering": parsed.is_some_and(|parsed| parsed.absolute),
+            "isPossibleSpecialEpisode": parsed.is_some_and(|parsed| parsed.special.is_some()),
+            "special": parsed.is_some_and(|parsed| parsed.special.is_some()),
+            // Sonoko: the anime fields.
+            "anime": parsed,
+        },
+        "release": {
+            "guid": release.guid,
+            "age": (release.age_minutes / 1440.0).floor(),
+            "ageHours": hours,
+            "ageMinutes": release.age_minutes,
+            "size": release.size,
+            "indexerId": release.indexer_id,
+            "indexer": release.indexer,
+            "title": release.title,
+            "tvdbId": 0,
+            "tvRageId": 0,
+            "publishDate": release.publish_date,
+            "commentUrl": release.info_url,
+            "downloadUrl": release.download_url,
+            "infoUrl": release.info_url,
+            "protocol": release.protocol.name(),
+            "indexerFlags": release.indexer_flags,
+            "seeders": release.seeders,
+            "leechers": release.leechers,
+            "magnetUrl": release.magnet_url,
+            "infoHash": release.info_hash,
+        },
+        "decision": {
+            "approved": decision.approved(),
+            "temporarilyRejected": decision.temporarily_rejected(),
+            "rejected": !decision.approved() && !decision.temporarily_rejected(),
+            "rejections": decision.rejections.iter().map(|rejection| json!({
+                "reason": rejection.code,
+                "message": rejection.reason,
+                "type": match rejection.kind { RejectionType::Permanent => "permanent", RejectionType::Temporary => "temporary" },
+            })).collect::<Vec<_>>(),
+        },
+        "qualityWeight": decision.quality_rank.max(0) * 100 + i64::from(quality.revision.version),
+        "languages": languages,
+        "mappedSeriesId": mapping.map(|mapping| mapping.franchise_id),
+        "mappedSeasonNumber": mapped_season,
+        "mappedEpisodeNumbers": mapped_episodes.iter().map(|episode| episode["episodeNumber"].clone()).collect::<Vec<_>>(),
+        "mappedAbsoluteEpisodeNumbers": mapped_episodes.iter().filter_map(|episode| episode["absoluteEpisodeNumber"].as_i64()).collect::<Vec<_>>(),
+        "mappedEpisodeInfo": mapped_episodes,
+        "episodeRequested": episode_requested,
+        "downloadAllowed": mapping.is_some_and(|mapping| !mapping.eids.is_empty()),
+        "releaseWeight": 0,
+        "customFormats": decision.custom_formats.iter().map(|format| json!({ "id": format.id, "name": format.name })).collect::<Vec<_>>(),
+        "customFormatScore": decision.custom_format_score,
+        // Sonoko: mapping confidence; below the automatic-grab threshold the UI marks the release uncertain.
+        "mappingConfidence": mapping.map(|mapping| mapping.confidence),
+        "uncertain": decision.uncertain,
+    })
+}
+
+// ── Automatic search ────────────────────────────────────────────────────────
+
+/// The releases an automatic search would grab: best first, each covering episodes no better pick covers.
+fn picks(searched: &Searched) -> Vec<&Decision> {
+    let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
+    let mut covered: HashSet<i64> = HashSet::new();
+    let mut out = Vec::new();
+    for decision in searched.decisions.iter().filter(|decision| decision.approved()) {
+        let Some(mapping) = &decision.mapping else { continue };
+        let new: Vec<i64> = mapping.eids.iter().copied().filter(|eid| wanted.contains(eid) && !covered.contains(eid)).collect();
+        // A pick may not overlap one already taken; batches go first because they sort with their quality.
+        if new.is_empty() || mapping.eids.iter().any(|eid| covered.contains(eid)) {
+            continue;
+        }
+        covered.extend(mapping.eids.iter().copied());
+        out.push(decision);
+    }
+    out
+}
+
+/// Runs an automatic search job and records what it would grab.
+pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
+    let searched = search(state, scope, true).await.map_err(|error| JobError::Fail(error.message()))?;
+    if searched.wanted.is_empty() {
+        return Ok("No monitored missing episodes to search for".into());
+    }
+    state.store.mark_searched(&searched.wanted).await.map_err(|error| JobError::Retry(error.to_string()))?;
+    let picks = picks(&searched);
+    for decision in &picks {
+        let mapping = decision.mapping.as_ref().expect("a pick is mapped");
+        let data = json!({
+            "releaseTitle": decision.release.title,
+            "guid": decision.release.guid,
+            "indexer": decision.release.indexer,
+            "protocol": decision.release.protocol.name(),
+            "quality": decision.quality.quality.name(),
+            "customFormatScore": decision.custom_format_score,
+            "eids": mapping.eids,
+            "confidence": mapping.confidence,
+            "grabbed": false,
+            "note": "Grabbing arrives with M4",
+        });
+        state
+            .store
+            .record_history("releaseApproved", Some(mapping.franchise_id), mapping.eids.first().copied(), &data.to_string())
+            .await
+            .map_err(|error| JobError::Retry(error.to_string()))?;
+    }
+    let rejected = searched.decisions.len() - searched.decisions.iter().filter(|decision| decision.approved()).count();
+    Ok(match picks.first() {
+        None => format!(
+            "Searched {} episode(s) with {} quer{}: {} release(s) found, none accepted",
+            searched.wanted.len(),
+            searched.queries.len(),
+            if searched.queries.len() == 1 { "y" } else { "ies" },
+            searched.decisions.len()
+        ),
+        Some(best) => format!(
+            "Searched {} episode(s): {} release(s) would be grabbed, best '{}' ({} rejected). Grabbing arrives with M4",
+            searched.wanted.len(),
+            picks.len(),
+            best.release.title,
+            rejected
+        ),
+    })
+}
+
+/// The scope a search command names.
+pub async fn command_scope(state: &AppState, name: &str, payload: &Value) -> Result<Scope, JobError> {
+    let ids = |key: &str| payload[key].as_array().map(|values| values.iter().filter_map(Value::as_i64).collect::<Vec<i64>>());
+    match name {
+        "EpisodeSearch" => Ok(Scope::Episodes(ids("episodeIds").unwrap_or_default())),
+        "SeasonSearch" => {
+            let franchise_id = payload["seriesId"].as_i64().ok_or_else(|| JobError::Fail("SeasonSearch needs seriesId".into()))?;
+            let position = payload["seasonNumber"].as_i64();
+            let aid = match payload["seasonAid"].as_i64() {
+                Some(aid) => aid,
+                None => {
+                    let entries = state.store.entries(franchise_id).await.map_err(|error| JobError::Retry(error.to_string()))?;
+                    entries
+                        .iter()
+                        .find(|entry| Some(entry.sort_order) == position)
+                        .map(|entry| entry.aid)
+                        .ok_or_else(|| JobError::Fail("no such season in the series".into()))?
+                }
+            };
+            Ok(Scope::Entry { franchise_id, aid })
+        }
+        "SeriesSearch" => {
+            Ok(Scope::Franchise(payload["seriesId"].as_i64().ok_or_else(|| JobError::Fail("SeriesSearch needs seriesId".into()))?))
+        }
+        _ => Ok(Scope::Missing(ids("episodeIds").filter(|ids| !ids.is_empty()))),
+    }
+}
+
+/// Registers the search commands.
+pub fn register(state: &AppState) {
+    for name in ["EpisodeSearch", "SeasonSearch", "SeriesSearch", "MissingEpisodeSearch"] {
+        let job_state = state.clone();
+        state.jobs.register(name, sonoko_jobs::Lane::Indexer, move |context: JobContext| {
+            let state = job_state.clone();
+            async move {
+                let scope = command_scope(&state, name, &context.payload).await?;
+                run_automatic(&state, scope).await
+            }
+        });
+    }
+}
+
+// ── Search aliases ──────────────────────────────────────────────────────────
+
+/// `GET /series/{id}/searchalias`: the franchise's search aliases.
+pub async fn get_aliases(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+    let aliases: Vec<Value> = state
+        .store
+        .search_aliases()
+        .await?
+        .into_iter()
+        .filter(|alias| alias.franchise_id == id)
+        .map(|alias| json!({ "alias": alias.alias, "learned": alias.learned }))
+        .collect();
+    Ok(Json(json!(aliases)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AliasBody {
+    aliases: Vec<String>,
+}
+
+/// `PUT /series/{id}/searchalias`: replaces the typed-in aliases (learned ones stay).
+pub async fn put_aliases(State(state): State<AppState>, Path(id): Path<i64>, Json(body): Json<AliasBody>) -> Result<Json<Value>, ApiError> {
+    state.store.franchise(id).await?.ok_or_else(ApiError::not_found)?;
+    state.store.set_search_aliases(id, &body.aliases).await?;
+    get_aliases(State(state), Path(id)).await
+}

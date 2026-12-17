@@ -2221,6 +2221,7 @@ dependencies = [
  "sonoko-jobs",
  "sonoko-library",
  "sonoko-mirror",
+ "sonoko-parser",
  "sonoko-prowlarr",
  "sonoko-shoko",
  "sonoko-sonarr",

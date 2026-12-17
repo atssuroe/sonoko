@@ -12,7 +12,7 @@ the intended plan differs.
 | **M1** | Franchise engine (pure, golden-file tests first), franchises in the database, the Sonarr-shaped series / episode API and a small read-only franchise view | **Done** |
 | **UI** | Port of Sonarr's React UI onto the series / episode API: library, franchise page, add flow with layout preview | **Done**, with the Layout editor |
 | **M2** | Settings in the app (Shoko, Prowlarr, clients, path maps; secrets encrypted), quality profiles and custom formats imported from Sonarr, the job table and worker lanes | **Done** |
-| M3 | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | |
+| **M3** | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | **Done** (grabbing waits for M4) |
 | M4 | SABnzbd and qBittorrent, hand-off into Shoko folders, verification via `release:saved`, queue, history, duplicates | |
 
 ## M0: Shoko mirror
@@ -196,3 +196,65 @@ than the lead anime's, and fanart.
 
 **Not in M2** (deferred on purpose): searching, grabbing and the decision checks themselves (M3); adding to,
 polling and removing from download clients, and the hand-off (M4); the internal event bus and `/api/v3/ws`; Connect (webhook and Discord).
+
+## M3: Search, parsing and decisions
+
+**Scope**
+
+- **Parser** (`sonoko-parser`, pure): Sonarr's own regular expressions, generated from its source
+  (`crates/sonoko-parser/tools/extract_sonarr_patterns.py`, 184 patterns), run on `fancy-regex` through a .NET-compatibility layer
+  (`dotnet.rs`): variable-length lookbehinds become fixed-width alternations, and a repeated group is stepped again
+  after a match so every capture is kept, as .NET does. `ParseTitle`, `QualityParser` and `ReleaseGroupParser` are
+  ported line by line; the one pattern fancy-regex cannot run (a backreference inside a lookbehind) is rewritten as
+  two lookbehinds. An anime layer (`anime.rs`, new patterns on `regex`) adds the bible's fields: season and special
+  hints, batch, version, CRC32, source with streaming tags, video, audio, subtitles and flags. It also reads
+  `One Piece - 1085` as absolute (not season 10 episode 85), and a fansub title with a resolution but no source
+  word as WEB-DL rather than Sonarr's HDTV.
+- **Mapping** (`sonoko-decision::map`, pure): titles are normalised and looked up in an index of franchise titles,
+  search aliases and each entry's AniDB titles (exact, then close word matches at a lower score). The entry is the
+  one the title names, else the season the release names, else the first season. Numbers resolve natively, by season
+  hint, or as absolute numbers across the main line. Group and CRC matching a file Shoko has maps with confidence 1.
+  Confidence = title score × how the number was resolved.
+- **Decisions** (`sonoko-decision::decide`, pure): the bible's ten specifications in order (blocklist; mapped to a
+  monitored episode; queue; protocol and delay; quality and size; release profiles; seeders and retention; minimum
+  custom-format score; upgrade rule; batch rule), each failure a readable reason with a stable code. Delays and the
+  minimum age are temporary. Custom formats match with Sonarr's rule (required ones all, optional ones at least one,
+  per condition kind), including the AniDB-group and known-to-Shoko conditions. The best-release order is quality,
+  then score, protocol preference, indexer priority, seeders or age, and size nearest the preferred size.
+- **Search** (`sonoko-prowlarr::search`, `sonoko-api::search`, migration `0009_search`): queries built from the
+  entry's titles and numbers (`sonoko-decision::queries`; at most `maxQueriesPerSearch`, default 6), sent to the
+  indexers enabled for that kind of search, with the anime category and each indexer's extra categories; identical
+  queries reuse results for 15 minutes. `GET /release?episodeId=` and `?seriesId=&seasonNumber=` answer in the UI's
+  release shape, every release with its rejections. An episode search rejects batches; releases for other episodes
+  are shown but rejected. The `EpisodeSearch`, `SeasonSearch`, `SeriesSearch` and `MissingEpisodeSearch` commands
+  decide automatically (low-confidence mappings rejected), record the releases they would grab in history, and
+  mark the episodes searched. A daily missing-episode sweep is a scheduled task, off by default.
+  `GET/PUT /series/{id}/searchalias` edits a franchise's search aliases.
+- **UI**: search and interactive-search buttons on every franchise entry and episode row (Sonarr's components),
+  "Search Monitored" in the franchise toolbar, an "Uncertain" label on low-confidence releases, and the indexer
+  options (Sonarr's, plus minimum seeders, automatic-grab confidence, batch coverage and queries per search) on the
+  Indexers page.
+
+**Gate** (all must pass)
+
+1. fmt, clippy and the workspace tests pass in CI, and the `ui` workflow passes.
+2. All 1,105 applicable Sonarr parser test cases pass (`crates/sonoko-parser/tests/sonarr.rs`, 100% required per
+   fixture), and the 76-title anime corpus passes (`tests/anime.rs`). The bible asks for 99% on group, episodes,
+   resolution and source.
+3. Absolute numbers map correctly on a 12 + 13 + 12 franchise with and without season hints; batches, specials,
+   decimal episodes and known files map as the bible says (`sonoko-decision` `map` tests).
+4. Each of the ten specifications rejects with a readable reason, and the best release sorts first
+   (`crates/sonoko-decision/tests/decide.rs`).
+5. Interactive and automatic search run against a fake Prowlarr: queries, the cache, the release shape, batch
+   handling, and the history record (`crates/sonoko-api/tests/search.rs`).
+6. In a browser against the binary with a fake Prowlarr (checked by hand with Playwright): an episode's interactive
+   search shows its releases with qualities, scores and rejection reasons; grabbing answers that it arrives with
+   M4; an entry's interactive and automatic search and "Search Monitored" run; the indexer options show and save.
+7. **Not yet done:** an anime corpus of real indexer titles. The bible asks for 2,000; this corpus is 76 titles
+   written in the forms anime indexers use, since no indexer could be reached from here. Also not tried against a
+   live Prowlarr.
+
+**Not in M3** (deferred on purpose): grabbing (`POST /release`), the queue and download clients (M4); RSS sync and
+re-search on delete (need grabbing); the language parser (languages are Japanese, plus English for dubs and dual
+audio); the existing files' custom-format scores (counted as 0 until M4 records them at import); placing decimal
+episodes (`05.5`) after their regular episode, which needs AniDB's special placement.

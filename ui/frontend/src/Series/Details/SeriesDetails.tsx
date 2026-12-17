@@ -130,6 +130,16 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
     );
   }, [seriesId, commands]);
 
+  // Sonoko: "Search Monitored" (bible, "Search actions"): every monitored missing episode in the franchise.
+  const isSearching = useMemo(() => {
+    const command = findCommand(commands, {
+      name: CommandNames.SeriesSearch,
+      seriesId,
+    });
+
+    return isCommandExecuting(command);
+  }, [seriesId, commands]);
+
   const { nextSeries, previousSeries } = useMemo(() => {
     const seriesIndex = allSeries.findIndex((series) => series.id === seriesId);
 
@@ -274,6 +284,13 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
     });
   }, [seriesId, executeCommand]);
 
+  const handleSearchPress = useCallback(() => {
+    executeCommand({
+      name: CommandNames.SeriesSearch,
+      seriesId,
+    });
+  }, [seriesId, executeCommand]);
+
   const direction =
     series?.sortDirection ?? uiSettings?.franchiseSort ?? 'desc';
 
@@ -405,6 +422,16 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             title={translate('RefreshFromShokoTooltip')}
             isSpinning={isRefreshing}
             onPress={handleRefreshPress}
+          />
+
+          <ToolbarItem
+            id="search-monitored"
+            priority={1}
+            groupId="left-a"
+            label={translate('SearchMonitored')}
+            iconName={icons.SEARCH}
+            isSpinning={isSearching}
+            onPress={handleSearchPress}
           />
 
           <ToolbarItem

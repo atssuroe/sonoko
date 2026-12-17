@@ -1,0 +1,43 @@
+[
+  {
+    "guid": "https://nyaa.example/view/1800001",
+    "age": 0, "ageHours": 5.2, "ageMinutes": 312.4,
+    "size": 1468006400, "files": 1, "grabs": 812,
+    "indexerId": 2, "indexer": "Example Torrents",
+    "title": "[SubsPlease] Kaiju Gakuen - 05 (1080p) [8E3A3B2C].mkv",
+    "sortTitle": "subsplease kaiju gakuen 05 1080p 8e3a3b2c mkv",
+    "publishDate": "2026-12-16T22:03:00Z",
+    "downloadUrl": "http://prowlarr.local/2/download?link=abc&file=Kaiju",
+    "infoUrl": "https://nyaa.example/view/1800001",
+    "magnetUrl": "magnet:?xt=urn:btih:0123456789ABCDEF0123456789ABCDEF01234567&dn=Kaiju",
+    "infoHash": "0123456789ABCDEF0123456789ABCDEF01234567",
+    "seeders": 950, "leechers": 30,
+    "protocol": "torrent",
+    "indexerFlags": ["freeleech"],
+    "categories": [{"id": 5070, "name": "TV/Anime", "subCategories": []}, {"id": 127720, "name": "Anime - English-translated"}]
+  },
+  {
+    "guid": "https://usenet.example/details/a1b2c3",
+    "ageHours": 30.0, "ageMinutes": 1800.0,
+    "size": 1395864371,
+    "indexerId": 1, "indexer": "Example Usenet",
+    "title": "Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG",
+    "publishDate": "2026-12-15T21:00:00Z",
+    "downloadUrl": "http://prowlarr.local/1/download?link=def&file=Kaiju",
+    "infoUrl": "https://usenet.example/details/a1b2c3",
+    "protocol": "usenet",
+    "categories": [{"id": 5070, "name": "TV/Anime"}]
+  },
+  {
+    "guid": "https://nyaa.example/view/1700000",
+    "ageMinutes": 90000.0,
+    "size": 15032385536,
+    "indexerId": 2, "indexer": "Example Torrents",
+    "title": "[Judas] Kaiju Gakuen (Season 1) [BD 1080p][HEVC x265 10bit][Dual-Audio][Eng-Subs] (Batch)",
+    "publishDate": "2026-10-20T10:00:00Z",
+    "downloadUrl": "http://prowlarr.local/2/download?link=ghi",
+    "seeders": 120, "leechers": 4,
+    "protocol": "torrent",
+    "categories": [{"id": 5070, "name": "TV/Anime"}]
+  }
+]

@@ -41,6 +41,15 @@ fn accepted(value: Value) -> Response {
 /// A new database's profiles and custom formats: the bible's default custom formats, an "Any" profile (ID 1, which
 /// every franchise starts with) and an "HD-1080p" one, and Sonarr's default delay profile.
 pub async fn seed_defaults(store: &Store) -> Result<(), sonoko_store::StoreError> {
+    // The first releases' "Raw/Hardsub" pattern also caught the group `Erai-raws`; a stored copy still holding it
+    // exactly (never edited) gets the corrected one.
+    for (id, body) in store.json_rows(JsonTable::CustomFormat).await? {
+        let old = serde_json::to_string(sonoko_decision::RAW_HARDSUB_BEFORE).expect("a string serializes");
+        if body.contains(&old) {
+            let new = serde_json::to_string(sonoko_decision::RAW_HARDSUB).expect("a string serializes");
+            store.update_json_row(JsonTable::CustomFormat, id, None, &body.replace(&old, &new)).await?;
+        }
+    }
     if store.json_rows(JsonTable::QualityProfile).await?.is_empty() {
         let mut scores = Vec::new();
         if store.json_rows(JsonTable::CustomFormat).await?.is_empty() {
@@ -196,7 +205,7 @@ pub(crate) async fn format_names(store: &Store) -> Result<Vec<(i64, String)>, so
     Ok(names)
 }
 
-fn read_profile(id: i64, body: &str, formats: &[(i64, String)]) -> Result<QualityProfile, ApiError> {
+pub(crate) fn read_profile(id: i64, body: &str, formats: &[(i64, String)]) -> Result<QualityProfile, ApiError> {
     let mut profile: QualityProfile = parse(body)?;
     profile.id = id;
     profile.normalize(formats);
@@ -346,7 +355,7 @@ fn format_json(format: &CustomFormat) -> Value {
     })
 }
 
-async fn formats(state: &AppState) -> Result<Vec<CustomFormat>, ApiError> {
+pub(crate) async fn formats(state: &AppState) -> Result<Vec<CustomFormat>, ApiError> {
     let mut all = Vec::new();
     for (id, body) in state.store.json_rows(JsonTable::CustomFormat).await? {
         let mut format: CustomFormat = parse(&body)?;
@@ -470,7 +479,7 @@ pub async fn delete_formats(State(state): State<AppState>, Json(body): Json<Form
 
 // ── Release profiles ────────────────────────────────────────────────────────
 
-async fn release_profiles(state: &AppState) -> Result<Vec<ReleaseProfile>, ApiError> {
+pub(crate) async fn release_profiles(state: &AppState) -> Result<Vec<ReleaseProfile>, ApiError> {
     let mut all = Vec::new();
     for (id, body) in state.store.json_rows(JsonTable::ReleaseProfile).await? {
         let mut profile: ReleaseProfile = parse(&body)?;
@@ -520,7 +529,7 @@ pub async fn delete_release_profile(State(state): State<AppState>, Path(id): Pat
 
 // ── Delay profiles ──────────────────────────────────────────────────────────
 
-async fn delay_profiles(state: &AppState) -> Result<Vec<DelayProfile>, ApiError> {
+pub(crate) async fn delay_profiles(state: &AppState) -> Result<Vec<DelayProfile>, ApiError> {
     let mut all = Vec::new();
     for (id, body) in state.store.json_rows(JsonTable::DelayProfile).await? {
         let mut profile: DelayProfile = parse(&body)?;

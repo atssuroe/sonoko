@@ -131,6 +131,64 @@ function IndexerOptions({
               {...settings.rssSyncInterval}
             />
           </FormRow>
+
+          {/* Sonoko: search and decision settings (bible, "Search actions" and "Decision specifications"). */}
+          <FormRow>
+            <FormLabel>{translate('MinimumSeeders')}</FormLabel>
+            <FormInputHelpText
+              text={translate('MinimumSeedersSonokoHelpText')}
+            />
+            <FormInput
+              type={inputTypes.NUMBER}
+              name="minimumSeeders"
+              min={0}
+              onChange={handleInputChange}
+              {...settings.minimumSeeders}
+            />
+          </FormRow>
+
+          <FormRow>
+            <FormLabel>{translate('AutoGrabConfidence')}</FormLabel>
+            <FormInputHelpText text={translate('AutoGrabConfidenceHelpText')} />
+            <FormInput
+              type={inputTypes.NUMBER}
+              name="autoGrabConfidence"
+              min={0}
+              max={100}
+              unit="%"
+              onChange={handleInputChange}
+              {...settings.autoGrabConfidence}
+            />
+          </FormRow>
+
+          <FormRow>
+            <FormLabel>{translate('BatchMinCoverage')}</FormLabel>
+            <FormInputHelpText text={translate('BatchMinCoverageHelpText')} />
+            <FormInput
+              type={inputTypes.NUMBER}
+              name="batchMinCoverage"
+              min={0}
+              max={100}
+              unit="%"
+              onChange={handleInputChange}
+              {...settings.batchMinCoverage}
+            />
+          </FormRow>
+
+          <FormRow>
+            <FormLabel>{translate('MaxQueriesPerSearch')}</FormLabel>
+            <FormInputHelpText
+              text={translate('MaxQueriesPerSearchHelpText')}
+            />
+            <FormInput
+              type={inputTypes.NUMBER}
+              name="maxQueriesPerSearch"
+              min={1}
+              max={20}
+              onChange={handleInputChange}
+              {...settings.maxQueriesPerSearch}
+            />
+          </FormRow>
         </Form>
       ) : null}
     </FieldSet>

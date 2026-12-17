@@ -53,7 +53,7 @@ fn validation_failure(property: &str, message: impl Into<String>) -> ApiError {
 
 // ── Prowlarr ────────────────────────────────────────────────────────────────
 
-fn prowlarr_client(row: &ProwlarrConfigRow, state: &AppState) -> Result<Option<ProwlarrClient>, ApiError> {
+pub(crate) fn prowlarr_client(row: &ProwlarrConfigRow, state: &AppState) -> Result<Option<ProwlarrClient>, ApiError> {
     if row.url.trim().is_empty() {
         return Ok(None);
     }

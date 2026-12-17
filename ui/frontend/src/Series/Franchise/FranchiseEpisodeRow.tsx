@@ -9,6 +9,7 @@ import TableRowCell from 'Components/Table/Cells/TableRowCell';
 import Column from 'Components/Table/Column';
 import TableRow from 'Components/Table/TableRow';
 import Episode from 'Episode/Episode';
+import EpisodeSearchCell from 'Episode/EpisodeSearchCell';
 import { icons, kinds } from 'Helpers/Props';
 import { Kind } from 'Helpers/Props/kinds';
 import translate from 'Utilities/String/translate';
@@ -81,6 +82,7 @@ function EpisodeState({
 
 interface FranchiseEpisodeRowProps {
   episode: Episode;
+  seriesTitle: string;
   columns: Column[];
   entryMonitored: boolean;
   isSaving?: boolean;
@@ -93,6 +95,7 @@ interface FranchiseEpisodeRowProps {
 
 function FranchiseEpisodeRow({
   episode,
+  seriesTitle,
   columns,
   entryMonitored,
   isSaving,
@@ -100,6 +103,9 @@ function FranchiseEpisodeRow({
 }: FranchiseEpisodeRowProps) {
   const {
     id,
+    seriesId,
+    seasonNumber,
+    episodeNumber,
     eid,
     monitored,
     absoluteEpisodeNumber,
@@ -182,6 +188,21 @@ function FranchiseEpisodeRow({
                 monitored={monitored}
               />
             </TableRowCell>
+          );
+        }
+
+        if (name === 'actions') {
+          return (
+            <EpisodeSearchCell
+              key={name}
+              episodeId={id}
+              episodeEntity="episodes"
+              seriesId={seriesId}
+              seriesTitle={seriesTitle}
+              seasonNumber={seasonNumber}
+              episodeNumber={episodeNumber}
+              episodeTitle={title}
+            />
           );
         }
 

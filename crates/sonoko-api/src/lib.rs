@@ -12,6 +12,7 @@ mod import;
 mod integrations;
 mod jobs;
 mod profiles;
+mod search;
 mod series;
 mod settings;
 pub mod ui;
@@ -111,6 +112,8 @@ pub struct AppState {
     pub run_services: bool,
     /// Restarts the process.
     pub control: Control,
+    /// Prowlarr results, reused for 15 minutes.
+    pub search_cache: search::SearchCache,
 }
 
 impl AppState {
@@ -134,6 +137,7 @@ impl AppState {
             run_services: false,
             control: Control::default(),
             health: integrations::HealthBoard::default(),
+            search_cache: search::SearchCache::default(),
         }
     }
 }
@@ -178,6 +182,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/override", get(series::overrides).post(series::add_override))
         .route("/api/v3/override/{id}", delete(series::delete_override))
         .route("/api/v3/episode", get(series::episodes))
+        .route("/api/v3/release", get(search::list).post(search::grab))
+        .route("/api/v3/series/{id}/searchalias", get(search::get_aliases).put(search::put_aliases))
         .route("/api/v3/episode/monitor", put(series::monitor_episodes))
         .route("/api/v3/command", get(jobs::list_commands).post(jobs::start_command))
         .route("/api/v3/command/{id}", get(jobs::get_command).delete(jobs::cancel_command))
@@ -429,6 +435,16 @@ impl ApiError {
 
     fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+
+    /// The message, or the validation failures joined, for logs and job results.
+    fn message(&self) -> String {
+        match &self.body {
+            serde_json::Value::Array(failures) => {
+                failures.iter().filter_map(|failure| failure["errorMessage"].as_str()).collect::<Vec<_>>().join("; ")
+            }
+            body => body["message"].as_str().map_or_else(|| body.to_string(), str::to_string),
+        }
     }
 }
 

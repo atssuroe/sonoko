@@ -65,11 +65,23 @@ fn default_section(section: &str) -> Option<Value> {
             "franchiseSort": "desc",
         })),
         "metadata" => Some(json!({ "preferredMetadataLanguage": 1 })),
+        // Sonarr's indexer options, plus Sonoko's search and decision settings (bible, "Search actions" and
+        // "Decision specifications").
+        "indexer" => Some(json!({
+            "minimumAge": 0,
+            "retention": 0,
+            "maximumSize": 0,
+            "rssSyncInterval": 15,
+            "minimumSeeders": 1,
+            "autoGrabConfidence": 85,
+            "batchMinCoverage": 50,
+            "maxQueriesPerSearch": 6,
+        })),
         _ => None,
     }
 }
 
-async fn read_section(state: &AppState, section: &str) -> Result<Value, ApiError> {
+pub(crate) async fn read_section(state: &AppState, section: &str) -> Result<Value, ApiError> {
     let mut value = default_section(section).ok_or_else(ApiError::not_found)?;
     if let Some(stored) = state.store.setting(section).await?
         && let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&stored)

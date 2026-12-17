@@ -119,7 +119,8 @@ duplicate, late or reordered events are harmless.
   0. Sonarr's default delay profile (no delay, usenet preferred, always last) cannot be deleted or tagged.
 - **Sonoko's custom-format conditions:** "AniDB Group" (`AnidbGroupSpecification`, a list of AniDB group IDs) and
   "Known to Shoko" (`GroupCrcKnownSpecification`, no fields), as the bible's `anidb_group_in` and `group_crc_known`.
-  They are stored and edited now; they match once the decision engine exists (M3).
+  The decision engine matches them (M3): AniDB group names and short names come from the mirrored `anidb_group`
+  table, and known files from Shoko's files with a group and CRC.
 - A franchise's quality profile is set with `qualityProfileId` on `PUT /series/{id}`, the series editor and
   `POST /series`. A profile that franchises use cannot be deleted, nor can the last one.
 - **Prowlarr** (`/config/prowlarr`): saving refreshes the indexer list at once; the `RefreshIndexers` task re-reads
@@ -169,9 +170,9 @@ duplicate, late or reordered events are harmless.
   first one after it. Toggles undo by removing the override that set them when there is one (main line, hide,
   show inside), and add an override otherwise. Reset order removes every `order` override.
 - **Settings pages:** Sonarr's Download Clients page drops its "Completed Download Handling" options (the hand-off to
-  Shoko replaces Sonarr's imports) and its remote path mappings (Sonoko's path maps take their place). Backups has no
-  restore. Indexers, Shoko and General are Sonoko's own pages. Sonarr's Quality page in this version sets only
-  titles (sizes are per quality inside each profile); the decision engine (M3) should read sizes from the profile.
+  Shoko replaces Sonarr's imports) and its remote path mappings (Sonoko's path maps take their place). Indexers, Shoko and General are Sonoko's own pages. Sonarr's Quality page in this version sets only
+  titles (sizes are per quality inside each profile); the decision engine reads a profile's sizes first, then the
+  quality definitions.
 - **Commands in the UI:** a fast job can finish, and its SignalR update arrive, before the answer to the request
   that queued it. Sonarr's UI dropped such an update (it only changed commands already listed) and then kept the
   stale "queued" state, so buttons spun; `Commands/useCommands.ts` now keeps the newer state.
@@ -192,3 +193,23 @@ duplicate, late or reordered events are harmless.
   that was running resumes from its cursor.
 - `/ping` is open for container health checks. Every `/api` route needs the API key (`X-Api-Key` header or `apikey`
   query parameter); the web UI signs in with the same key (see Web UI).
+
+## Search and decisions (M3)
+
+- **The parser is Sonarr's, regexes and all.** `crates/sonoko-parser/src/sonarr_patterns.rs` is generated: change
+  `crates/sonoko-parser/tools/extract_sonarr_patterns.py` and run it against Sonarr's `Parser.cs`, `ParserCommon.cs`, `QualityParser.cs`
+  and `ReleaseGroupParser.cs`, never edit the output. `tools/extract_sonarr_tests.py` regenerates
+  `fixtures/sonarr-parser` from Sonarr's fixtures, skipping cases Sonarr has commented out.
+  `SONOKO_PARSER_FAILURES=1 cargo test -p sonoko-parser` lists failing cases.
+- **Where Sonoko reads titles differently from Sonarr** (anime layer only; `parse_title` stays Sonarr's): a run of
+  digits with no `S..E..` or `NxNN` token is an absolute number (`One Piece - 1085`); a resolution without a source
+  word in a title that opens with `[Group]` or `(Group)` is WEB-DL; a leading `(Group)` names the group.
+- **The default "Raw/Hardsub" format** first matched `Erai-raws`; it now skips words joined by a hyphen. A stored
+  copy still holding the first pattern exactly is corrected at start; an edited one is left alone.
+- **Episode searches reject batches** (`batchForEpisodeSearch`), as Sonarr's single-episode search does; search the
+  entry to take one. A release for episodes the search did not ask for is shown with `episodeNotRequested`.
+- **Interactive search marks low-confidence mappings "Uncertain" and still allows them; automatic search rejects
+  them** below `autoGrabConfidence` (Settings → Indexers → Options, default 85%).
+- **Categories:** one search asks the chosen indexers for 5070 plus every indexer's extra categories together, since
+  Prowlarr takes one category list per request.
+- **Automatic searches record, not grab**, until M4: a `releaseApproved` history event per pick (`grabbed: false`).

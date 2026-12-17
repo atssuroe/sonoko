@@ -125,6 +125,10 @@ pub struct Context {
     pub min_seeders: i64,
     /// Usenet retention in days; 0 for none.
     pub retention_days: i64,
+    /// Usenet releases younger than this (minutes) wait; 0 for none.
+    pub minimum_age_minutes: i64,
+    /// Larger releases are rejected (MB); 0 for no limit.
+    pub maximum_size_mb: i64,
     pub auto_grab_confidence: f64,
     pub batch_min_coverage: f64,
     /// Automatic searches reject low-confidence mappings; interactive ones only mark them.
@@ -144,6 +148,8 @@ impl Context {
             known_files: HashSet::new(),
             min_seeders: 1,
             retention_days: 0,
+            minimum_age_minutes: 0,
+            maximum_size_mb: 0,
             auto_grab_confidence: 0.85,
             batch_min_coverage: 0.5,
             automatic: false,
@@ -162,13 +168,16 @@ pub enum RejectionType {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rejection {
+    /// A stable code (Sonarr's `reason`): the UI filters on it.
+    pub code: &'static str,
+    /// What to tell the user.
     pub reason: String,
     #[serde(rename = "type")]
     pub kind: RejectionType,
 }
 
-fn permanent(reason: impl Into<String>) -> Rejection {
-    Rejection { reason: reason.into(), kind: RejectionType::Permanent }
+fn permanent(code: &'static str, reason: impl Into<String>) -> Rejection {
+    Rejection { code, reason: reason.into(), kind: RejectionType::Permanent }
 }
 
 /// A custom format that matched.
@@ -222,7 +231,7 @@ pub fn decide(context: &Context, release: ReleaseInfo) -> Decision {
         quality_rank: -1,
     };
     let Some(parsed) = decision.parsed.clone() else {
-        decision.rejections.push(permanent("Unable to parse release"));
+        decision.rejections.push(permanent("unableToParse", "Unable to parse release"));
         return decision;
     };
 
@@ -231,11 +240,11 @@ pub fn decide(context: &Context, release: ReleaseInfo) -> Decision {
     let mapping = mappings.iter().find(|mapping| context.rules.contains_key(&mapping.franchise_id)).or(mappings.first()).cloned();
     decision.mapping = mapping.clone();
     let Some(mapping) = mapping else {
-        decision.rejections.push(permanent(format!("Unknown series: no franchise matches '{}'", parsed.title_raw)));
+        decision.rejections.push(permanent("unknownSeries", format!("Unknown series: no franchise matches '{}'", parsed.title_raw)));
         return decision;
     };
     let Some(rules) = context.rules.get(&mapping.franchise_id) else {
-        decision.rejections.push(permanent("The franchise has no quality profile"));
+        decision.rejections.push(permanent("noQualityProfile", "The franchise has no quality profile"));
         return decision;
     };
     decision.quality_rank = profile_rank(&rules.profile, quality.quality.id().into()).map_or(-1, |rank| rank as i64);
@@ -285,26 +294,35 @@ fn blocklisted(context: &Context, _: &Rules, decision: &Decision, _: &AnimeRelea
             || (blocked.franchise_id.is_none_or(|id| id == mapping.franchise_id)
                 && blocked.title.as_deref().is_some_and(|title| title.eq_ignore_ascii_case(&release.title)))
     });
-    hit.then(|| permanent("Release is blocklisted"))
+    hit.then(|| permanent("blocklisted", "Release is blocklisted"))
 }
 
 /// 2. Mapped with enough confidence to at least one monitored episode.
 fn mapped_to_monitored(context: &Context, rules: &Rules, _: &Decision, _: &AnimeRelease, mapping: &Mapping) -> Option<Rejection> {
     if mapping.resolved == Resolved::Unplaced {
-        return Some(permanent(format!("Needs manual mapping: {}", mapping.note.as_deref().unwrap_or("its episodes could not be placed"))));
+        return Some(permanent(
+            "needsManualMapping",
+            format!("Needs manual mapping: {}", mapping.note.as_deref().unwrap_or("its episodes could not be placed")),
+        ));
     }
     if mapping.eids.is_empty() {
-        return Some(permanent("Could not find the episodes this release contains"));
+        return Some(permanent("unknownEpisode", "Could not find the episodes this release contains"));
     }
     if context.automatic && mapping.confidence < context.auto_grab_confidence {
-        return Some(permanent(format!(
-            "Mapping confidence {:.0}% is below the {:.0}% automatic grabs need",
-            mapping.confidence * 100.0,
-            context.auto_grab_confidence * 100.0
-        )));
+        return Some(permanent(
+            "lowMappingConfidence",
+            format!(
+                "Mapping confidence {:.0}% is below the {:.0}% automatic grabs need",
+                mapping.confidence * 100.0,
+                context.auto_grab_confidence * 100.0
+            ),
+        ));
     }
     if !mapping.eids.iter().any(|eid| rules.monitored.contains(eid)) {
-        return Some(permanent(if mapping.eids.len() == 1 { "Episode is not monitored" } else { "None of its episodes are monitored" }));
+        return Some(permanent(
+            "episodeNotMonitored",
+            if mapping.eids.len() == 1 { "Episode is not monitored" } else { "None of its episodes are monitored" },
+        ));
     }
     None
 }
@@ -319,14 +337,14 @@ fn already_queued(context: &Context, rules: &Rules, decision: &Decision, _: &Ani
         if queued_rank > decision.quality_rank
             || (queued_rank == decision.quality_rank && queued.format_score >= decision.custom_format_score)
         {
-            return Some(permanent("Already in the download queue at equal or better quality"));
+            return Some(permanent("alreadyInQueue", "Already in the download queue at equal or better quality"));
         }
     }
     None
 }
 
 /// 4. Protocol allowed by the delay profile, and past its delay.
-fn protocol_and_delay(_: &Context, rules: &Rules, decision: &Decision, _: &AnimeRelease, _: &Mapping) -> Option<Rejection> {
+fn protocol_and_delay(context: &Context, rules: &Rules, decision: &Decision, _: &AnimeRelease, _: &Mapping) -> Option<Rejection> {
     let delay = &rules.delay;
     let protocol = decision.release.protocol;
     let (enabled, minutes) = match protocol {
@@ -334,7 +352,16 @@ fn protocol_and_delay(_: &Context, rules: &Rules, decision: &Decision, _: &Anime
         Protocol::Torrent => (delay.enable_torrent, delay.torrent_delay),
     };
     if !enabled {
-        return Some(permanent(format!("{} is not enabled in the delay profile", capitalise(protocol.name()))));
+        return Some(permanent("protocolDisabled", format!("{} is not enabled in the delay profile", capitalise(protocol.name()))));
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let young = context.minimum_age_minutes as f64 - decision.release.age_minutes;
+    if protocol == Protocol::Usenet && context.minimum_age_minutes > 0 && young > 0.0 {
+        return Some(Rejection {
+            code: "minimumAge",
+            reason: format!("Younger than the minimum age of {} min ({young:.0} min left)", context.minimum_age_minutes),
+            kind: RejectionType::Temporary,
+        });
     }
     if minutes <= 0 {
         return None;
@@ -348,6 +375,7 @@ fn protocol_and_delay(_: &Context, rules: &Rules, decision: &Decision, _: &Anime
     #[allow(clippy::cast_precision_loss)]
     let wait = minutes as f64 - decision.release.age_minutes;
     (wait > 0.0).then(|| Rejection {
+        code: "delayed",
         reason: format!(
             "Waiting for a better release: the delay profile holds {} releases for {minutes} min ({wait:.0} min left)",
             protocol.name()
@@ -360,11 +388,20 @@ fn protocol_and_delay(_: &Context, rules: &Rules, decision: &Decision, _: &Anime
 fn quality_and_size(context: &Context, rules: &Rules, decision: &Decision, _: &AnimeRelease, mapping: &Mapping) -> Option<Rejection> {
     let id: i64 = decision.quality.quality.id().into();
     if !profile_allows(&rules.profile, id) {
-        return Some(permanent(format!("{} is not wanted in profile '{}'", decision.quality.quality.name(), rules.profile.name)));
+        return Some(permanent(
+            "qualityNotWanted",
+            format!("{} is not wanted in profile '{}'", decision.quality.quality.name(), rules.profile.name),
+        ));
     }
     let size = decision.release.size;
     if size <= 0 {
         return None;
+    }
+    if context.maximum_size_mb > 0 && size > context.maximum_size_mb * 1_048_576 {
+        return Some(permanent(
+            "maximumSize",
+            format!("{} MB is over the maximum size of {} MB", size / 1_048_576, context.maximum_size_mb),
+        ));
     }
     let range = profile_size(&rules.profile, id).or_else(|| context.sizes.get(&id).copied())?;
     let minutes: f64 = mapping.eids.iter().map(|eid| rules.runtime.get(eid).copied().unwrap_or(24.0)).sum::<f64>().max(1.0);
@@ -372,20 +409,22 @@ fn quality_and_size(context: &Context, rules: &Rules, decision: &Decision, _: &A
     let megabytes = size as f64 / 1_048_576.0;
     let per_minute = megabytes / minutes;
     if per_minute < range.min {
-        return Some(permanent(format!(
-            "{megabytes:.0} MB is smaller than the minimum of {:.0} MB for {}",
-            range.min * minutes,
-            decision.quality.quality.name()
-        )));
+        return Some(permanent(
+            "belowMinimumSize",
+            format!(
+                "{megabytes:.0} MB is smaller than the minimum of {:.0} MB for {}",
+                range.min * minutes,
+                decision.quality.quality.name()
+            ),
+        ));
     }
     if let Some(max) = range.max
         && per_minute > max
     {
-        return Some(permanent(format!(
-            "{megabytes:.0} MB is larger than the maximum of {:.0} MB for {}",
-            max * minutes,
-            decision.quality.quality.name()
-        )));
+        return Some(permanent(
+            "aboveMaximumSize",
+            format!("{megabytes:.0} MB is larger than the maximum of {:.0} MB for {}", max * minutes, decision.quality.quality.name()),
+        ));
     }
     None
 }
@@ -398,13 +437,16 @@ fn release_profiles(_: &Context, rules: &Rules, decision: &Decision, parsed: &An
             continue;
         }
         if !profile.required.is_empty() && !profile.required.iter().any(|term| term_matches(term, title)) {
-            return Some(permanent(format!("Does not contain any of the required terms: {}", profile.required.join(", "))));
+            return Some(permanent(
+                "mustContainMissing",
+                format!("Does not contain any of the required terms: {}", profile.required.join(", ")),
+            ));
         }
         let group = parsed.group.as_deref().unwrap_or("");
         if let Some(term) =
             profile.ignored.iter().find(|term| term_matches(term, title) || (!group.is_empty() && term.eq_ignore_ascii_case(group)))
         {
-            return Some(permanent(format!("Contains an ignored term: {term}")));
+            return Some(permanent("mustNotContainPresent", format!("Contains an ignored term: {term}")));
         }
     }
     None
@@ -417,15 +459,16 @@ fn seeders_and_retention(context: &Context, _: &Rules, decision: &Decision, _: &
         Protocol::Torrent => {
             let seeders = release.seeders.unwrap_or(0);
             (release.seeders.is_some() && seeders < context.min_seeders)
-                .then(|| permanent(format!("Not enough seeders: {seeders}, the minimum is {}", context.min_seeders)))
+                .then(|| permanent("notEnoughSeeders", format!("Not enough seeders: {seeders}, the minimum is {}", context.min_seeders)))
         }
         Protocol::Usenet => {
             #[allow(clippy::cast_precision_loss)]
             let days = release.age_minutes / 1440.0;
             #[allow(clippy::cast_precision_loss)]
             let limit = context.retention_days as f64;
-            (context.retention_days > 0 && days > limit)
-                .then(|| permanent(format!("Older than the indexer retention: {days:.0} days, retention is {limit} days")))
+            (context.retention_days > 0 && days > limit).then(|| {
+                permanent("maximumAgeExceeded", format!("Older than the indexer retention: {days:.0} days, retention is {limit} days"))
+            })
         }
     }
 }
@@ -433,8 +476,12 @@ fn seeders_and_retention(context: &Context, _: &Rules, decision: &Decision, _: &
 /// 8. Custom format score at or above the profile's minimum.
 fn minimum_format_score(_: &Context, rules: &Rules, decision: &Decision, _: &AnimeRelease, _: &Mapping) -> Option<Rejection> {
     let minimum = rules.profile.min_format_score;
-    (decision.custom_format_score < minimum)
-        .then(|| permanent(format!("Custom format score {} is below the profile's minimum of {minimum}", decision.custom_format_score)))
+    (decision.custom_format_score < minimum).then(|| {
+        permanent(
+            "belowMinimumCustomFormatScore",
+            format!("Custom format score {} is below the profile's minimum of {minimum}", decision.custom_format_score),
+        )
+    })
 }
 
 /// 9. Upgrade rule, for a release of one or a few episodes (batches are judged by rule 10).
@@ -453,17 +500,20 @@ fn upgrade_rule(_: &Context, rules: &Rules, decision: &Decision, parsed: &AnimeR
             continue;
         }
         if !profile.upgrade_allowed {
-            return Some(permanent("Existing file is on disk and upgrades are off in the profile"));
+            return Some(permanent("diskNotUpgrade", "Existing file is on disk and upgrades are off in the profile"));
         }
         let met_cutoff = existing_rank > cutoff || (existing_rank == cutoff && existing.format_score >= profile.cutoff_format_score);
         if met_cutoff {
-            return Some(permanent("Existing file meets the profile cutoff"));
+            return Some(permanent("diskCutoffMet", "Existing file meets the profile cutoff"));
         }
         let better = decision.quality_rank > existing_rank
             || (decision.quality_rank == existing_rank
                 && decision.custom_format_score - existing.format_score >= profile.min_upgrade_format_score.max(1));
         if !better {
-            return Some(permanent("Not an upgrade of the existing file (quality, then custom format score, then version)"));
+            return Some(permanent(
+                "diskNotUpgrade",
+                "Not an upgrade of the existing file (quality, then custom format score, then version)",
+            ));
         }
     }
     None
@@ -476,24 +526,27 @@ fn batch_rule(context: &Context, rules: &Rules, decision: &Decision, parsed: &An
     }
     let missing = rules.missing_by_entry.get(&mapping.aid).map_or(&[][..], Vec::as_slice);
     if missing.is_empty() {
-        return Some(permanent("Batch: the entry has no monitored missing episodes"));
+        return Some(permanent("batchNothingMissing", "Batch: the entry has no monitored missing episodes"));
     }
     let covered = missing.iter().filter(|eid| mapping.eids.contains(eid)).count();
     #[allow(clippy::cast_precision_loss)]
     let coverage = covered as f64 / missing.len() as f64;
     if coverage < context.batch_min_coverage {
-        return Some(permanent(format!(
-            "Batch covers {covered} of {} missing episodes ({:.0}%), below the {:.0}% needed",
-            missing.len(),
-            coverage * 100.0,
-            context.batch_min_coverage * 100.0
-        )));
+        return Some(permanent(
+            "batchLowCoverage",
+            format!(
+                "Batch covers {covered} of {} missing episodes ({:.0}%), below the {:.0}% needed",
+                missing.len(),
+                coverage * 100.0,
+                context.batch_min_coverage * 100.0
+            ),
+        ));
     }
     let replaces_better = mapping.eids.iter().filter_map(|eid| rules.existing.get(eid)).any(|existing| {
         let rank = profile_rank(&rules.profile, existing.quality_id).map_or(-1, |rank| rank as i64);
         rank > decision.quality_rank || (rank == decision.quality_rank && existing.format_score > decision.custom_format_score)
     });
-    replaces_better.then(|| permanent("Batch would replace existing files of better quality"))
+    replaces_better.then(|| permanent("batchReplacesBetter", "Batch would replace existing files of better quality"))
 }
 
 fn is_batch(parsed: &AnimeRelease, mapping: &Mapping) -> bool {

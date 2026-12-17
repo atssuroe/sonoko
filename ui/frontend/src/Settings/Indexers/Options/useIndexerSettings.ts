@@ -5,6 +5,11 @@ export interface IndexerSettingsModel {
   retention: number;
   maximumSize: number;
   rssSyncInterval: number;
+  // Sonoko: search and decision settings.
+  minimumSeeders: number;
+  autoGrabConfidence: number;
+  batchMinCoverage: number;
+  maxQueriesPerSearch: number;
 }
 
 const PATH = '/settings/indexer';

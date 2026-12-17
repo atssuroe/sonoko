@@ -24,6 +24,7 @@ sonoko-decision.workspace = true
 sonoko-jobs.workspace = true
 sonoko-library.workspace = true
 sonoko-mirror.workspace = true
+sonoko-parser.workspace = true
 sonoko-prowlarr.workspace = true
 sonoko-sonarr.workspace = true
 sonoko-shoko.workspace = true

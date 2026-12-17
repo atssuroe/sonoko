@@ -58,6 +58,14 @@ const { useOptions, setOptions, setSort } =
             isVisible: true,
             isModifiable: 'disabled',
           },
+          // M3: automatic and interactive search for the episode.
+          {
+            name: 'actions',
+            label: '',
+            columnLabel: () => translate('Actions'),
+            isVisible: true,
+            isModifiable: 'disabled',
+          },
         ],
       };
     }

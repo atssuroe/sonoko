@@ -1,0 +1,205 @@
+//! Searching through Prowlarr (M3): interactive search in Sonarr's release shape, the query cache, and automatic
+//! search commands that record what they would grab.
+
+mod common;
+
+use common::{api, finished_command, state};
+use serde_json::{Value, json};
+use sonoko_store::{AnimeRow, EpisodeRow, FileEpisodeRow, FileRow, LocationRow, RelationRow, TitleRow};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(format!("{}/../../fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+/// Kaiju Gakuen: season 1 (aid 1, 12 episodes) and season 2 (aid 2, 13 episodes). Season 1 episode 1 has a file.
+async fn seed(state: &sonoko_api::AppState) {
+    let mut tx = state.store.begin().await.unwrap();
+    for (aid, title, start, eps) in [(1, "Kaiju Gakuen", "2020-01-05", 12), (2, "Kaiju Gakuen Ni", "2021-01-05", 13)] {
+        let row = AnimeRow {
+            aid,
+            kind: "tv_series".into(),
+            main_title: title.into(),
+            eps_regular: Some(eps),
+            start_date: Some(start.into()),
+            end_date: Some(start.into()),
+            restricted: false,
+            description: None,
+            poster_url: None,
+            shoko_series_id: Some(aid + 10),
+            titles: vec![TitleRow { kind: "official".into(), lang: "en".into(), title: format!("Monster School {aid}") }],
+        };
+        sonoko_store::upsert_anime(&mut tx, &row).await.unwrap();
+        for number in 1..=eps {
+            let episode = EpisodeRow {
+                eid: aid * 100 + number,
+                aid,
+                ep_type: 1,
+                ep_number: number,
+                title_en: Some(format!("Episode {number}")),
+                title_romaji: None,
+                air_date: Some("2020-02-01".into()),
+            };
+            sonoko_store::upsert_episode(&mut tx, &episode).await.unwrap();
+        }
+    }
+    for (aid, related_aid, kind) in [(1, 2, "sequel"), (2, 1, "prequel")] {
+        sonoko_store::upsert_relation(&mut tx, &RelationRow { aid, related_aid, kind: kind.into() }).await.unwrap();
+    }
+    let file = FileRow {
+        shoko_file_id: 5,
+        size: 1_400_000_000,
+        release_group: Some("SubsPlease".into()),
+        group: None,
+        crc32: Some("11112222".into()),
+        version: Some(1),
+        locations: vec![LocationRow {
+            location_id: 5,
+            managed_folder_id: 1,
+            relative_path: "Kaiju Gakuen/[SubsPlease] Kaiju Gakuen - 01 (1080p) [11112222].mkv".into(),
+            path: "/anime/Kaiju Gakuen/[SubsPlease] Kaiju Gakuen - 01 (1080p) [11112222].mkv".into(),
+        }],
+        episodes: vec![FileEpisodeRow { eid: 101, aid: 1, percent: 100, shoko_episode_id: Some(9) }],
+    };
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn prowlarr() -> MockServer {
+    let server = MockServer::start().await;
+    for (route, body) in [
+        ("/api/v1/system/status", fixture("prowlarr-v1/system-status.json")),
+        ("/api/v1/indexer", fixture("prowlarr-v1/indexer.json")),
+        ("/api/v1/indexerstatus", "[]".to_string()),
+        ("/api/v1/search", fixture("prowlarr-v1/search.json")),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+async fn searches(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/v1/search")
+        .filter_map(|request| request.url.query_pairs().find(|(name, _)| name == "query").map(|(_, value)| value.into_owned()))
+        .collect()
+}
+
+fn titles(releases: &Value) -> Vec<String> {
+    releases.as_array().unwrap().iter().map(|release| release["release"]["title"].as_str().unwrap().to_string()).collect()
+}
+
+fn rejection_codes(release: &Value) -> Vec<String> {
+    release["decision"]["rejections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|rejection| rejection["reason"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn interactive_search_decides_on_every_result() {
+    let state = state().await;
+    seed(&state).await;
+    let added = api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    assert_eq!(added.status, 201, "{}", added.body);
+    let series_id = added.body["id"].as_i64().unwrap();
+
+    // Without Prowlarr, a clear message.
+    let unset = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(unset.status, 400);
+    assert!(unset.body["message"].as_str().unwrap().contains("Prowlarr is not set up"), "{}", unset.body);
+
+    let server = prowlarr().await;
+    let saved = api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(found.status, 200, "{}", found.body);
+    let releases = found.body.as_array().unwrap();
+    assert_eq!(releases.len(), 3, "{}", found.body);
+    // The queries: the entry's titles with the episode number.
+    let asked = searches(&server).await;
+    assert_eq!(asked, ["Kaiju Gakuen 05", "Monster School 1 05"]);
+
+    // The episode-5 releases are mapped and accepted; the season batch is for every episode, so not this search.
+    let subsplease = releases.iter().find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]")).unwrap();
+    assert_eq!(subsplease["decision"]["approved"], true, "{subsplease}");
+    assert_eq!(subsplease["mappedEpisodeInfo"][0]["id"], 105);
+    assert_eq!(subsplease["parsedInfo"]["releaseGroup"], "SubsPlease");
+    assert_eq!(subsplease["parsedInfo"]["releaseHash"], "8E3A3B2C");
+    assert_eq!(subsplease["parsedInfo"]["quality"]["quality"]["name"], "WEBDL-1080p");
+    assert_eq!(subsplease["release"]["protocol"], "torrent");
+    assert_eq!(subsplease["episodeRequested"], true);
+    assert_eq!(subsplease["mappingConfidence"], 1.0);
+    let batch = releases.iter().find(|release| release["release"]["title"].as_str().unwrap().starts_with("[Judas]")).unwrap();
+    assert!(rejection_codes(batch).contains(&"batchForEpisodeSearch".to_string()), "{batch}");
+    assert_eq!(batch["parsedInfo"]["fullSeason"], true);
+    // Accepted first.
+    assert_eq!(releases.last().unwrap()["decision"]["approved"], false, "{:?}", titles(&found.body));
+
+    // A second search within 15 minutes is answered from the cache.
+    let again = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(again.body.as_array().unwrap().len(), 3);
+    assert_eq!(searches(&server).await.len(), 2);
+
+    // The whole entry: batch queries, and the batch is accepted.
+    let detail = api(&state, "GET", &format!("/api/v3/series/{series_id}"), None).await.body;
+    let season = detail["seasons"].as_array().unwrap().iter().find(|season| season["aid"] == 1).unwrap()["seasonNumber"].as_i64().unwrap();
+    let entry = api(&state, "GET", &format!("/api/v3/release?seriesId={series_id}&seasonNumber={season}"), None).await;
+    assert_eq!(entry.status, 200, "{}", entry.body);
+    assert!(searches(&server).await.contains(&"Kaiju Gakuen batch".to_string()));
+    let batch =
+        entry.body.as_array().unwrap().iter().find(|release| release["release"]["title"].as_str().unwrap().starts_with("[Judas]")).unwrap();
+    assert_eq!(batch["decision"]["approved"], true, "{batch}");
+    assert_eq!(batch["mappedEpisodeInfo"].as_array().unwrap().len(), 12);
+
+    // Grabbing waits for M4.
+    let grab = api(&state, "POST", "/api/v3/release", Some(json!({ "guid": "x", "indexerId": 2 }))).await;
+    assert_eq!(grab.status, 400);
+    assert!(grab.body["message"].as_str().unwrap().contains("M4"));
+}
+
+#[tokio::test]
+async fn automatic_search_records_the_best_release() {
+    let state = state().await;
+    seed(&state).await;
+    let added = api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    let series_id = added.body["id"].as_i64().unwrap();
+    let server = prowlarr().await;
+    api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+
+    let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "EpisodeSearch", "episodeIds": [105] }))).await;
+    assert_eq!(started.status, 201, "{}", started.body);
+    let done = finished_command(&state, started.body["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    let message = done["message"].as_str().unwrap();
+    // Two WEB-1080p releases tie on quality and score; the delay profile's preferred protocol (usenet) breaks it.
+    assert!(message.contains("1 release(s) would be grabbed") && message.contains("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG"), "{message}");
+    assert_eq!(done["commandName"], "Episode Search");
+
+    let history = state.store.recent_history(5).await.unwrap();
+    let approved: Vec<&(String, String)> = history.iter().filter(|(event, _)| event == "releaseApproved").collect();
+    assert_eq!(approved.len(), 1, "{history:?}");
+    let data: Value = serde_json::from_str(&approved[0].1).unwrap();
+    assert_eq!(
+        (data["releaseTitle"].as_str().unwrap(), data["eids"].clone(), data["grabbed"].clone()),
+        ("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG", json!([105]), json!(false))
+    );
+
+    // A whole-series search covers season 1's missing episodes with the batch.
+    let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "SeriesSearch", "seriesId": series_id }))).await;
+    let done = finished_command(&state, started.body["id"].as_i64().unwrap()).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert!(done["message"].as_str().unwrap().contains("[Judas] Kaiju Gakuen (Season 1)"), "{done}");
+}

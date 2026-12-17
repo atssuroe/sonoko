@@ -376,6 +376,11 @@ fn format(name: &str, specifications: Vec<Specification>) -> CustomFormat {
 /// The custom formats a new database starts with (bible: "Defaults shipped"), and their score in the default
 /// profiles. Negative ones are scored low enough to keep such releases out; the rest start at 0 for the user to
 /// weigh.
+/// The "Raw/Hardsub" condition.
+pub const RAW_HARDSUB: &str = r"(?<![\w-])(raws?|hardsubs?|HC)\b";
+/// The pattern the first releases shipped, which also caught the group `Erai-raws`.
+pub const RAW_HARDSUB_BEFORE: &str = r"\b(raws?|hardsubs?|HC)\b";
+
 pub fn default_formats() -> Vec<(CustomFormat, i64)> {
     vec![
         (format("Dual Audio", vec![title_regex("Dual Audio", r"\b(dual[ ._-]?audio|multi[ ._-]?audio|jpn?[ ._+&-]eng?)\b", false)]), 0),
@@ -396,7 +401,8 @@ pub fn default_formats() -> Vec<(CustomFormat, i64)> {
         ),
         (format("Uncensored", vec![title_regex("Uncensored", r"\b(uncensored|uncut)\b", false)]), 0),
         (format("v2+", vec![title_regex("v2 or later", r"(?<=\d|\b)v[2-9]\b", false)]), 0),
-        (format("Raw/Hardsub", vec![title_regex("Raw or hardsub", r"\b(raws?|hardsubs?|HC)\b", false)]), -10000),
+        // Not a word joined by a hyphen: `Erai-raws` and `Ohys-Raws` are group names.
+        (format("Raw/Hardsub", vec![title_regex("Raw or hardsub", RAW_HARDSUB, false)]), -10000),
         (
             format(
                 "Bad Release Groups",

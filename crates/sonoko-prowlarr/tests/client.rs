@@ -50,3 +50,33 @@ async fn a_wrong_key_is_reported_as_such() {
     let client = ProwlarrClient::new(format!("{}/prowlarr", server.uri()).parse().unwrap(), "wrong").unwrap();
     assert!(matches!(client.status().await, Err(ProwlarrError::Unauthorized { status: 401 })));
 }
+
+#[tokio::test]
+async fn searches_and_normalises_results() {
+    use sonoko_prowlarr::SearchQuery;
+    use wiremock::matchers::query_param;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/search"))
+        .and(query_param("query", "Kaiju Gakuen 05"))
+        .and(query_param("type", "search"))
+        .and(query_param("categories", "5070"))
+        .and(header("X-Api-Key", "pk"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(fixture("search.json"), "application/json"))
+        .mount(&server)
+        .await;
+    let client = ProwlarrClient::new(server.uri().parse().unwrap(), "pk").unwrap();
+    let query = SearchQuery { query: "Kaiju Gakuen 05".into(), indexer_ids: vec![1, 2], categories: vec![5070] };
+    let results = client.search(&query).await.unwrap();
+    assert_eq!(results.len(), 3);
+    let torrent = &results[0];
+    assert_eq!((torrent.protocol.as_str(), torrent.seeders, torrent.indexer_id), ("torrent", Some(950), 2));
+    assert_eq!(torrent.info_hash.as_deref(), Some("0123456789ABCDEF0123456789ABCDEF01234567"));
+    assert_eq!(torrent.categories, vec![5070, 127_720]);
+    assert!((torrent.age_minutes - 312.4).abs() < 0.01);
+    assert_eq!(results[1].protocol, "usenet");
+    let requested = &server.received_requests().await.unwrap()[0];
+    let ids: Vec<String> =
+        requested.url.query_pairs().filter(|(name, _)| name == "indexerIds").map(|(_, value)| value.into_owned()).collect();
+    assert_eq!(ids, ["1", "2"]);
+}

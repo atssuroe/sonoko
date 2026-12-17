@@ -156,6 +156,14 @@ fn every_specification_has_a_reason() {
     rejected_with(&c, release("[Grp] Hoshi no Uta - 09 [DVD 480p]", Protocol::Torrent, 400), "not wanted in profile");
     rejected_with(&c, release("[Grp] Hoshi no Uta - 09 [WEB 1080p]", Protocol::Torrent, 20), "smaller than the minimum");
     rejected_with(&c, release("[Grp] Hoshi no Uta - 09 [WEB 1080p]", Protocol::Torrent, 9000), "larger than the maximum");
+    let mut limits = context();
+    limits.maximum_size_mb = 2000;
+    limits.minimum_age_minutes = 60;
+    rejected_with(&limits, release("[Grp] Hoshi no Uta - 09 [WEB 1080p]", Protocol::Torrent, 2500), "over the maximum size");
+    let mut fresh = release("[Grp] Hoshi no Uta - 09 [WEB 1080p]", Protocol::Usenet, 1400);
+    fresh.age_minutes = 10.0;
+    let decision = decide(&limits, fresh);
+    assert!(decision.temporarily_rejected() && reasons(&decision).contains("minimum age"), "{}", reasons(&decision));
     // 6. Release profiles.
     rejected_with(&c, release("[BadGroup] Hoshi no Uta - 09 [WEB 1080p]", Protocol::Torrent, 1400), "ignored term: BadGroup");
     // 7. Seeders and retention.
@@ -210,4 +218,20 @@ fn the_best_release_comes_first() {
     assert_eq!(order, ["K", "D", "C", "A", "B", "E"]);
     assert!(decisions[0].custom_formats.iter().any(|format| format.name == "Known"));
     assert!(!decisions.last().unwrap().approved());
+}
+
+#[test]
+fn the_raw_format_spares_groups_named_raws() {
+    use sonoko_decision::{RAW_HARDSUB, default_formats};
+    let regex = fancy_regex::Regex::new(&format!("(?i){RAW_HARDSUB}")).unwrap();
+    for (title, raw) in [
+        ("[Erai-raws] Show - 02 [720p]", false),
+        ("[Ohys-Raws] Show - 02 (RAW 1280x720 x264 AAC)", true),
+        ("[Group] Show - 02 [Raw][1080p]", true),
+        ("[Group] Show - 02 [HardSub][1080p]", true),
+        ("[SubsPlease] Show - 02 (1080p)", false),
+    ] {
+        assert_eq!(regex.is_match(title).unwrap(), raw, "{title}");
+    }
+    assert!(default_formats().iter().any(|(format, _)| format.specifications[0].fields["value"] == RAW_HARDSUB));
 }

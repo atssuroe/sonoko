@@ -1,16 +1,18 @@
 import React, { useMemo } from 'react';
 import ProtocolLabel from 'Activity/Queue/ProtocolLabel';
+import Label from 'Components/Label';
 import Link from 'Components/Link/Link';
 import Tooltip from 'Components/Tooltip/Tooltip';
 import EpisodeFormats from 'Episode/EpisodeFormats';
 import EpisodeLanguages from 'Episode/EpisodeLanguages';
 import EpisodeQuality from 'Episode/EpisodeQuality';
-import { tooltipPositions } from 'Helpers/Props';
+import { kinds, tooltipPositions } from 'Helpers/Props';
 import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
 import formatDateTime from 'Utilities/Date/formatDateTime';
 import formatAge from 'Utilities/Number/formatAge';
 import formatBytes from 'Utilities/Number/formatBytes';
 import formatCustomFormatScore from 'Utilities/Number/formatCustomFormatScore';
+import translate from 'Utilities/String/translate';
 import Peers from './Peers';
 import ReleaseSceneIndicator from './ReleaseSceneIndicator';
 import ReleaseStatusIcons from './ReleaseStatusIcons';
@@ -36,6 +38,8 @@ function InteractiveSearchReleaseRow(props: InteractiveSearchReleaseRowProps) {
     mappedAbsoluteEpisodeNumbers,
     mappedEpisodeInfo,
     episodeRequested,
+    mappingConfidence,
+    uncertain,
     actions,
   } = props;
 
@@ -96,6 +100,19 @@ function InteractiveSearchReleaseRow(props: InteractiveSearchReleaseRowProps) {
         </div>
 
         <div className={styles.details}>
+          {
+            // Sonoko: low-confidence mappings are marked (bible, "Search actions").
+            uncertain ? (
+              <Label
+                kind={kinds.WARNING}
+                title={translate('UncertainMappingTooltip', {
+                  confidence: Math.round((mappingConfidence ?? 0) * 100),
+                })}
+              >
+                {translate('Uncertain')}
+              </Label>
+            ) : null
+          }
           <EpisodeLanguages languages={languages} />
           <ProtocolLabel protocol={protocol} />
           <span className={styles.indexer} title={indexer}>

@@ -33,6 +33,10 @@ fn title(kind: &str) -> String {
         "Backup" => "Backup".into(),
         "RefreshIndexers" => "Indexer Status Refresh".into(),
         "CheckHealth" => "Check Health".into(),
+        "EpisodeSearch" => "Episode Search".into(),
+        "SeasonSearch" => "Season Search".into(),
+        "SeriesSearch" => "Series Search".into(),
+        "MissingEpisodeSearch" => "Missing Episode Search".into(),
         other => other.into(),
     }
 }
@@ -75,6 +79,8 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
         async move { crate::integrations::check_health(&state).await }
     });
 
+    crate::search::register(state);
+
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
     jobs.schedule(TaskDef {
         name: "ShokoFullResync".into(),
@@ -111,6 +117,14 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
         interval: QUARTER_HOUR,
         first_run: FirstRun::After(Duration::from_secs(90)),
         enabled: true,
+    });
+    // Last, so the other tasks keep their IDs. Off by default (bible, "Automatic grabbing"): searches the monitored missing episodes searched longest ago.
+    jobs.schedule(TaskDef {
+        name: "MissingEpisodeSearch".into(),
+        title: title("MissingEpisodeSearch"),
+        interval: DAY,
+        first_run: FirstRun::AfterInterval,
+        enabled: false,
     });
 
     let runner = jobs.start().await?;

@@ -1,9 +1,18 @@
 // Sonoko: one AniDB entry of a franchise, where Sonarr shows a season.
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import CommandNames from 'Commands/CommandNames';
+import { useCommands, useExecuteCommand } from 'Commands/useCommands';
 import Icon from 'Components/Icon';
 import Label from 'Components/Label';
 import IconButton from 'Components/Link/IconButton';
 import Link from 'Components/Link/Link';
+import SpinnerIconButton from 'Components/Link/SpinnerIconButton';
 import MonitorToggleButton from 'Components/MonitorToggleButton';
 import Table from 'Components/Table/Table';
 import TableBody from 'Components/Table/TableBody';
@@ -16,10 +25,12 @@ import { SortDirection } from 'Helpers/Props/sortDirections';
 import SeasonInfo from 'Series/Details/SeasonInfo';
 import SeasonProgressLabel from 'Series/Details/SeasonProgressLabel';
 import seasonStyles from 'Series/Details/SeriesDetailsSeason.module.css';
+import SeasonInteractiveSearchModal from 'Series/Search/SeasonInteractiveSearchModal';
 import { Season, Statistics } from 'Series/Series';
 import { useSingleSeries, useToggleSeasonMonitored } from 'Series/useSeries';
 import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
 import { TableOptionsChangePayload } from 'typings/Table';
+import { findCommand, isCommandExecuting } from 'Utilities/Command';
 import isAfter from 'Utilities/Date/isAfter';
 import clientSideFilterAndSort from 'Utilities/Filter/clientSideFilterAndSort';
 import translate from 'Utilities/String/translate';
@@ -111,6 +122,33 @@ function FranchiseEntry({
     [seasonNumber, toggleSeasonMonitored]
   );
 
+  const executeCommand = useExecuteCommand();
+  const { data: commands } = useCommands();
+  const isSearching = isCommandExecuting(
+    findCommand(commands, {
+      name: CommandNames.SeasonSearch,
+      seriesId,
+      seasonNumber,
+    })
+  );
+  const [isInteractiveSearchOpen, setIsInteractiveSearchOpen] = useState(false);
+
+  const handleSearchPress = useCallback(() => {
+    executeCommand({
+      name: CommandNames.SeasonSearch,
+      seriesId,
+      seasonNumber,
+    });
+  }, [seriesId, seasonNumber, executeCommand]);
+
+  const handleInteractiveSearchPress = useCallback(() => {
+    setIsInteractiveSearchOpen(true);
+  }, []);
+
+  const handleInteractiveSearchClose = useCallback(() => {
+    setIsInteractiveSearchOpen(false);
+  }, []);
+
   const handleExpandPress = useCallback(() => {
     onExpandPress(seasonNumber, !isExpanded);
   }, [seasonNumber, isExpanded, onExpandPress]);
@@ -188,6 +226,7 @@ function FranchiseEntry({
           <FranchiseEpisodeRow
             key={episode.id}
             episode={episode}
+            seriesTitle={series.title}
             columns={columns}
             entryMonitored={monitored}
             isSaving={isToggling && togglingEpisodeIds.includes(episode.id)}
@@ -295,6 +334,28 @@ function FranchiseEntry({
         </Link>
 
         <div className={seasonStyles.actions}>
+          {/* M3: search the entry (its monitored missing episodes), or search it interactively. */}
+          <SpinnerIconButton
+            className={seasonStyles.actionButton}
+            name={icons.SEARCH}
+            title={translate('SearchForMonitoredEpisodesSeason')}
+            aria-label={translate('SearchForMonitoredEpisodesSeason')}
+            size={18}
+            isSpinning={isSearching}
+            isDisabled={isSearching || !monitored || !series.monitored}
+            onPress={handleSearchPress}
+          />
+
+          <IconButton
+            className={seasonStyles.actionButton}
+            name={icons.INTERACTIVE}
+            title={translate('InteractiveSearch')}
+            aria-label={translate('InteractiveSearch')}
+            size={18}
+            isDisabled={!regular.length}
+            onPress={handleInteractiveSearchPress}
+          />
+
           {aid ? (
             <IconButton
               className={seasonStyles.actionButton}
@@ -353,6 +414,14 @@ function FranchiseEntry({
           </div>
         </div>
       ) : null}
+
+      <SeasonInteractiveSearchModal
+        isOpen={isInteractiveSearchOpen}
+        episodeCount={regular.length}
+        seriesId={seriesId}
+        seasonNumber={seasonNumber}
+        onModalClose={handleInteractiveSearchClose}
+      />
     </div>
   );
 }

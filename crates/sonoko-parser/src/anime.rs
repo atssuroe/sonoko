@@ -206,9 +206,10 @@ pub fn parse_release(title: &str) -> Option<AnimeRelease> {
     }
     let mut quality = parse_quality(title);
     // Fansub releases (`[Group] Title - 05 (1080p)`) rarely name a source and are almost always web rips; Sonarr
-    // would call them HDTV. A resolution with no source word, in a title that opens with a group, is WEB-DL here.
+    // would call them HDTV. A resolution with no source word (a `.mkv` extension is no source), in a title that opens with a group, is WEB-DL
+    // here.
     let trimmed = title.trim_start();
-    if quality.source_detection == DetectionSource::Unknown
+    if quality.source_detection != DetectionSource::Name
         && quality.resolution_detection == DetectionSource::Name
         && (trimmed.starts_with('[') || trimmed.starts_with('('))
     {

@@ -9,6 +9,7 @@ pub mod decide;
 pub mod map;
 pub mod profile;
 pub mod quality;
+pub mod queries;
 
 pub use custom_format::*;
 pub use profile::*;

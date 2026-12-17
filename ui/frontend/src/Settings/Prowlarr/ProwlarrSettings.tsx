@@ -1,7 +1,7 @@
 // Sonoko: Settings > Indexers: the Prowlarr connection, and Prowlarr's indexers (read-only; they are managed in
 // Prowlarr) with Sonoko's own settings for each (bible, "Indexers via Prowlarr").
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import Alert from 'Components/Alert';
 import FieldSet from 'Components/FieldSet';
 import CheckInput from 'Components/Form/CheckInput';
@@ -17,11 +17,13 @@ import PageContentBody from 'Components/Page/PageContentBody';
 import PageHeading from 'Components/Page/PageHeading';
 import useApiQuery from 'Helpers/Hooks/useApiQuery';
 import { inputTypes, kinds } from 'Helpers/Props';
+import IndexerOptions from 'Settings/Indexers/Options/IndexerOptions';
 import settingsStyles from 'Settings/Settings.module.css';
 import SettingsPage from 'Settings/SettingsPage';
 import { apiErrorText, usePostJson } from 'Settings/Shoko/connection';
 import { useManageSettings } from 'Settings/useSettings';
 import { CheckInputChanged, InputChanged } from 'typings/inputs';
+import { SettingsStateChange } from 'typings/Settings/SettingsState';
 import fetchJson, { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
@@ -205,9 +207,33 @@ function ProwlarrSettings() {
     [updateSetting, test]
   );
 
+  // Sonarr's indexer options (with Sonoko's search settings) save with the page.
+  const saveOptions = useRef<() => void>(() => {});
+  const [optionsState, setOptionsState] = useState({
+    isSaving: false,
+    hasPendingChanges: false,
+  });
+
+  const setOptionsSave = useCallback((save: () => void) => {
+    saveOptions.current = save;
+  }, []);
+
+  const handleOptionsStateChange = useCallback(
+    ({ isSaving, hasPendingChanges }: SettingsStateChange) => {
+      setOptionsState({ isSaving, hasPendingChanges });
+    },
+    []
+  );
+
   const handleSavePress = useCallback(() => {
-    saveSettings();
-  }, [saveSettings]);
+    if (hasPendingChanges) {
+      saveSettings();
+    }
+
+    if (optionsState.hasPendingChanges) {
+      saveOptions.current();
+    }
+  }, [saveSettings, hasPendingChanges, optionsState.hasPendingChanges]);
 
   const handleTestPress = useCallback(() => {
     test.post({ url: settings.url?.value, apiKey: settings.apiKey?.value });
@@ -216,8 +242,8 @@ function ProwlarrSettings() {
   return (
     <SettingsPage
       title={translate('IndexerSettings')}
-      hasPendingChanges={hasPendingChanges}
-      isSaving={isSaving}
+      hasPendingChanges={hasPendingChanges || optionsState.hasPendingChanges}
+      isSaving={isSaving || optionsState.isSaving}
       onSavePress={handleSavePress}
     >
       <PageContentBody>
@@ -298,6 +324,11 @@ function ProwlarrSettings() {
           ) : null}
 
           <Indexers />
+
+          <IndexerOptions
+            setChildSave={setOptionsSave}
+            onChildStateChange={handleOptionsStateChange}
+          />
         </div>
       </PageContentBody>
     </SettingsPage>
