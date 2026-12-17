@@ -144,6 +144,7 @@ async fn main() -> Result<()> {
     if !state.ui.is_built() {
         warn!("this build has no web UI (ui/dist was missing); serving the basic franchise view");
     }
+    let jobs = sonoko_api::start_jobs(&state).await?;
     let live_updates = sonoko_api::spawn_live_updates(state.clone());
     let address = format!("{}:{}", config.bind_address, config.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("cannot listen on {address}"))?;
@@ -152,6 +153,7 @@ async fn main() -> Result<()> {
 
     info!("stopping");
     live_updates.abort();
+    jobs.abort();
     shoko.stop();
     store.pool().close().await;
     Ok(())

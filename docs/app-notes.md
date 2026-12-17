@@ -76,9 +76,24 @@ duplicate, late or reordered events are harmless.
 - **Live updates** use a small SignalR hub at `/signalr/messages`, the protocol Sonarr's UI speaks, instead of the
   bible's `/api/v3/ws`. It sends `series` updates and removals from the library's change events (batched for
   300 ms), `series` `sync` when many changed at once or messages were missed, and `command` updates.
-- **Commands** run in memory (the last 100 are kept). Only `RefreshSeries` does anything yet: with franchises named
-  it re-reads their anime from Shoko and recomputes them; with none it recomputes every franchise. Other commands
-  answer as failed.
+- **Commands are jobs.** `POST /command` queues a job of the command's name in the persistent `job` table
+  (`sonoko-jobs`), and `/command` lists the unfinished jobs and the last 100 finished ones in Sonarr's command shape
+  (`running` reads as `started`). The hub sends a `command` update at each change. `DELETE /command/{id}` cancels a
+  queued one. A command Sonoko has no job for is recorded as failed. Jobs so far: `RefreshSeries`,
+  `ShokoFullResync`, `Housekeeping` and `Backup`.
+- **Retries.** A job's handler says whether a failure is worth retrying (Shoko unreachable) or final (no such
+  franchise). Retries back off 30 s, 1 min, 2 min … up to 1 h, at most 8 attempts, as the bible says; the command
+  reads `queued` with "Will retry: …" in between. A restart puts jobs that were running back in the queue.
+- **Scheduled tasks** are rows in `scheduled_task`; a due task queues a job of its name (deduped, so a slow run is
+  not queued twice). Running one by hand records its last run too. The bible's tasks that exist so far: Shoko full
+  re-sync (24 h, first at 04:00 UTC: the service's own daily timer is gone, and the job asks the connected service
+  for a full mirror so it never races the event feed), Database backup (7 days, keep 4) and Housekeeping (24 h:
+  finished jobs after 7 days, history after 180). `PUT /system/task/{id}` with `{interval, enabled}` changes one
+  (Sonarr has no such route; the bible says tasks are editable). The times are UTC: the bible's `TZ` is not read.
+- **Backups** are SQLite `VACUUM INTO` copies (`.db`, not Sonarr's `.zip`) in `Backups/scheduled` or
+  `Backups/manual` under the config folder, four of each kept. `/system/backup` lists and deletes them, and
+  `/backup/{kind}/{file}` downloads one with the session cookie. Restoring is not built: stop Sonoko and copy the file
+  over `sonoko.db`.
 - **Posters** come from Shoko's image route for the lead anime of a franchise (and each entry's own), cached in
   `MediaCover/anime/{aid}.img` under the config folder.
 - Settings sections `ui` and `metadata` are kept in the `setting` table with Sonarr's defaults; `ui` adds

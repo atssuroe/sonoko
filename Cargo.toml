@@ -16,6 +16,7 @@ sonoko-mirror = { path = "crates/sonoko-mirror" }
 sonoko-api = { path = "crates/sonoko-api" }
 sonoko-franchise = { path = "crates/sonoko-franchise" }
 sonoko-library = { path = "crates/sonoko-library" }
+sonoko-jobs = { path = "crates/sonoko-jobs" }
 
 aes-gcm = "0.10"
 anyhow = "1"

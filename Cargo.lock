@@ -1994,6 +1994,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sonoko-franchise",
+ "sonoko-jobs",
  "sonoko-library",
  "sonoko-mirror",
  "sonoko-shoko",
@@ -2014,6 +2015,19 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "sonoko-jobs"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sonoko-store",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

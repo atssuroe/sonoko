@@ -6,8 +6,8 @@
 //! (see [`ui`]); its scripts and images are open, as in Sonarr.
 
 mod app;
-mod commands;
 mod hub;
+mod jobs;
 mod series;
 mod settings;
 pub mod ui;
@@ -24,14 +24,15 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::json;
+use sonoko_jobs::{JobOptions, Jobs};
 use sonoko_library::{Library, LibraryEvent};
 use sonoko_mirror::{HealthCheck, HealthLevel, ServiceOptions, ShokoLink, StatusBoard};
 use sonoko_store::{SecretBox, Store};
 use tokio::task::JoinHandle;
 use tower_http::trace::TraceLayer;
 
-pub use commands::Commands;
 pub use hub::Hub;
+pub use jobs::start_jobs;
 pub use settings::{MASK, shoko_settings};
 pub use ui::UiSource;
 
@@ -66,7 +67,8 @@ pub struct AppState {
     pub media_dir: PathBuf,
     /// Live updates to the browsers.
     pub hub: Hub,
-    pub commands: Commands,
+    /// The persistent job queue, its lanes and the scheduled tasks.
+    pub jobs: Jobs,
     /// Whether changed settings start background services (off in tests).
     pub run_services: bool,
 }
@@ -75,6 +77,7 @@ impl AppState {
     /// A state with the defaults for everything beyond the essentials.
     pub fn new(store: Store, library: Library, status: StatusBoard, info: AppInfo, api_key: &str, media_dir: PathBuf) -> Self {
         Self {
+            jobs: Jobs::new(store.clone(), JobOptions::default()),
             store,
             shoko: ShokoLink::new(library.clone(), status.clone(), ServiceOptions::default()),
             library,
@@ -85,7 +88,6 @@ impl AppState {
             ui: UiSource::default(),
             media_dir,
             hub: Hub::new(),
-            commands: Commands::default(),
             run_services: false,
         }
     }
@@ -110,8 +112,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/override/{id}", delete(series::delete_override))
         .route("/api/v3/episode", get(series::episodes))
         .route("/api/v3/episode/monitor", put(series::monitor_episodes))
-        .route("/api/v3/command", get(commands::list).post(commands::start))
-        .route("/api/v3/command/{id}", get(commands::get_one))
+        .route("/api/v3/command", get(jobs::list_commands).post(jobs::start_command))
+        .route("/api/v3/command/{id}", get(jobs::get_command).delete(jobs::cancel_command))
+        .route("/api/v3/system/task", get(jobs::list_tasks))
+        .route("/api/v3/system/task/{id}", get(jobs::get_task).put(jobs::edit_task))
+        .route("/api/v3/system/backup", get(jobs::list_backup_files))
+        .route("/api/v3/system/backup/{id}", delete(jobs::delete_backup))
         .route("/api/v3/localization", get(app::localization))
         .route("/api/v3/localization/language", get(app::localization_language))
         .route("/api/v3/language", get(app::languages))
@@ -143,6 +149,7 @@ pub fn router(state: AppState) -> Router {
         .route("/logout", get(ui::logout))
         .route("/initialize.json", get(ui::initialize))
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
+        .route("/backup/{kind}/{file}", get(jobs::download_backup))
         .route("/signalr/messages/negotiate", post(hub::negotiate))
         .route("/signalr/messages", get(hub::connect))
         .merge(api)

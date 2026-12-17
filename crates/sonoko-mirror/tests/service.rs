@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use common::*;
 use sonoko_library::Library;
-use sonoko_mirror::{ServiceOptions, ShokoService, StatusBoard};
+use sonoko_mirror::{ServiceOptions, ShokoLink, ShokoService, StatusBoard};
 use sonoko_store::Store;
 
 fn json(body: String) -> Response {
@@ -159,4 +159,43 @@ async fn without_the_event_feed_the_first_mirror_still_runs() {
     assert_eq!(store.mirror_counts().await.unwrap().anime, 3);
     let events = status.health().into_iter().find(|check| check.source == "ShokoEvents").unwrap();
     assert!(events.message.contains("WebSocket"), "{}", events.message);
+}
+
+#[tokio::test]
+async fn a_full_resync_runs_inside_the_connected_service_when_asked() {
+    let app = Router::new().route("/signalr/aggregate", get(hub)).fallback(rest);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let store = Store::open_in_memory().await.unwrap();
+    let status = StatusBoard::new();
+    let options = ServiceOptions { mirror: small_pages(), settle: Duration::from_millis(50), ..ServiceOptions::default() };
+    let link = ShokoLink::new(Library::new(store.clone()), status.clone(), options);
+    assert_eq!(link.full_resync().await, Err("Shoko is not configured".into()));
+    let settings = sonoko_shoko::ShokoSettings {
+        base_url: format!("http://{address}").parse().unwrap(),
+        auth: sonoko_shoko::ShokoAuth::ApiKey("test-key".into()),
+        device: "sonoko".into(),
+    };
+    link.connect(Some(settings), true).unwrap();
+
+    // Wait for the first mirror and the feed.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while !(status.snapshot().signalr_connected && status.snapshot().mirror.last_completed_at.is_some()) {
+        assert!(tokio::time::Instant::now() < deadline, "{:?}", status.snapshot());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let first = status.snapshot().mirror.last_completed_at.unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    tokio::time::timeout(Duration::from_secs(15), link.full_resync()).await.unwrap().unwrap();
+    let snapshot = status.snapshot();
+    assert!(snapshot.mirror.last_completed_at.unwrap() > first);
+    assert_eq!(snapshot.mirror.kind.as_deref(), Some("full"));
+    assert!(snapshot.signalr_connected);
+
+    // Disconnecting stops the service.
+    link.connect(None, true).unwrap();
+    assert!(!status.snapshot().configured);
+    assert_eq!(link.full_resync().await, Err("Shoko is not configured".into()));
 }

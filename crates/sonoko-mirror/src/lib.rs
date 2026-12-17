@@ -16,5 +16,5 @@ pub use link::ShokoLink;
 pub use live::{apply_event, refresh_anime};
 pub use map::*;
 pub use mirror::{MirrorError, MirrorKind, MirrorOptions, MirrorReport, run_mirror};
-pub use service::{Fetcher, ServiceOptions, ShokoService};
+pub use service::{Fetcher, ResyncRequest, ServiceOptions, ShokoService};
 pub use status::{HealthCheck, HealthLevel, MirrorProgress, ShokoStatus, StatusBoard};

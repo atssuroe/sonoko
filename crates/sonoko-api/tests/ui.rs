@@ -46,6 +46,7 @@ async fn state(url_base: &str, ui: UiSource) -> AppState {
     let media = std::env::temp_dir().join(format!("sonoko-media-{}-{}", url_base.replace('/', ""), std::process::id()));
     let mut state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, media);
     state.ui = ui;
+    sonoko_api::start_jobs(&state).await.unwrap();
     state
 }
 
@@ -281,7 +282,7 @@ async fn refresh_runs_as_a_command_and_series_carry_sonarr_fields() {
     let mut command = Value::Null;
     for _ in 0..100 {
         command = api(&state, "GET", &format!("/api/v3/command/{command_id}"), None).await.json();
-        if command["status"] != "started" {
+        if !matches!(command["status"].as_str(), Some("queued" | "started")) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -432,7 +433,7 @@ async fn sonarrs_save_routes_edit_franchises() {
     let mut command = Value::Null;
     for _ in 0..100 {
         command = api(&state, "GET", &format!("/api/v3/command/{command_id}"), None).await.json();
-        if command["status"] != "started" {
+        if !matches!(command["status"].as_str(), Some("queued" | "started")) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

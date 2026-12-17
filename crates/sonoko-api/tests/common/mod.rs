@@ -12,11 +12,36 @@ use tower::ServiceExt;
 
 pub const KEY: &str = "secret-key";
 
+/// A state with its own config folder (for backups), and the jobs running.
 pub async fn state() -> AppState {
-    let store = Store::open_in_memory().await.unwrap();
-    let info = AppInfo { version: "0.2.0".into(), start_time: "2026-12-17T09:00:00.000000Z".into(), ..Default::default() };
-    let media = std::env::temp_dir().join(format!("sonoko-settings-media-{}", std::process::id()));
-    AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, media)
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("sonoko-api-settings-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // A file database: backups (VACUUM INTO) of an in-memory one stay in memory.
+    let store = Store::open(&dir.join("sonoko.db")).await.unwrap();
+    let info = AppInfo {
+        version: "0.2.0".into(),
+        start_time: "2026-12-17T09:00:00.000000Z".into(),
+        app_data: dir.display().to_string(),
+        ..Default::default()
+    };
+    let state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, dir.join("MediaCover"));
+    sonoko_api::start_jobs(&state).await.unwrap();
+    state
+}
+
+/// Waits for a command to end, and answers it.
+pub async fn finished_command(state: &AppState, id: i64) -> Value {
+    for _ in 0..250 {
+        let command = api(state, "GET", &format!("/api/v3/command/{id}"), None).await.body;
+        if !matches!(command["status"].as_str(), Some("queued" | "started")) {
+            return command;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("command {id} did not finish");
 }
 
 pub struct Answer {

@@ -3,6 +3,7 @@
 //! Queries are checked at run time against the migrated schema by the tests
 //! in this crate. Every write that belongs together runs in one transaction.
 
+mod jobs;
 mod library;
 mod mirror;
 mod secret;
@@ -19,6 +20,7 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use time::macros::format_description;
 
+pub use jobs::*;
 pub use library::*;
 pub use mirror::*;
 pub use secret::*;

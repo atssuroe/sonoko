@@ -7,15 +7,17 @@ use std::sync::{Arc, RwLock};
 
 use sonoko_library::Library;
 use sonoko_shoko::{ShokoClient, ShokoError, ShokoSettings};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::info;
 
-use crate::service::{Fetcher, ServiceOptions, ShokoService};
+use crate::service::{Fetcher, ResyncRequest, ServiceOptions, ShokoService};
 use crate::status::{ShokoStatus, StatusBoard};
 
 struct Active {
     client: Arc<ShokoClient>,
     fetcher: Fetcher,
+    resyncs: mpsc::UnboundedSender<ResyncRequest>,
     service: Option<JoinHandle<()>>,
 }
 
@@ -78,13 +80,36 @@ impl ShokoLink {
             *status = ShokoStatus { configured: next.is_some(), mirror, ..Default::default() };
         });
         if let Some((client, fetcher)) = next {
-            let service =
-                run.then(|| ShokoService::new(client.clone(), self.library.clone(), self.status.clone(), self.options.clone()).spawn());
-            *self.active.write().expect("link lock") = Some(Active { client, fetcher, service });
+            let (resyncs, requests) = mpsc::unbounded_channel();
+            let service = run.then(|| {
+                ShokoService::new(client.clone(), self.library.clone(), self.status.clone(), self.options.clone())
+                    .with_resyncs(requests)
+                    .spawn()
+            });
+            *self.active.write().expect("link lock") = Some(Active { client, fetcher, resyncs, service });
         } else {
             info!("Shoko is not configured");
         }
         Ok(())
+    }
+
+    /// Runs a full re-sync in the connected service and waits for it. Fails at once when Shoko is not configured or
+    /// not reachable now, so the job can be tried again later.
+    pub async fn full_resync(&self) -> Result<(), String> {
+        let sender = {
+            let active = self.active.read().expect("link lock");
+            let active = active.as_ref().ok_or("Shoko is not configured")?;
+            if active.service.is_none() {
+                return Err("the Shoko service is not running".into());
+            }
+            active.resyncs.clone()
+        };
+        if !self.status.snapshot().reachable {
+            return Err("Shoko is not reachable".into());
+        }
+        let (reply, answer) = oneshot::channel();
+        sender.send(reply).map_err(|_| "the Shoko connection was replaced".to_string())?;
+        answer.await.map_err(|_| "the Shoko connection dropped during the re-sync".to_string())?
     }
 
     /// Stops the service, for shutdown.

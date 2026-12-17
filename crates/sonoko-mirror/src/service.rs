@@ -4,9 +4,9 @@
 //! open the event feed, then sync while the feed's events queue up: a full
 //! mirror the first time (or to finish an interrupted one), otherwise a files
 //! re-sync to catch what happened while the feed was down. Then apply events
-//! as they come, re-check Shoko every minute and run a full re-sync once a
-//! day. When anything breaks, wait (2 s doubling to 5 min) and start a new
-//! session.
+//! as they come, re-check Shoko every minute, and run a full re-sync when one
+//! is asked for (the daily "Shoko full re-sync" task does). When anything
+//! breaks, wait (2 s doubling to 5 min) and start a new session.
 //!
 //! After each sync the franchises are recomputed; events batch up and, once
 //! the feed has been quiet for a moment, recompute the franchises they touch.
@@ -21,7 +21,7 @@ use sonoko_shoko::events::FEEDS;
 use sonoko_shoko::signalr::HubConnection;
 use sonoko_shoko::{ShokoClient, ShokoError, ShokoEvent};
 use sonoko_store::Store;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::{error, info, warn};
@@ -33,8 +33,6 @@ use crate::status::StatusBoard;
 #[derive(Debug, Clone)]
 pub struct ServiceOptions {
     pub mirror: MirrorOptions,
-    /// How often a full re-sync runs while connected.
-    pub full_resync_every: Duration,
     /// How often Shoko's version, suspensions and plugin are re-checked.
     pub check_every: Duration,
     pub backoff_start: Duration,
@@ -51,7 +49,6 @@ impl Default for ServiceOptions {
     fn default() -> Self {
         Self {
             mirror: MirrorOptions::default(),
-            full_resync_every: Duration::from_secs(24 * 60 * 60),
             check_every: Duration::from_secs(60),
             backoff_start: Duration::from_secs(2),
             backoff_max: Duration::from_secs(300),
@@ -62,8 +59,12 @@ impl Default for ServiceOptions {
     }
 }
 
+/// A request for a full re-sync, answered when it ends.
+pub type ResyncRequest = oneshot::Sender<Result<(), String>>;
+
 pub struct ShokoService {
     client: Arc<ShokoClient>,
+    resyncs: tokio::sync::Mutex<mpsc::UnboundedReceiver<ResyncRequest>>,
     library: Library,
     fetcher: Fetcher,
     store: Store,
@@ -90,7 +91,14 @@ impl ShokoService {
         status.update(|status| status.configured = true);
         let store = library.store().clone();
         let fetcher = Fetcher::new(client.clone(), store.clone(), status.clone(), &options);
-        Self { client, library, fetcher, store, status, options }
+        let (_, resyncs) = mpsc::unbounded_channel();
+        Self { client, resyncs: tokio::sync::Mutex::new(resyncs), library, fetcher, store, status, options }
+    }
+
+    /// Takes full re-sync requests from this channel (while connected; they wait while Shoko is down).
+    pub fn with_resyncs(mut self, resyncs: mpsc::UnboundedReceiver<ResyncRequest>) -> Self {
+        self.resyncs = tokio::sync::Mutex::new(resyncs);
+        self
     }
 
     /// Runs until the task is aborted.
@@ -192,7 +200,7 @@ impl ShokoService {
         self.after_sync().await;
 
         let mut pending = Pending::default();
-        let mut next_full = Instant::now() + self.options.full_resync_every;
+        let mut resyncs = self.resyncs.lock().await;
         let mut check = tokio::time::interval_at(Instant::now() + self.options.check_every, self.options.check_every);
         loop {
             tokio::select! {
@@ -209,10 +217,17 @@ impl ShokoService {
                 },
                 _ = check.tick() => self.check().await?,
                 _ = sleep_until_some(pending.due) => self.settle(std::mem::take(&mut pending)).await,
-                _ = tokio::time::sleep_until(next_full) => {
-                    run_mirror(&self.client, &self.store, &self.status, MirrorKind::Full, self.options.mirror).await?;
-                    self.after_sync().await;
-                    next_full = Instant::now() + self.options.full_resync_every;
+                Some(reply) = resyncs.recv() => {
+                    match run_mirror(&self.client, &self.store, &self.status, MirrorKind::Full, self.options.mirror).await {
+                        Ok(_) => {
+                            self.after_sync().await;
+                            let _ = reply.send(Ok(()));
+                        }
+                        Err(error) => {
+                            let _ = reply.send(Err(error.to_string()));
+                            return Err(error);
+                        }
+                    }
                 }
             }
         }
