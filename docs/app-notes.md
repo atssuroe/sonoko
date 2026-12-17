@@ -126,6 +126,14 @@ duplicate, late or reordered events are harmless.
   `?forceSave=true` saves a failing map.
 - The **CheckHealth** task (15 min, and after saving a client or path map) tests every enabled client and path map
   and puts its findings on `/health`.
+- **Importing from Sonarr** (`POST /config/sonarr/import` with `{url, apiKey}`, not stored) reads Sonarr's API, not a
+  backup file: a backup would need Sonarr's database schema, the API is stable. It copies tags (by label), quality
+  definitions (titles and sizes), custom formats and quality profiles (by name, so a second run updates them;
+  profiles' scores follow the formats to their new IDs), release profiles (an indexer restriction is dropped:
+  indexers come from Prowlarr), delay profiles (Sonarr's default replaces Sonoko's; tagged ones are added) and
+  SABnzbd and qBittorrent clients. Sonarr sends secrets as `********`, so imported clients arrive disabled until
+  their key or password is entered, and each keeps Sonarr's category with a warning to give Sonoko its own. The
+  answer counts what was added, updated and skipped, with warnings.
 - **Job dedupe** merges only waiting work: a job sets its key aside while it runs, so a change made meanwhile is
   checked by a fresh run, and takes the key back if it goes back to the queue to retry.
 - **Backups** are SQLite `VACUUM INTO` copies (`.db`, not Sonarr's `.zip`) in `Backups/scheduled` or

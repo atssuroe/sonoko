@@ -7,6 +7,7 @@
 
 mod app;
 mod hub;
+mod import;
 mod integrations;
 mod jobs;
 mod profiles;
@@ -109,6 +110,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/config/shoko/test", post(settings::test_shoko))
         .route("/api/v3/config/prowlarr", get(integrations::get_prowlarr).put(integrations::put_prowlarr))
         .route("/api/v3/config/prowlarr/test", post(integrations::test_prowlarr))
+        .route("/api/v3/config/sonarr/import", post(import::import_sonarr))
         .route("/api/v3/indexer", get(integrations::list_indexers))
         .route("/api/v3/indexer/{id}", put(integrations::edit_indexer))
         .route("/api/v3/downloadclient", get(integrations::list_clients).post(integrations::add_client))

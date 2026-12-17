@@ -132,14 +132,14 @@ pub async fn definition_limits() -> Json<Value> {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DefinitionBody {
-    id: i64,
-    title: Option<String>,
-    min_size: Option<f64>,
-    max_size: Option<f64>,
-    preferred_size: Option<f64>,
+    pub(crate) id: i64,
+    pub(crate) title: Option<String>,
+    pub(crate) min_size: Option<f64>,
+    pub(crate) max_size: Option<f64>,
+    pub(crate) preferred_size: Option<f64>,
 }
 
-async fn save_definition(state: &AppState, body: &DefinitionBody) -> Result<(), ApiError> {
+pub(crate) async fn save_definition(state: &AppState, body: &DefinitionBody) -> Result<(), ApiError> {
     let index = usize::try_from(body.id - 1).ok().filter(|index| *index < LADDER.len()).ok_or_else(ApiError::not_found)?;
     let step = &LADDER[index];
     let (min, max) = SIZE_LIMITS;
@@ -186,7 +186,7 @@ pub async fn edit_definitions(State(state): State<AppState>, Json(bodies): Json<
 
 // ── Quality profiles ────────────────────────────────────────────────────────
 
-async fn format_names(store: &Store) -> Result<Vec<(i64, String)>, sonoko_store::StoreError> {
+pub(crate) async fn format_names(store: &Store) -> Result<Vec<(i64, String)>, sonoko_store::StoreError> {
     let mut names = Vec::new();
     for (id, body) in store.json_rows(JsonTable::CustomFormat).await? {
         let name =

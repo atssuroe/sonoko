@@ -2027,6 +2027,7 @@ dependencies = [
  "sonoko-mirror",
  "sonoko-prowlarr",
  "sonoko-shoko",
+ "sonoko-sonarr",
  "sonoko-store",
  "time",
  "tokio",
@@ -2141,6 +2142,19 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "sonoko-sonarr"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
  "url",
  "wiremock",
 ]

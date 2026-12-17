@@ -23,6 +23,7 @@ sonoko-jobs.workspace = true
 sonoko-library.workspace = true
 sonoko-mirror.workspace = true
 sonoko-prowlarr.workspace = true
+sonoko-sonarr.workspace = true
 sonoko-shoko.workspace = true
 sonoko-store.workspace = true
 time.workspace = true

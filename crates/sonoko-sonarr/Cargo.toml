@@ -1,0 +1,21 @@
+[package]
+name = "sonoko-sonarr"
+description = "Adapter for Sonarr's API v3, read once to import settings (bible, \"Importing settings from Sonarr\")"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

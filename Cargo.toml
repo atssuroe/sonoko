@@ -20,6 +20,7 @@ sonoko-jobs = { path = "crates/sonoko-jobs" }
 sonoko-decision = { path = "crates/sonoko-decision" }
 sonoko-prowlarr = { path = "crates/sonoko-prowlarr" }
 sonoko-clients = { path = "crates/sonoko-clients" }
+sonoko-sonarr = { path = "crates/sonoko-sonarr" }
 
 aes-gcm = "0.10"
 anyhow = "1"

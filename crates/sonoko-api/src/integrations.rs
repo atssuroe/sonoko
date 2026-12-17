@@ -454,7 +454,12 @@ pub async fn client_schema() -> Json<Vec<Value>> {
 }
 
 /// A client resource from the UI, laid over the stored client (secrets sent as `********` are kept).
-fn client_row(state: &AppState, id: i64, body: &Value, stored: Option<&DownloadClientRow>) -> Result<DownloadClientRow, ApiError> {
+pub(crate) fn client_row(
+    state: &AppState,
+    id: i64,
+    body: &Value,
+    stored: Option<&DownloadClientRow>,
+) -> Result<DownloadClientRow, ApiError> {
     let implementation = body["implementation"].as_str().unwrap_or_default();
     let kind = client_kind(implementation)
         .ok_or_else(|| ApiError::validation(vec![format!("Sonoko supports SABnzbd and qBittorrent, not {implementation}")]))?;
