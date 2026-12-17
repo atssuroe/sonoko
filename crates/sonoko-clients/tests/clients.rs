@@ -314,3 +314,27 @@ async fn qbittorrent_lists_and_chooses_a_torrents_files() {
         .collect();
     assert_eq!(bodies, ["hash=abc&id=0%7C1&priority=1", "hash=abc&id=2&priority=0"]);
 }
+
+#[tokio::test]
+async fn errors_never_carry_the_api_key() {
+    // SABnzbd's key travels in the URL: an unreachable client must not echo it.
+    let base: url::Url = "http://127.0.0.1:1/".parse().unwrap();
+    let error = ClientSettings::Sabnzbd { base: base.clone(), api_key: "sab-secret-key".into(), category: "sonoko".into() }
+        .test()
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(!error.contains("sab-secret-key"), "{error}");
+    let client =
+        sonoko_clients::DownloadClient::new(ClientSettings::Sabnzbd { base, api_key: "sab-secret-key".into(), category: "sonoko".into() })
+            .unwrap();
+    let error = client.list().await.unwrap_err().to_string();
+    assert!(!error.contains("sab-secret-key") && !error.contains("apikey"), "{error}");
+    // A body that is not JSON (the decode error names the URL too).
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_string("<html>")).mount(&server).await;
+    let base: url::Url = server.uri().parse().unwrap();
+    let error =
+        ClientSettings::Sabnzbd { base, api_key: "sab-secret-key".into(), category: "sonoko".into() }.test().await.unwrap_err().to_string();
+    assert!(!error.contains("sab-secret-key"), "{error}");
+}

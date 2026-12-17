@@ -18,13 +18,20 @@ pub enum SonarrError {
     #[error("invalid Sonarr URL: {0}")]
     Url(#[from] url::ParseError),
     #[error("could not reach Sonarr: {0}")]
-    Transport(#[from] reqwest::Error),
+    /// Without its URL: a URL can carry an API key (`apikey=` for SABnzbd, Prowlarr's download links).
+    Transport(reqwest::Error),
     #[error("Sonarr refused the API key (HTTP {status})")]
     Unauthorized { status: u16 },
     #[error("Sonarr answered HTTP {status} for {route}")]
     Status { status: u16, route: String },
     #[error("unexpected answer from Sonarr for {route}: {detail}")]
     Decode { route: String, detail: String },
+}
+
+impl From<reqwest::Error> for SonarrError {
+    fn from(error: reqwest::Error) -> Self {
+        SonarrError::Transport(error.without_url())
+    }
 }
 
 /// Everything the import copies, as Sonarr sent it.
@@ -70,7 +77,7 @@ impl SonarrClient {
         if !status.is_success() {
             return Err(SonarrError::Status { status: status.as_u16(), route: route.to_string() });
         }
-        response.json().await.map_err(|error| SonarrError::Decode { route: route.to_string(), detail: error.to_string() })
+        response.json().await.map_err(|error| SonarrError::Decode { route: route.to_string(), detail: error.without_url().to_string() })
     }
 
     async fn list(&self, route: &str) -> Result<Vec<Value>, SonarrError> {

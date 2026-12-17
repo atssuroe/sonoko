@@ -9,7 +9,8 @@ pub enum ShokoError {
 
     /// Shoko could not be reached, or the connection broke.
     #[error("could not reach Shoko: {0}")]
-    Transport(#[from] reqwest::Error),
+    /// Without its URL: a URL can carry an API key (`apikey=` for SABnzbd, Prowlarr's download links).
+    Transport(reqwest::Error),
 
     /// Shoko refused the credentials or the API key.
     #[error("Shoko refused the credentials (HTTP {status})")]
@@ -30,6 +31,12 @@ pub enum ShokoError {
     /// The SignalR connection failed.
     #[error("SignalR: {0}")]
     SignalR(String),
+}
+
+impl From<reqwest::Error> for ShokoError {
+    fn from(error: reqwest::Error) -> Self {
+        ShokoError::Transport(error.without_url())
+    }
 }
 
 impl ShokoError {

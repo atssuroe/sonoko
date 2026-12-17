@@ -212,6 +212,11 @@ fn check_file(grab: &GrabRow, file: &Path) -> Result<(), String> {
 // ── Transfer ────────────────────────────────────────────────────────────────
 
 /// Torrents keep seeding: hardlink, or copy when a hardlink is impossible. Usenet downloads move.
+/// Whether `dir`, resolved (links followed), sits inside `root`, resolved.
+pub(crate) fn inside(root: &Path, dir: &Path) -> std::io::Result<bool> {
+    Ok(std::fs::canonicalize(dir)?.starts_with(std::fs::canonicalize(root)?))
+}
+
 fn transfer(source: &Path, destination: &Path, keep_source: bool) -> std::io::Result<&'static str> {
     if keep_source {
         if std::fs::hard_link(source, destination).is_ok() {
@@ -277,11 +282,20 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     let keep_source = grab.protocol == "torrent";
     let mut placed = Vec::new();
     let mut how = "moved";
+    let root = to_local(&maps, "shoko", None, &folder.path);
     for file in &files {
         let destination = directory.join(file.file_name().unwrap_or_default());
-        let (source, target_path, folder_path) = (file.clone(), destination.clone(), directory.clone());
+        let (source, target_path, folder_path, root) = (file.clone(), destination.clone(), directory.clone(), root.clone());
         let done = tokio::task::spawn_blocking(move || -> std::io::Result<&'static str> {
             std::fs::create_dir_all(&folder_path)?;
+            // Bible, "Security": every write is resolved and checked to sit inside a Shoko managed folder.
+            if !inside(&root, &folder_path)? {
+                return Err(std::io::Error::other(format!(
+                    "{} is not inside the managed folder {}",
+                    folder_path.display(),
+                    root.display()
+                )));
+            }
             transfer(&source, &target_path, keep_source)
         })
         .await
@@ -447,6 +461,20 @@ mod tests {
         assert_eq!(safe_name("12 [Grp] Show: Part 2? - 05"), "12 [Grp] Show Part 2 - 05");
         assert_eq!(safe_name("10 [SubsPlease] Show - 03 (1080p) [AD5FF547].mkv"), "10 [SubsPlease] Show - 03 (1080p) [AD5FF547]");
         assert_eq!(safe_name("3 Show.S01E03.1080p.WEB.H264-VARYG"), "3 Show.S01E03.1080p.WEB.H264-VARYG");
+    }
+
+    #[test]
+    fn a_folder_that_links_out_of_the_managed_folder_is_refused() {
+        let dir = std::env::temp_dir().join(format!("sonoko-inside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (root, outside) = (dir.join("drop"), dir.join("elsewhere"));
+        std::fs::create_dir_all(root.join("1 Show")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("2 Show")).unwrap();
+        assert!(inside(&root, &root.join("1 Show")).unwrap());
+        assert!(!inside(&root, &root.join("2 Show")).unwrap(), "a link out of the folder");
+        assert!(!inside(&root, &root.join("1 Show").join("..").join("..").join("elsewhere")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

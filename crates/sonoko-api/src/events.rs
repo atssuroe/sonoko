@@ -3,7 +3,7 @@
 //! (`/signalr/messages`) for its own messages; this stream is Sonoko's, for scripts, dashboards and future pages.
 //!
 //! Each message is `{"type": "download.progress", "at": "<UTC time>", "data": {...}}`. Connect with the API key
-//! (`X-Api-Key`, `?apikey=` or the session cookie) and optionally `?types=download.*,handoff.verified` to receive
+//! (`X-Api-Key` or `?apikey=`; the session cookie is not enough, as for every `/api` route) and optionally `?types=download.*,handoff.verified` to receive
 //! only some types (a `prefix.*` names a family).
 
 use std::time::Duration;

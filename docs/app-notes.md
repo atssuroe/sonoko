@@ -301,3 +301,22 @@ duplicate, late or reordered events are harmless.
   /tmp/sonoko-live /tmp/shoko/live-shoko.env`, and `scripts/live-shoko.sh stop /tmp/shoko`. It needs the .NET 10 SDK.
   Shoko will not finish its setup without AniDB credentials, so placeholders are set; AniDB is never contacted, and
   anime come from Shoko's AniDB cache (`Anime_HTTP/AnimeDoc_<aid>.xml`).
+
+## Security review (before v0.1.0)
+
+Against the bible's "Security" list:
+
+- **Authentication by default:** the first visit makes the account (forms sign-in, bcrypt); "disabled for local
+  addresses" is opt-in. The API key is made on first run and can be regenerated.
+- **Secrets** (Shoko, Prowlarr, clients, the webhook password) are sealed with AES-GCM and come back as `********`.
+- **CSRF:** every `/api` route needs the API key in `X-Api-Key` or `?apikey=`; the session cookie alone opens only
+  pages, `initialize.json` and backup downloads (all `GET`), and the cookie is `HttpOnly; SameSite=Lax`. A page on
+  another site cannot set the header, so it cannot change anything. SignalR and `/api/v3/ws` take the key too.
+- **CORS:** no route sends `Access-Control-Allow-Origin` (tested).
+- **Keys in URLs:** SABnzbd's key and Prowlarr's download links carry an API key in the URL, and a reqwest error
+  names its URL. Every adapter now drops the URL from transport and decoding errors, so the key never reaches a
+  message, the UI, history or the log (tested for SABnzbd and Prowlarr). History stores release titles, never links.
+- **Path safety:** the hand-off resolves each target folder (links followed) and refuses one that is not inside the
+  Shoko managed folder it was meant for (tested with a symlink). Backups are only read or deleted by names listed
+  from the backup folder.
+- **Outbound calls** go only to the configured Shoko, Prowlarr, clients and Connect targets; no AniDB, no telemetry.

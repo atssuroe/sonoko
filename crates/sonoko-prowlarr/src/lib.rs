@@ -14,7 +14,8 @@ pub enum ProwlarrError {
     #[error("invalid Prowlarr URL: {0}")]
     Url(#[from] url::ParseError),
     #[error("could not reach Prowlarr: {0}")]
-    Transport(#[from] reqwest::Error),
+    /// Without its URL: a URL can carry an API key (`apikey=` for SABnzbd, Prowlarr's download links).
+    Transport(reqwest::Error),
     #[error("Prowlarr refused the API key (HTTP {status})")]
     Unauthorized { status: u16 },
     #[error("Prowlarr answered HTTP {status} for {route}")]
@@ -25,6 +26,12 @@ pub enum ProwlarrError {
         #[source]
         source: serde_json::Error,
     },
+}
+
+impl From<reqwest::Error> for ProwlarrError {
+    fn from(error: reqwest::Error) -> Self {
+        ProwlarrError::Transport(error.without_url())
+    }
 }
 
 /// `GET /api/v1/system/status`, the parts Sonoko shows.

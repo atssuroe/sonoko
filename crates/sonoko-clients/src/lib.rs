@@ -15,7 +15,8 @@ pub enum ClientError {
     #[error("invalid URL: {0}")]
     Url(#[from] url::ParseError),
     #[error("could not reach the client: {0}")]
-    Transport(#[from] reqwest::Error),
+    /// Without its URL: a URL can carry an API key (`apikey=` for SABnzbd, Prowlarr's download links).
+    Transport(reqwest::Error),
     #[error("the client refused the credentials: {0}")]
     Unauthorized(String),
     #[error("the client answered HTTP {status} for {route}")]
@@ -26,6 +27,12 @@ pub enum ClientError {
     Unsupported(String),
     #[error("{0}")]
     Rejected(String),
+}
+
+impl From<reqwest::Error> for ClientError {
+    fn from(error: reqwest::Error) -> Self {
+        ClientError::Transport(error.without_url())
+    }
 }
 
 /// What a connection test found.
@@ -356,8 +363,10 @@ mod sabnzbd {
             }
             return Err(ClientError::Status { status: status.as_u16(), route: format!("mode={mode}") });
         }
-        let value: Value =
-            response.json().await.map_err(|error| ClientError::Decode { route: format!("mode={mode}"), detail: error.to_string() })?;
+        let value: Value = response
+            .json()
+            .await
+            .map_err(|error| ClientError::Decode { route: format!("mode={mode}"), detail: error.without_url().to_string() })?;
         if value["status"] == Value::Bool(false)
             && let Some(error) = value["error"].as_str().filter(|error| error.to_lowercase().contains("key"))
         {

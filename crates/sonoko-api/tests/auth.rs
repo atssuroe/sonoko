@@ -152,3 +152,22 @@ async fn regenerating_the_api_key_saves_it_and_keeps_browsers_signed_in() {
     assert!(state.api_key.matches(&key));
     assert_eq!(send(&state, "GET", "/series", Some(&cookie), None, None).await.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn other_origins_get_no_cors_access() {
+    // Bible, "Security": strict CORS (same origin). No route answers another origin's preflight or request.
+    let state = state().await;
+    for method in ["OPTIONS", "GET"] {
+        let request = Request::builder()
+            .method(method)
+            .uri("/api/v3/system/status")
+            .header("X-Api-Key", common::KEY)
+            .header(header::ORIGIN, "http://evil.example")
+            .header("access-control-request-method", "DELETE")
+            .body(Body::empty())
+            .unwrap();
+        let response = router(state.clone()).oneshot(request).await.unwrap();
+        assert!(response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "{method}");
+        assert!(response.headers().get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS).is_none(), "{method}");
+    }
+}

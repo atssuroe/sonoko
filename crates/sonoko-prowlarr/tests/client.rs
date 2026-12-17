@@ -108,3 +108,13 @@ async fn downloads_files_and_follows_redirects_to_magnets() {
     assert!(client.download(&format!("{}/3/download", server.uri())).await.is_err());
     assert_eq!(client.download("magnet:?xt=urn:btih:def").await.unwrap(), Download::Magnet("magnet:?xt=urn:btih:def".into()));
 }
+
+#[tokio::test]
+async fn download_errors_never_carry_the_api_key() {
+    // Prowlarr's download links carry its key in the query string.
+    let client = ProwlarrClient::new("http://127.0.0.1:1/".parse().unwrap(), "pk").unwrap();
+    let error = client.download("http://127.0.0.1:1/1/download?apikey=prowlarr-secret&link=abc").await.unwrap_err();
+    assert!(matches!(error, ProwlarrError::Transport(_)));
+    let text = error.to_string();
+    assert!(!text.contains("prowlarr-secret") && !text.contains("apikey"), "{text}");
+}
