@@ -57,6 +57,8 @@
   "FranchisePreviewMissing": "{count} related anime are not mirrored yet. Sonoko asks Shoko for them when you add, and the layout can still grow.",
   "FranchisePreviewNeedsReview": "The franchise engine is not sure about this layout; it will ask for a review after adding.",
   "FranchisePreviewUnavailable": "The layout cannot be previewed yet.",
+  "FranchiseWaitingAnime": "{relation} (AniDB {aid})",
+  "FranchiseWaitingForAnidb": "Waiting for AniDB data: Shoko has been asked for related anime that will join this franchise once they arrive:",
   "GrabStateDownloading": "Downloading ({percent}%)",
   "GrabStateGrabbed": "Grabbed: sent to the download client",
   "GrabStateHashing": "Shoko is identifying it",

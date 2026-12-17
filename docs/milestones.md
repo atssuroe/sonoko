@@ -478,5 +478,17 @@ hand (`POST /api/v3/File/<id>/Link`), which saves a release exactly as AniDB ide
   `verified_other` ("Shoko linked it to episodes the grab did not target"), the linked episode became `have` and the
   targeted one stayed `missing`.
 
+**On a real collection.** The test Shoko also ran on a copy of a user's Shoko 6.0.1 database (7 anime, 108 episodes,
+92 files; their AniDB cache files and title list beside it). Sonoko mirrored all of it, built seven one-entry
+franchises with every regular episode had, left specials, credits and trailers unmonitored, and asked Shoko for the
+three sequels the collection's anime name but Shoko lacks (not for an alternative version). That showed two gaps,
+now closed:
+
+- **"Waiting for AniDB data"** (bible, plugin `pending`): nothing told the user that a franchise is waiting for
+  sequels Shoko has not fetched. The franchise resource now carries `waitingFor` (each related anime the engine would
+  take in, with the entry and relation that name it and when Shoko was asked), and the franchise page says so.
+- **Relation links on the franchise page**: the page took the franchise from the series list, which leaves the links
+  out, so its Links popover never listed related franchises. It now reads the franchise's own resource as well.
+
 **Not checked**: identification by AniDB itself (no AniDB access), Shoko moving files out of the drop source, and
 Shoko v5.

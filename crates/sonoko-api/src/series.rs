@@ -195,6 +195,9 @@ pub struct SeriesResource {
     pub statistics: Statistics,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub links: Option<Vec<LinkResource>>,
+    /// Related anime the franchise will take in once Shoko has them (the franchise page only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_for: Option<Vec<sonoko_library::Waiting>>,
 }
 
 fn year_of(date: Option<&str>) -> Option<i64> {
@@ -356,6 +359,7 @@ impl Catalog {
             seasons,
             statistics,
             links: None,
+            waiting_for: None,
         }
     }
 }
@@ -368,6 +372,7 @@ pub async fn series_detail(state: &AppState, id: i64) -> Result<Option<SeriesRes
     let refs: Vec<&EntryRow> = entries.iter().collect();
     let mut resource = catalog.series(franchise, &refs);
     resource.links = Some(state.store.links(id).await?.into_iter().map(LinkResource::from).collect());
+    resource.waiting_for = Some(state.library.waiting(id).await?);
     Ok(Some(resource))
 }
 

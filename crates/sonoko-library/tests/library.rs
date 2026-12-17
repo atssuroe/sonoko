@@ -295,3 +295,30 @@ async fn edit_and_delete() {
     assert!(!library.delete(outcome.franchise_id).await.unwrap());
     assert_eq!(store.franchise_of(1).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_franchise_waits_for_uncached_anime_that_would_join() {
+    let store = Store::open_in_memory().await.unwrap();
+    seed_show(&store).await;
+    // Relations to anime Shoko has not cached: a sequel (would join), "other" and an alternative version (would not).
+    relate(&store, 3, 50, "sequel", "prequel").await;
+    relate(&store, 1, 60, "other", "other").await;
+    relate(&store, 2, 70, "alternative_version", "alternative_version").await;
+    let library = Library::new(store.clone());
+    let Added::Created(outcome) = library.add(1, AddOptions::default()).await.unwrap() else { panic!("not created") };
+    let id = outcome.franchise_id;
+    assert_eq!(outcome.missing, [50]);
+
+    let waiting = library.waiting(id).await.unwrap();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!((waiting[0].aid, waiting[0].from_aid, waiting[0].relation.as_str()), (50, 3, "sequel"));
+    assert_eq!(waiting[0].requested_at, None);
+    assert!(library.waiting(9999).await.unwrap().is_empty());
+
+    // Once Shoko has it, it joins and nothing is waited for.
+    put_anime(&store, &tv(50, "2013-01-01")).await;
+    relate(&store, 3, 50, "sequel", "prequel").await;
+    library.recompute(id).await.unwrap();
+    assert!(entry_aids(&store, id).await.contains(&50));
+    assert!(library.waiting(id).await.unwrap().is_empty());
+}

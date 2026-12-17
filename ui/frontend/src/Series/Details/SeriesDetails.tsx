@@ -27,15 +27,20 @@ import ToolbarItem from 'Components/Page/Toolbar/ToolbarItem';
 import Popover from 'Components/Tooltip/Popover';
 import Tooltip from 'Components/Tooltip/Tooltip';
 import useEpisodes from 'Episode/useEpisodes';
+import useApiQuery from 'Helpers/Hooks/useApiQuery';
 import usePrevious from 'Helpers/Hooks/usePrevious';
 import { icons, kinds, sizes, tooltipPositions } from 'Helpers/Props';
 import DeleteSeriesModal from 'Series/Delete/DeleteSeriesModal';
 import EditSeriesModal from 'Series/Edit/EditSeriesModal';
-import { shownEntries } from 'Series/Franchise/franchise';
+import {
+  anidbAnimeUrl,
+  relationName,
+  shownEntries,
+} from 'Series/Franchise/franchise';
 import FranchiseEntry from 'Series/Franchise/FranchiseEntry';
 import FranchiseLayoutModal from 'Series/Franchise/FranchiseLayoutModal';
 import FranchiseLinks from 'Series/Franchise/FranchiseLinks';
-import { Image, SeriesStatus, Statistics } from 'Series/Series';
+import Series, { Image, SeriesStatus, Statistics } from 'Series/Series';
 import SeriesGenres from 'Series/SeriesGenres';
 import SeriesPoster from 'Series/SeriesPoster';
 import { getSeriesStatusDetails } from 'Series/SeriesStatus';
@@ -98,6 +103,7 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   const executeCommand = useExecuteCommand();
 
   const series = useSingleSeries(seriesId);
+  const { data: detail } = useApiQuery<Series>({ path: `/series/${seriesId}` });
   const { toggleSeriesMonitored, isTogglingSeriesMonitored } =
     useToggleSeriesMonitored(seriesId);
   const { data: allSeries } = useSeriesIndex();
@@ -384,8 +390,10 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
     lastAired,
     shokoUrl,
     needsReview,
-    links = [],
   } = series;
+  // Sonoko: the list leaves out the franchise's relation links and what it waits for; its own resource has them.
+  const links = detail?.links ?? [];
+  const waitingFor = detail?.waitingFor ?? [];
 
   const entries = shownEntries(seasons, direction);
 
@@ -770,6 +778,23 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             {needsReview ? (
               <Alert kind={kinds.WARNING}>
                 {translate('FranchiseNeedsReview')}
+              </Alert>
+            ) : null}
+
+            {waitingFor.length ? (
+              <Alert kind={kinds.INFO}>
+                {translate('FranchiseWaitingForAnidb')}{' '}
+                {waitingFor.map((waiting, index) => (
+                  <span key={waiting.aid}>
+                    {index ? ', ' : null}
+                    <Link to={anidbAnimeUrl(waiting.aid)}>
+                      {translate('FranchiseWaitingAnime', {
+                        relation: relationName(waiting.relation) ?? '',
+                        aid: waiting.aid,
+                      })}
+                    </Link>
+                  </span>
+                ))}
               </Alert>
             ) : null}
 

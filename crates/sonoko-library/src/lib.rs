@@ -22,6 +22,19 @@ use tracing::{info, warn};
 
 pub use sonoko_franchise::{Layout as FranchiseLayout, OverrideAction as Action};
 
+/// A related anime the franchise is waiting for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Waiting {
+    pub aid: i64,
+    /// The entry whose relation names it.
+    pub from_aid: i64,
+    /// As AniDB names it, from `from_aid`'s side: `sequel`, `side_story`, …
+    pub relation: String,
+    /// When Sonoko last asked Shoko to fetch it, if ever.
+    pub requested_at: Option<String>,
+}
+
 #[derive(Debug, Error)]
 pub enum LibraryError {
     #[error(transparent)]
@@ -236,6 +249,28 @@ impl Library {
         let data = EngineData::load(&mut conn).await?;
         let overrides = OverrideSet::load(&mut conn).await?;
         Ok(build(&data, aid, &self.policy, &[], &overrides.global_cuts, &overrides.excluded_for(None)))
+    }
+
+    /// Related anime a franchise would take in once Shoko has them (the engine's `missing`: bible, "waiting for AniDB
+    /// data"), each with the entry that names it, the relation and when Shoko was last asked for it.
+    pub async fn waiting(&self, franchise_id: i64) -> Result<Vec<Waiting>> {
+        let mut conn = self.store.pool().acquire().await?;
+        let Some(franchise) = sonoko_store::franchise_row(&mut conn, franchise_id).await? else { return Ok(Vec::new()) };
+        let data = EngineData::load(&mut conn).await?;
+        let overrides = OverrideSet::load(&mut conn).await?;
+        let policy = self.policy_for(franchise.policy_json.as_deref());
+        let own = overrides.by_franchise.get(&franchise_id).cloned().unwrap_or_default();
+        let layout = build(&data, franchise.anchor_aid, &policy, &own, &overrides.global_cuts, &overrides.excluded_for(Some(franchise_id)));
+        let entries: HashSet<i64> = layout.entries.iter().map(|entry| entry.aid).collect();
+        let mut waiting = Vec::new();
+        for (aid, related_aid, relation) in sonoko_store::all_relations(&mut conn).await? {
+            if entries.contains(&aid) && layout.missing.contains(&related_aid) && !waiting.iter().any(|w: &Waiting| w.aid == related_aid) {
+                let requested_at = sonoko_store::fetch_requested_at(&mut conn, related_aid).await?;
+                waiting.push(Waiting { aid: related_aid, from_aid: aid, relation, requested_at });
+            }
+        }
+        waiting.sort_by_key(|w| w.aid);
+        Ok(waiting)
     }
 
     /// Adds the franchise around an anime.

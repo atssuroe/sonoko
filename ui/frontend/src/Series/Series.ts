@@ -164,6 +164,15 @@ interface Series extends ModelBase {
   needsReview?: boolean;
   shokoUrl?: string | null;
   links?: FranchiseLink[];
+  // Sonoko: related anime the franchise takes in once Shoko has them (on /series/{id} only).
+  waitingFor?: WaitingAnime[];
+}
+
+export interface WaitingAnime {
+  aid: number;
+  fromAid: number;
+  relation: string;
+  requestedAt?: string | null;
 }
 
 export default Series;
