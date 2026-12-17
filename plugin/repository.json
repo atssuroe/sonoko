@@ -5,8 +5,12 @@
     "overview": "Fetches the AniDB anime related to what you import, following only franchise relations (sequel, prequel, side story, parent story, summary, full story), and serves the franchise graph to Sonoko.",
     "authors": "atssuroe",
     "repository_url": "https://github.com/atssuroe/sonoko",
-    "homepage_url": "https://github.com/atssuroe/sonoko#shoko-companion-plugin",
-    "tags": ["anidb", "relations", "sonoko"],
+    "homepage_url": "https://github.com/atssuroe/sonoko/blob/main/docs/plugin.md",
+    "tags": [
+      "anidb",
+      "relations",
+      "sonoko"
+    ],
     "releases": [
       {
         "version": "0.1.0",
@@ -26,6 +30,8 @@
           }
         ]
       }
-    ]
+    ],
+    "icon_url": "https://raw.githubusercontent.com/atssuroe/sonoko/main/docs/assets/logo.png",
+    "thumbnail_url": "https://raw.githubusercontent.com/atssuroe/sonoko/main/docs/assets/social-preview.jpg"
   }
 ]
