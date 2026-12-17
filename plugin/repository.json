@@ -1,0 +1,31 @@
+[
+  {
+    "id": "1be58fcb-d1b3-46e1-a70b-c13b559763e2",
+    "name": "Sonoko",
+    "overview": "Fetches the AniDB anime related to what you import, following only franchise relations (sequel, prequel, side story, parent story, summary, full story), and serves the franchise graph to Sonoko.",
+    "authors": "atssuroe",
+    "repository_url": "https://github.com/atssuroe/sonoko",
+    "homepage_url": "https://github.com/atssuroe/sonoko#shoko-companion-plugin",
+    "tags": ["anidb", "relations", "sonoko"],
+    "releases": [
+      {
+        "version": "0.1.0",
+        "tag": "v0.1.0",
+        "source_revision": "c448aa8e5df38d6c95e624a8d3b478e969371aed",
+        "released_at": "2026-12-17T19:28:25Z",
+        "channel": "Stable",
+        "release_notes": "The first release. See https://github.com/atssuroe/sonoko/releases/tag/v0.1.0",
+        "archives": [
+          {
+            "runtime": "any",
+            "abstraction": "6.0.0",
+            "url": "https://github.com/atssuroe/sonoko/releases/download/v0.1.0/Sonoko-Plugin-v0.1.0-any.zip",
+            "checksum": "sha256:c608feb3d5edfcdded27661efe9fcdb2e5d3404494cb6493645d867a0e90ffb6",
+            "packed_size": 111353,
+            "unpacked_size": 295472
+          }
+        ]
+      }
+    ]
+  }
+]
