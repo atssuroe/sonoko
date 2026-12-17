@@ -1,0 +1,43 @@
+name: live
+
+# Contract tests against real qBittorrent and SABnzbd: Ubuntu's packages (qBittorrent 4.6, SABnzbd 4.2) and the
+# current linuxserver.io images. The adapters' own tests, then a torrent grab hardlinked into a Shoko drop source.
+
+on:
+  push:
+    paths: ["crates/**", "scripts/live-clients.sh", ".github/workflows/live.yml"]
+  pull_request:
+    paths: ["crates/**", "scripts/live-clients.sh", ".github/workflows/live.yml"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  clients:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [apt, docker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Start the clients
+        run: |
+          sudo apt-get update -q
+          scripts/live-clients.sh ${{ matrix.mode }} "$RUNNER_TEMP/live"
+      - name: Test
+        run: |
+          set -a; . "$RUNNER_TEMP/live/live.env"; set +a
+          cargo test -p sonoko-clients --locked --test live -- --nocapture
+          cargo test -p sonoko-api --locked --test downloads live -- --nocapture
+      - name: Client logs
+        if: failure()
+        run: |
+          tail -50 "$RUNNER_TEMP"/live/*.log || true
+          docker logs sonoko-live-qbit 2>&1 | tail -50 || true
+          docker logs sonoko-live-sab 2>&1 | tail -50 || true

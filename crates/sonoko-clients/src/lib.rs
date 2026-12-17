@@ -345,27 +345,38 @@ mod sabnzbd {
 
     use super::*;
 
-    /// `{base}/api?mode=…&output=json`. SABnzbd answers a wrong key with HTTP 200 and `status: false`.
+    /// Reads an answer. SABnzbd 4.2 answers a wrong key with HTTP 403 and the text "API Key Incorrect"; older
+    /// versions with HTTP 200 and `{"status": false, "error": "API Key Incorrect"}`. Both are `Unauthorized`.
+    async fn answer(response: reqwest::Response, mode: &str) -> Result<Value, ClientError> {
+        let status = response.status();
+        if !status.is_success() {
+            let text = response.text().await.unwrap_or_default();
+            if text.to_lowercase().contains("key") {
+                return Err(ClientError::Unauthorized(text.trim().to_string()));
+            }
+            return Err(ClientError::Status { status: status.as_u16(), route: format!("mode={mode}") });
+        }
+        let value: Value =
+            response.json().await.map_err(|error| ClientError::Decode { route: format!("mode={mode}"), detail: error.to_string() })?;
+        if value["status"] == Value::Bool(false)
+            && let Some(error) = value["error"].as_str().filter(|error| error.to_lowercase().contains("key"))
+        {
+            return Err(ClientError::Unauthorized(error.to_string()));
+        }
+        Ok(value)
+    }
+
+    /// `{base}/api?mode=…&output=json`.
     async fn call(http: &reqwest::Client, base: &Url, mode: &str, api_key: Option<&str>) -> Result<Value, ClientError> {
         let mut url = with_slash(base).join("api")?;
         url.query_pairs_mut().append_pair("mode", mode).append_pair("output", "json");
         if let Some(key) = api_key {
             url.query_pairs_mut().append_pair("apikey", key);
         }
-        let response = http.get(url).send().await?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(ClientError::Status { status: status.as_u16(), route: format!("mode={mode}") });
-        }
-        let value: Value =
-            response.json().await.map_err(|error| ClientError::Decode { route: format!("mode={mode}"), detail: error.to_string() })?;
+        let value = answer(http.get(url).send().await?, mode).await?;
         if value["status"] == Value::Bool(false) {
             let error = value["error"].as_str().unwrap_or("refused").to_string();
-            return Err(if error.to_lowercase().contains("key") {
-                ClientError::Unauthorized(error)
-            } else {
-                ClientError::Decode { route: format!("mode={mode}"), detail: error }
-            });
+            return Err(ClientError::Decode { route: format!("mode={mode}"), detail: error });
         }
         Ok(value)
     }
@@ -393,12 +404,7 @@ mod sabnzbd {
             .mime_str("application/x-nzb")
             .expect("a valid MIME type");
         let response = http.post(url).multipart(reqwest::multipart::Form::new().part("name", file)).send().await?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(ClientError::Status { status: status.as_u16(), route: "mode=addfile".into() });
-        }
-        let value: Value =
-            response.json().await.map_err(|error| ClientError::Decode { route: "mode=addfile".into(), detail: error.to_string() })?;
+        let value = answer(response, "addfile").await?;
         if value["status"] == Value::Bool(false) {
             return Err(ClientError::Rejected(format!(
                 "SABnzbd refused the NZB: {}",
@@ -497,16 +503,9 @@ mod sabnzbd {
         for (name, value) in extra {
             url.query_pairs_mut().append_pair(name, value);
         }
-        let response = http.get(url).send().await?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(ClientError::Status { status: status.as_u16(), route: format!("mode={mode}") });
-        }
-        let value: Value =
-            response.json().await.map_err(|error| ClientError::Decode { route: format!("mode={mode}"), detail: error.to_string() })?;
+        let value = answer(http.get(url).send().await?, mode).await?;
         if value["status"] == Value::Bool(false) {
-            let error = value["error"].as_str().unwrap_or("refused").to_string();
-            return Err(if error.to_lowercase().contains("key") { ClientError::Unauthorized(error) } else { ClientError::Rejected(error) });
+            return Err(ClientError::Rejected(value["error"].as_str().unwrap_or("refused").to_string()));
         }
         Ok(value)
     }

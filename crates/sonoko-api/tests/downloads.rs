@@ -840,3 +840,144 @@ async fn an_unknown_queue_item_can_be_mapped_by_hand() {
     assert_eq!(queue["records"][0]["grabState"], "downloading");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── Against a real qBittorrent ──────────────────────────────────────────────
+
+/// A trackerless single-file torrent of `file` (bencoded by hand: info's keys in sorted order).
+fn torrent_of(file: &Path) -> Vec<u8> {
+    use sha1::{Digest, Sha1};
+    fn bytes(out: &mut Vec<u8>, value: &[u8]) {
+        out.extend(format!("{}:", value.len()).bytes());
+        out.extend(value);
+    }
+    let data = std::fs::read(file).unwrap();
+    let piece = 4 * 1024 * 1024;
+    let pieces: Vec<u8> = data.chunks(piece).flat_map(|chunk| Sha1::digest(chunk).to_vec()).collect();
+    let mut out = b"d4:infod".to_vec();
+    bytes(&mut out, b"length");
+    out.extend(format!("i{}e", data.len()).bytes());
+    bytes(&mut out, b"name");
+    bytes(&mut out, file.file_name().unwrap().to_string_lossy().as_bytes());
+    bytes(&mut out, b"piece length");
+    out.extend(format!("i{piece}e").bytes());
+    bytes(&mut out, b"pieces");
+    bytes(&mut out, &pieces);
+    bytes(&mut out, b"private");
+    out.extend(b"i1eee");
+    out
+}
+
+/// The bible's torrent hand-off against a real qBittorrent (`SONOKO_LIVE_QBIT_*`, see `scripts/live-clients.sh`): the
+/// search grabs a torrent whose file is already in qBittorrent's save path, qBittorrent checks it and seeds, and the
+/// hand-off hardlinks it into the Shoko drop source while it keeps seeding.
+#[tokio::test]
+async fn a_live_qbittorrent_grab_is_hardlinked_into_shoko() {
+    let (Ok(url), Ok(user), Ok(pass)) =
+        (std::env::var("SONOKO_LIVE_QBIT_URL"), std::env::var("SONOKO_LIVE_QBIT_USER"), std::env::var("SONOKO_LIVE_QBIT_PASS"))
+    else {
+        eprintln!("skipped: SONOKO_LIVE_QBIT_URL is not set");
+        return;
+    };
+    let base = url::Url::parse(&format!("{}/", url.trim_end_matches('/'))).unwrap();
+    let category = "sonoko-e2e";
+    // Set-up the adapter does not do: the category, and where qBittorrent saves.
+    let http = reqwest::Client::new();
+    let login = http.post(base.join("api/v2/auth/login").unwrap()).form(&[("username", &user), ("password", &pass)]).send().await.unwrap();
+    let cookie = login
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find_map(|value| value.split(';').next().filter(|pair| pair.contains("SID")).map(str::to_string))
+        .unwrap_or_default();
+    let call = |route: &str| http.post(base.join(route).unwrap()).header("cookie", &cookie);
+    call("api/v2/torrents/createCategory").form(&[("category", category), ("savePath", "")]).send().await.unwrap();
+    let save = http.get(base.join("api/v2/app/defaultSavePath").unwrap()).header("cookie", &cookie).send().await.unwrap();
+    let save = PathBuf::from(save.text().await.unwrap().trim());
+
+    let dir = scratch("live-qbit");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    // Hardlinks need one file system: the drop source goes next to qBittorrent's downloads.
+    let drop = save.join(format!("sonoko-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&drop).unwrap();
+    let mut tx = state.store.begin().await.unwrap();
+    let folder = FolderRow { id: 1, name: "Drop".into(), path: drop.display().to_string(), drop_source: true, drop_destination: false };
+    sonoko_store::replace_folders(&mut tx, &[folder]).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let title = format!("[Grp] Kaiju Gakuen - 07 (1080p) {}", std::process::id());
+    let file = save.join(format!("{title}.mkv"));
+    let _ = std::fs::remove_file(&file);
+    video(&file, 60);
+    let torrent = torrent_of(&file);
+    let prowlarr = MockServer::start().await;
+    let release = json!([{ "guid": "live-7", "ageMinutes": 30.0, "size": 1_400_000_000_i64, "indexerId": 2, "indexer": "Example Torrents",
+        "title": title, "downloadUrl": format!("{}/live/download", prowlarr.uri()), "seeders": 50, "leechers": 1, "protocol": "torrent",
+        "categories": [{ "id": 5070 }] }]);
+    for (route, body) in [
+        ("/api/v1/system/status", fixture("prowlarr-v1/system-status.json")),
+        ("/api/v1/indexer", fixture("prowlarr-v1/indexer.json")),
+        ("/api/v1/indexerstatus", "[]".to_string()),
+        ("/api/v1/search", release.to_string()),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&prowlarr)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/live/download"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(torrent))
+        .mount(&prowlarr)
+        .await;
+    assert_eq!(api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": prowlarr.uri(), "apiKey": "pk" }))).await.status, 200);
+    let client = DownloadClientRow {
+        id: 0,
+        name: "qBittorrent".into(),
+        implementation: "QBittorrent".into(),
+        enable: true,
+        priority: 1,
+        remove_completed_downloads: true,
+        remove_failed_downloads: true,
+        settings_json: json!({ "host": base.host_str().unwrap(), "port": base.port().unwrap(), "useSsl": false, "urlBase": "",
+            "username": user, "tvCategory": category, "contentLayout": 1 })
+        .to_string(),
+        secrets_enc: Some(state.secrets.seal(&json!({ "password": pass }).to_string())),
+        tags_json: "[]".into(),
+    };
+    state.store.save_download_client(&client).await.unwrap().unwrap();
+
+    let done = command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [107] })).await;
+    assert!(done["message"].as_str().unwrap().contains("grabbed"), "{done}");
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    let mut placed = None;
+    for _ in 0..60 {
+        command(&state, json!({ "name": "ClientPoll" })).await;
+        settle(&state).await;
+        let now = state.store.grab(grab.id).await.unwrap().unwrap();
+        assert_ne!(now.state, "failed", "{now:?}");
+        if now.state == "placed" {
+            placed = Some(now);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    let placed = placed.expect("the grab was not placed");
+    assert!(placed.seeding, "{placed:?}");
+    let link = PathBuf::from(&placed.placed_paths[0]);
+    assert!(link.starts_with(&drop) && link.file_name().unwrap().to_string_lossy().ends_with(".mkv"), "{link:?}");
+    assert_eq!(link.parent().unwrap().file_name().unwrap().to_string_lossy(), format!("{} {title}", grab.id), "no .mkv on the folder");
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(std::fs::metadata(&link).unwrap().ino(), std::fs::metadata(&file).unwrap().ino(), "hardlinked, not copied or moved");
+    assert_eq!(episode_status(&state, series, 107).await, "grabbed");
+
+    call("api/v2/torrents/delete")
+        .form(&[("hashes", placed.info_hash.clone().unwrap()), ("deleteFiles", "true".into())])
+        .send()
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&drop);
+    let _ = std::fs::remove_dir_all(&dir);
+}

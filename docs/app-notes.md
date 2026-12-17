@@ -283,3 +283,16 @@ duplicate, late or reordered events are harmless.
 - **Payload extras:** `downloadId` is the torrent hash in capitals (as Sonarr sends it) or the SABnzbd job ID;
   `episodeFile.path` is where Sonoko placed the file in Shoko's drop source. Images point at Sonoko's own
   `/MediaCover` addresses, which only work inside the network.
+
+## Live client tests
+
+- **Running them here:** `scripts/live-clients.sh apt /tmp/live`, then `set -a; . /tmp/live/live.env; set +a` and
+  `cargo test -p sonoko-clients --test live` (and `-p sonoko-api --test downloads live`). `scripts/live-clients.sh
+  stop /tmp/live` stops them. Without the variables the tests print "skipped" and pass.
+- **Same machine:** the tests write files into qBittorrent's default save path, so qBittorrent must see the same
+  paths (the Docker mode mounts `/downloads` at `/downloads`). The end-to-end test puts its drop source there too,
+  because hardlinks need one file system.
+- **Ubuntu's `sabnzbdplus`** needs the Python its `sabctools` module was built for (3.12 on 24.04); the script picks
+  an interpreter that can import it.
+- **qBittorrent's password** is written into its config as PBKDF2 (as qBittorrent stores it), so no temporary
+  password has to be read from its log.

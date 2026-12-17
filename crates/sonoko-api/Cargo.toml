@@ -39,6 +39,7 @@ tracing.workspace = true
 sqlx.workspace = true
 zip = { workspace = true, features = ["deflate"] }
 futures-util.workspace = true
+sha1.workspace = true
 reqwest.workspace = true
 tokio-tungstenite.workspace = true
 tower.workspace = true

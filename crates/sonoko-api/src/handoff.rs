@@ -61,8 +61,13 @@ pub fn to_shoko(maps: &[PathMapRow], local: &Path) -> String {
         .map_or(text, |(_, remote)| remote)
 }
 
-/// A folder name safe on every file system.
+/// A folder name safe on every file system. A video extension is dropped (a single-file release's title is often
+/// its file name), so the folder does not look like a video.
 fn safe_name(text: &str) -> String {
+    let text = match text.rsplit_once('.') {
+        Some((stem, extension)) if VIDEO_EXTENSIONS.contains(&extension.to_lowercase().as_str()) => stem,
+        _ => text,
+    };
     let cleaned: String = text
         .chars()
         .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c })
@@ -440,6 +445,8 @@ mod tests {
         assert_eq!(to_local(&maps, "download_client", Some(3), "/downloads/x.mkv"), PathBuf::from("/downloads/x.mkv"));
         assert_eq!(to_shoko(&maps, Path::new("/data/anime/drop/7 Show/x.mkv")), "/mnt/anime/drop/7 Show/x.mkv");
         assert_eq!(safe_name("12 [Grp] Show: Part 2? - 05"), "12 [Grp] Show Part 2 - 05");
+        assert_eq!(safe_name("10 [SubsPlease] Show - 03 (1080p) [AD5FF547].mkv"), "10 [SubsPlease] Show - 03 (1080p) [AD5FF547]");
+        assert_eq!(safe_name("3 Show.S01E03.1080p.WEB.H264-VARYG"), "3 Show.S01E03.1080p.WEB.H264-VARYG");
     }
 
     #[test]

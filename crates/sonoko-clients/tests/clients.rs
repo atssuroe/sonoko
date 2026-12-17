@@ -28,6 +28,14 @@ async fn sabnzbd_reports_its_version_and_whether_the_category_exists() {
         .respond_with(json("sabnzbd-4/get-cats.json"))
         .mount(&server)
         .await;
+    // SABnzbd 4.2 (as a live test found): HTTP 403 with plain text.
+    Mock::given(method("GET"))
+        .and(path("/sabnzbd/api"))
+        .and(query_param("mode", "get_cats"))
+        .and(query_param("apikey", "sab42-wrong"))
+        .respond_with(ResponseTemplate::new(403).set_body_string("API Key Incorrect"))
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path("/sabnzbd/api"))
         .and(query_param("mode", "get_cats"))
@@ -40,7 +48,9 @@ async fn sabnzbd_reports_its_version_and_whether_the_category_exists() {
     assert_eq!((ok.version.as_str(), ok.category_exists), ("4.4.1", true));
     let missing = ClientSettings::Sabnzbd { base: base.clone(), api_key: "sab-key".into(), category: "anime".into() }.test().await.unwrap();
     assert!(!missing.category_exists);
-    let wrong = ClientSettings::Sabnzbd { base, api_key: "nope".into(), category: "sonoko".into() }.test().await;
+    let wrong = ClientSettings::Sabnzbd { base: base.clone(), api_key: "nope".into(), category: "sonoko".into() }.test().await;
+    assert!(matches!(wrong, Err(ClientError::Unauthorized(ref message)) if message == "API Key Incorrect"), "{wrong:?}");
+    let wrong = ClientSettings::Sabnzbd { base, api_key: "sab42-wrong".into(), category: "sonoko".into() }.test().await;
     assert!(matches!(wrong, Err(ClientError::Unauthorized(ref message)) if message == "API Key Incorrect"), "{wrong:?}");
 }
 

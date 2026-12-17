@@ -313,13 +313,12 @@ episodes (`05.5`) after their regular episode, which needs AniDB's special place
 5. In a browser against the binary with fake Prowlarr and SABnzbd (checked by hand with Playwright): an interactive
    grab reaches the queue, downloads, and lands in the drop source; the episode row and History show it; a queue
    item is removed through Sonarr's dialog; Blocklist, Duplicates and the hand-off options work. No script errors.
-6. **Not yet done:** the bible's contract tests against real SABnzbd 4/5 and qBittorrent 4.6/5 containers (the
-   adapters are tested against fixtures written from each API's documentation), and a live Shoko: the hand-off has
-   not met a real `release:saved`.
+6. **Since done (see "Live download clients" below):** contract tests against a real qBittorrent and SABnzbd.
+   **Not yet done:** a live Shoko: the hand-off has not met a real `release:saved`.
 
 **Not in M4** (deferred on purpose, then done in the follow-ups below): RSS sync and re-search on delete; choosing
 files inside a multi-file torrent; mapping an unknown queue item by hand. The internal event bus and
-`/api/v3/ws` came after (below). Still not done: Connect notifications.
+`/api/v3/ws` came after (below), then Connect notifications.
 
 ## After M4: automatic grabbing, torrent files, unknown items
 
@@ -419,3 +418,34 @@ files inside a multi-file torrent; mapping an unknown queue item by hand. The in
    franchise, the AniDB episode and the Shoko file (`tests/downloads.rs`).
 3. In the browser against the binary: a webhook and a Discord connection added through Settings > Connect, their test
    messages received, and a search's grab sent to both.
+
+## Live download clients
+
+**Scope**
+
+- **Contract tests** against the real programs, run when their addresses are set and skipped otherwise
+  (`crates/sonoko-clients/tests/live.rs`): the connection test (a wrong password or API key, a missing category), adding
+  a multi-file torrent whose files are already there (qBittorrent checks and seeds it), its files and choosing them,
+  a duplicate refused, a magnet waiting for metadata, removal with the data; an NZB queued under Sonoko's name, a
+  non-NZB refused, removal.
+- **End to end** (`crates/sonoko-api/tests/downloads.rs`, `a_live_qbittorrent_grab_is_hardlinked_into_shoko`): an
+  episode search grabs a real `.torrent`, qBittorrent finishes it, and the hand-off hardlinks the file into the drop
+  source while it keeps seeding.
+- **`scripts/live-clients.sh apt|docker <dir>`** starts both clients (Ubuntu's packages, or the linuxserver.io images)
+  and writes the variables the tests read. The `live` workflow runs both ways, on changes to `crates/` and weekly.
+
+**What the real clients showed**
+
+- SABnzbd 4.2 answers a wrong API key with HTTP 403 and the text `API Key Incorrect`, not the JSON error the fixture
+  had. Sonoko reported "the client answered HTTP 403" and flagged the host field; it now reports the key.
+- A single-file torrent's release title ends in `.mkv`, and the drop-source folder named after it did too. The folder
+  name now drops a video extension.
+
+**Gate**
+
+1. fmt, clippy and the workspace tests pass in CI.
+2. Here, against qBittorrent 4.6.3 and SABnzbd 4.2.2 (Ubuntu 24.04's packages): the contract tests and the end-to-end
+   test pass. In the smoke app, a search grabbed a torrent to the real qBittorrent and it was hardlinked into the
+   drop source.
+3. In CI, the `live` workflow passes for Ubuntu's packages and the current images.
+4. **Not yet done:** SABnzbd finishing a download (it needs a news server), and a live Shoko.
