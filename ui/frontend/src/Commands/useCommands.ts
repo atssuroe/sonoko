@@ -48,8 +48,12 @@ export const useExecuteCommand = () => {
     path: '/command',
     mutationOptions: {
       onSuccess: (newCommand: Command) => {
+        // Sonoko: a fast command can finish, and its update arrive over SignalR, before this answer does; keep the
+        // newer state.
         queryClient.setQueryData<Command[]>(['/command'], (oldCommands = []) =>
-          addOrUpdateQueryClientItem(oldCommands, newCommand, 'id')
+          oldCommands.some((command) => command.id === newCommand.id)
+            ? oldCommands
+            : addOrUpdateQueryClientItem(oldCommands, newCommand, 'id')
         );
       },
     },
@@ -81,7 +85,21 @@ export const useExecuteCommand = () => {
       const executeWithCallback = (commandBody: NewCommandBody) => {
         mutate(commandBody, {
           onSuccess: (command) => {
-            if (commandFinished) {
+            if (!commandFinished) {
+              return;
+            }
+
+            // Sonoko: it may have finished already (see above).
+            const current = queryClient
+              .getQueryData<Command[]>(['/command'])
+              ?.find((existing) => existing.id === command.id);
+
+            if (
+              current &&
+              (current.status === 'completed' || current.status === 'failed')
+            ) {
+              commandFinished(current);
+            } else {
               commandFinishedCallbacks[command.id] = commandFinished;
             }
           },
@@ -90,7 +108,7 @@ export const useExecuteCommand = () => {
 
       executeWithCallback(body);
     },
-    [mutate]
+    [mutate, queryClient]
   );
 
   return executeCommand;
@@ -182,11 +200,10 @@ export const useUpdateCommand = () => {
   const queryClient = useQueryClient();
 
   return (command: Command) => {
-    queryClient.setQueryData<Command[]>(['/command'], (oldCommands = []) => {
-      return oldCommands.map((existingCommand) =>
-        existingCommand.id === command.id ? command : existingCommand
-      );
-    });
+    // Sonoko: add it when the update arrives before the answer to the request that started it.
+    queryClient.setQueryData<Command[]>(['/command'], (oldCommands = []) =>
+      addOrUpdateQueryClientItem(oldCommands, command, 'id')
+    );
 
     // Show command message for user feedback
     showCommandMessage(command);

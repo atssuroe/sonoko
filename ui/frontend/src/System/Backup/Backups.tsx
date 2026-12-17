@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import CommandNames from 'Commands/CommandNames';
 import { useCommandExecuting, useExecuteCommand } from 'Commands/useCommands';
 import Alert from 'Components/Alert';
@@ -15,7 +15,7 @@ import usePrevious from 'Helpers/Hooks/usePrevious';
 import { icons, kinds } from 'Helpers/Props';
 import translate from 'Utilities/String/translate';
 import BackupRow from './BackupRow';
-import RestoreBackupModal from './RestoreBackupModal';
+// Sonoko: no restore from the app (see BackupRow).
 import useBackups from './useBackups';
 
 const columns: Column[] = [
@@ -52,8 +52,6 @@ function Backups() {
 
   const isBackupExecuting = useCommandExecuting(CommandNames.Backup);
 
-  const [isRestoreModalOpen, setIsRestoreModalOpen] = useState(false);
-
   const wasBackupExecuting = usePrevious(isBackupExecuting);
   const hasBackups = !!items.length;
   const noBackups = !items.length && !isFetching && !error;
@@ -63,14 +61,6 @@ function Backups() {
       name: CommandNames.Backup,
     });
   }, [executeCommand]);
-
-  const handleRestorePress = useCallback(() => {
-    setIsRestoreModalOpen(true);
-  }, []);
-
-  const handleRestoreModalClose = useCallback(() => {
-    setIsRestoreModalOpen(false);
-  }, []);
 
   useEffect(() => {
     if (wasBackupExecuting && !isBackupExecuting) {
@@ -89,15 +79,6 @@ function Backups() {
           iconName={icons.BACKUP}
           isSpinning={isBackupExecuting}
           onPress={handleBackupPress}
-        />
-
-        <ToolbarItem
-          id="restore-backup"
-          priority={1}
-          groupId="left"
-          label={translate('RestoreBackup')}
-          iconName={icons.RESTORE}
-          onPress={handleRestorePress}
         />
       </PageToolbar>
 
@@ -136,11 +117,6 @@ function Backups() {
           </Table>
         ) : null}
       </PageContentBody>
-
-      <RestoreBackupModal
-        isOpen={isRestoreModalOpen}
-        onModalClose={handleRestoreModalClose}
-      />
     </PageContent>
   );
 }

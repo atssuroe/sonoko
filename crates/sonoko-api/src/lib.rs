@@ -117,6 +117,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/downloadclient/schema", get(integrations::client_schema))
         .route("/api/v3/downloadclient/test", post(integrations::test_client))
         .route("/api/v3/downloadclient/testall", post(integrations::test_all_clients))
+        .route("/api/v3/downloadclient/bulk", put(integrations::edit_clients).delete(integrations::delete_clients))
         .route(
             "/api/v3/downloadclient/{id}",
             get(integrations::get_client).put(integrations::edit_client).delete(integrations::delete_client),
@@ -149,7 +150,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/tag/{id}", put(app::edit_tag).delete(app::delete_tag))
         .route("/api/v3/customFilter", get(app::custom_filters).post(app::add_custom_filter))
         .route("/api/v3/customFilter/{id}", put(app::edit_custom_filter).delete(app::delete_custom_filter))
-        .route("/api/v3/qualitydefinition", get(profiles::list_definitions))
+        .route("/api/v3/qualitydefinition", get(profiles::list_definitions).put(profiles::edit_definitions))
         .route("/api/v3/qualitydefinition/limits", get(profiles::definition_limits))
         .route("/api/v3/qualitydefinition/update", put(profiles::edit_definitions))
         .route("/api/v3/qualitydefinition/{id}", get(profiles::get_definition).put(profiles::edit_definition))

@@ -571,6 +571,15 @@ async fn test_client_row(state: &AppState, row: &DownloadClientRow) -> Result<so
 pub struct SaveQuery {
     #[serde(default)]
     force_save: bool,
+    /// What Sonarr's UI sends when the same settings are saved again after a failed test.
+    #[serde(default)]
+    skip_testing: bool,
+}
+
+impl SaveQuery {
+    fn force(&self) -> bool {
+        self.force_save || self.skip_testing
+    }
 }
 
 async fn save_client(state: &AppState, id: i64, body: &Value, force: bool) -> Result<DownloadClientRow, ApiError> {
@@ -604,7 +613,7 @@ pub async fn add_client(
     Query(query): Query<SaveQuery>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
-    let row = save_client(&state, 0, &body, query.force_save).await?;
+    let row = save_client(&state, 0, &body, query.force()).await?;
     Ok((StatusCode::CREATED, Json(client_resource(&state, &row))).into_response())
 }
 
@@ -614,7 +623,7 @@ pub async fn edit_client(
     Query(query): Query<SaveQuery>,
     Json(body): Json<Value>,
 ) -> Result<Response, ApiError> {
-    let row = save_client(&state, id, &body, query.force_save).await?;
+    let row = save_client(&state, id, &body, query.force()).await?;
     Ok((StatusCode::ACCEPTED, Json(client_resource(&state, &row))).into_response())
 }
 
@@ -625,6 +634,61 @@ pub async fn delete_client(State(state): State<AppState>, Path(id): Path<i64>) -
     } else {
         Err(ApiError::not_found())
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientBulk {
+    ids: Vec<i64>,
+    enable: Option<bool>,
+    priority: Option<i64>,
+    remove_completed_downloads: Option<bool>,
+    remove_failed_downloads: Option<bool>,
+    tags: Option<Vec<i64>>,
+    /// add | remove | replace
+    apply_tags: Option<String>,
+}
+
+/// `PUT /downloadclient/bulk`: the Manage Clients dialog.
+pub async fn edit_clients(State(state): State<AppState>, Json(body): Json<ClientBulk>) -> Result<Response, ApiError> {
+    if let Some(priority) = body.priority
+        && !(1..=50).contains(&priority)
+    {
+        return Err(validation_failure("priority", "The priority is between 1 and 50"));
+    }
+    let mut changed = Vec::new();
+    for mut row in state.store.download_clients().await?.into_iter().filter(|row| body.ids.contains(&row.id)) {
+        row.enable = body.enable.unwrap_or(row.enable);
+        row.priority = body.priority.unwrap_or(row.priority);
+        row.remove_completed_downloads = body.remove_completed_downloads.unwrap_or(row.remove_completed_downloads);
+        row.remove_failed_downloads = body.remove_failed_downloads.unwrap_or(row.remove_failed_downloads);
+        if let Some(tags) = &body.tags {
+            let mut now: Vec<i64> = serde_json::from_str(&row.tags_json).unwrap_or_default();
+            match body.apply_tags.as_deref() {
+                Some("remove") => now.retain(|tag| !tags.contains(tag)),
+                Some("replace") => now = tags.clone(),
+                _ => now.extend(tags.iter().filter(|tag| !now.contains(tag)).copied().collect::<Vec<_>>()),
+            }
+            row.tags_json = json!(now).to_string();
+        }
+        state.store.save_download_client(&row).await?;
+        changed.push(client_resource(&state, &row));
+    }
+    let _ = state.jobs.run_task_now("CheckHealth").await;
+    Ok((StatusCode::ACCEPTED, Json(json!(changed))).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct IdList {
+    ids: Vec<i64>,
+}
+
+pub async fn delete_clients(State(state): State<AppState>, Json(body): Json<IdList>) -> Result<Json<Value>, ApiError> {
+    for id in body.ids {
+        state.store.delete_download_client(id).await?;
+    }
+    let _ = state.jobs.run_task_now("CheckHealth").await;
+    Ok(Json(json!({})))
 }
 
 /// `POST /downloadclient/test`: tests a client as the form holds it, without saving.
@@ -793,7 +857,7 @@ pub async fn add_path_map(
     Query(query): Query<SaveQuery>,
     Json(body): Json<PathMapBody>,
 ) -> Result<Response, ApiError> {
-    let map = save_path_map(&state, 0, body, query.force_save).await?;
+    let map = save_path_map(&state, 0, body, query.force()).await?;
     Ok((StatusCode::CREATED, Json(path_map_resource(&map))).into_response())
 }
 
@@ -806,7 +870,7 @@ pub async fn edit_path_map(
     if !state.store.path_maps().await?.iter().any(|map| map.id == id) {
         return Err(ApiError::not_found());
     }
-    let map = save_path_map(&state, id, body, query.force_save).await?;
+    let map = save_path_map(&state, id, body, query.force()).await?;
     Ok((StatusCode::ACCEPTED, Json(path_map_resource(&map))).into_response())
 }
 

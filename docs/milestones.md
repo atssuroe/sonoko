@@ -11,7 +11,7 @@ the intended plan differs.
 | **M0** | Workspace, Shoko adapter, schema, initial mirror, live sync, server shell | **Done** |
 | **M1** | Franchise engine (pure, golden-file tests first), franchises in the database, the Sonarr-shaped series / episode API and a small read-only franchise view | **Done** |
 | **UI** | Port of Sonarr's React UI onto the series / episode API: library, franchise page, add flow with layout preview | **Done**, with the Layout editor |
-| M2 | Settings in the app (Shoko, Prowlarr, clients, path maps; secrets encrypted), quality profiles and custom formats imported from Sonarr, the job table and worker lanes | |
+| **M2** | Settings in the app (Shoko, Prowlarr, clients, path maps; secrets encrypted), quality profiles and custom formats imported from Sonarr, the job table and worker lanes | **Done** |
 | M3 | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | |
 | M4 | SABnzbd and qBittorrent, hand-off into Shoko folders, verification via `release:saved`, queue, history, duplicates | |
 
@@ -145,3 +145,57 @@ editor lists and removes them); drag and drop in the Layout editor; the monitori
 monitoring; Calendar, Activity, Wanted, the other Settings pages and System's Tasks, Logs and Updates (they come
 back with their backends in M2–M4); renaming Sonarr's "Series" wording to "Franchise" across the UI; posters other
 than the lead anime's, and fanart.
+
+## M2: Settings, profiles and jobs
+
+**Scope**
+
+- **Secrets and settings in the database** (migration `0004_settings`): API keys and passwords sealed with
+  AES-256-GCM under `SONOKO_SECRET_KEY` (else a generated `secret.key`, with a health notice) and never sent back
+  (`********`). The Shoko connection moves out of `config.yaml` (moved automatically at start) to `/config/shoko`,
+  which reconnects at once when saved (`ShokoLink`), and has a test route.
+- **Jobs** (`sonoko-jobs`, migrations `0005_jobs`, `0007_job_held_key`): every background job is a row, run in the
+  bible's lanes at their concurrency, de-duplicated while waiting, retried with back-off (30 s to 1 h, 8 attempts),
+  and put back in the queue after a restart. Scheduled tasks (`/system/task`, intervals editable): Shoko full
+  re-sync (daily at 04:00 UTC, run inside the connected service), Housekeeping, Database backup (weekly, keep 4),
+  Indexer status refresh and Check health (15 min). Commands are jobs. Backups are listed, downloaded and deleted
+  under `/system/backup`.
+- **Decision data** (`sonoko-decision`, pure; migration `0006_profiles`): the quality ladder (Sonarr's IDs and sizes
+  in the bible's order), quality, release and delay profiles with Sonarr's validation, custom formats with Sonarr's
+  eight condition kinds plus the bible's `anidb_group_in` and `group_crc_known`, and the bible's ten default custom
+  formats. Served on Sonarr's routes; franchises take a `qualityProfileId`.
+- **Integrations**: `sonoko-prowlarr` (status, indexers, back-off) behind `/config/prowlarr` and the read-only
+  `/indexer` list with Sonoko's per-indexer settings; `sonoko-clients` (SABnzbd and qBittorrent connection tests)
+  behind `/downloadclient` in Sonarr's provider shape, tested before saving; `/pathmap` with the bible's real-path
+  check; `sonoko-sonarr` behind `POST /config/sonarr/import`, the one-time import of tags, definitions, custom
+  formats, profiles and clients.
+- **UI**: Sonarr's Profiles, Quality, Custom Formats, Download Clients (with Sonoko's path maps instead of remote path
+  mappings), Tasks and Backups pages, routed again; new Shoko, Indexers (Prowlarr) and General (API key, Sonarr
+  import) pages; the settings index and sidebar list them.
+
+**Gate** (all must pass)
+
+1. fmt, clippy and the workspace tests pass in CI, and the `ui` workflow passes.
+2. Secrets are sealed and never returned; the Shoko settings move from `config.yaml` and reconnect when saved
+   (`sonoko-store` and `sonoko-api` tests, `tests/settings.rs`).
+3. Jobs dedupe, retry with the bible's back-off, respect lane concurrency, survive a restart, and scheduled tasks
+   run and record their runs (`sonoko-jobs` tests, `tests/jobs.rs`).
+4. Profiles and custom formats follow Sonarr's shapes and rules; a TRaSH export imports as it is
+   (`sonoko-decision` tests, `tests/profiles.rs`).
+5. Prowlarr, SABnzbd, qBittorrent and Sonarr are read through their adapters against fixtures; clients are tested
+   before saving and path maps checked with real folders and files (`tests/integrations.rs`, `tests/import.rs`).
+6. In a browser against the binary, with fake Prowlarr, SABnzbd and Sonarr services (checked by hand with
+   Playwright): the Shoko page refuses missing credentials and reports a failed test, saves and masks the key;
+   Prowlarr tests, saves and lists its indexers, and an indexer setting saves; a SABnzbd client is added through
+   Sonarr's dialog; a client path map saves, and a wrong one shows the server's reason; a quality profile, a quality
+   definition and a custom format are edited and saved; the Sonarr import reports what it copied; a task runs
+   from Tasks; a backup is made from Backups. No failed requests other than the refusals provoked, and no script
+   errors.
+7. **Not yet done: try it against a live Shoko, Prowlarr, SABnzbd, qBittorrent and Sonarr.** Their fixtures were
+   written from each project's source or API definition, not recorded.
+
+**Not in M2** (deferred on purpose): searching, grabbing and the decision checks themselves (M3); adding to,
+polling and removing from download clients, and the hand-off (M4); restoring a backup from the app (stop Sonoko and
+copy the file over `sonoko.db`); importing from a Sonarr backup file (the import reads Sonarr's API); the scheduled
+tasks' times follow UTC, not `TZ`; the internal event bus and `/api/v3/ws`; Connect (webhook and Discord); the
+bible's forms login with bcrypt (sign-in is still with the API key).

@@ -47,6 +47,9 @@ async fn quality_definitions_follow_the_bibles_ladder_and_save_sizes() {
     let bd = position("Bluray-1080p");
     changed[bd]["title"] = json!("BD 1080p");
     changed[bd]["minSize"] = json!(10);
+    // Sonarr's Quality page saves every row with PUT /qualitydefinition; older UIs use /qualitydefinition/update.
+    let saved = api(&state, "PUT", "/api/v3/qualitydefinition", Some(json!(changed))).await;
+    assert_eq!(saved.status, StatusCode::ACCEPTED);
     let saved = api(&state, "PUT", "/api/v3/qualitydefinition/update", Some(json!(changed))).await;
     assert_eq!(saved.status, StatusCode::ACCEPTED);
     let one = api(&state, "GET", &format!("/api/v3/qualitydefinition/{}", bd + 1), None).await.body;

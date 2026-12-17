@@ -57,6 +57,14 @@ function ScheduledTaskRow({
   const { lastExecutionTime, nextExecutionTime } = useMemo(() => {
     const isDisabled = interval === 0;
 
+    // Sonoko: a task that never ran has no last execution.
+    if (!lastExecution) {
+      return {
+        lastExecutionTime: '-',
+        nextExecutionTime: isDisabled ? '-' : moment(nextExecution).fromNow(),
+      };
+    }
+
     if (showRelativeDates && time) {
       return {
         lastExecutionTime: moment(lastExecution).fromNow(),

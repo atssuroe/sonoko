@@ -171,6 +171,20 @@ async fn download_clients_are_tested_before_saving_and_keep_their_secrets() {
     assert_eq!(unhealthy.len(), 1, "{health}");
     assert!(unhealthy[0].starts_with("qBittorrent: "));
 
+    // The Manage Clients dialog, and Sonarr's "save anyway" (skipTesting).
+    let bulk =
+        api(&state, "PUT", "/api/v3/downloadclient/bulk", Some(json!({ "ids": [id], "enable": false, "tags": [3], "applyTags": "add" })))
+            .await;
+    assert_eq!((bulk.body[0]["enable"].as_bool(), bulk.body[0]["tags"].clone()), (Some(false), json!([3])));
+    let mut broken = schema[1].clone();
+    broken["name"] = json!("Other qBit");
+    set_field(&mut broken, "port", json!(9));
+    assert_eq!(api(&state, "POST", "/api/v3/downloadclient", Some(broken.clone())).await.status, StatusCode::BAD_REQUEST);
+    let anyway = api(&state, "POST", "/api/v3/downloadclient?skipTesting=true", Some(broken)).await;
+    assert_eq!(anyway.status, StatusCode::CREATED);
+    let other = anyway.body["id"].as_i64().unwrap();
+    assert_eq!(api(&state, "DELETE", "/api/v3/downloadclient/bulk", Some(json!({ "ids": [other] }))).await.status, StatusCode::OK);
+
     assert_eq!(api(&state, "DELETE", &format!("/api/v3/downloadclient/{id}"), None).await.status, StatusCode::OK);
     let unsupported =
         api(&state, "POST", "/api/v3/downloadclient", Some(json!({ "name": "x", "implementation": "Transmission", "fields": [] }))).await;

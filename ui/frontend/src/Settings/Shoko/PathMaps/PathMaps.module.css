@@ -1,0 +1,54 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.pathMap {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+
+  margin-bottom: 10px;
+  height: 30px;
+  border-bottom: 1px solid var(--borderColor);
+  line-height: 30px;
+}
+
+.client {
+  @add-mixin truncate;
+
+  flex: 0 1 200px;
+}
+
+.path {
+  @add-mixin truncate;
+
+  flex: 0 1 400px;
+}
+
+.checked {
+  flex: 0 0 24px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex: 1 0 auto;
+  padding-right: 10px;
+}
+
+.addRow {
+  composes: addRow from 'Settings/Settings.module.css';
+
+  margin-top: 10px;
+}
+
+.hint {
+  margin-top: 10px;
+  color: var(--inkMuted);
+  font-size: 13px;
+}

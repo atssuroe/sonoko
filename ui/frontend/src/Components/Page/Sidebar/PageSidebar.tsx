@@ -51,7 +51,8 @@ interface SidebarGroup {
   items: SidebarItem[];
 }
 
-// Sonoko keeps the pages it has a job for: franchises, adding them, tags, the UI settings and the status page.
+// Sonoko keeps the pages it has a job for: franchises, adding them, the settings M2 brought back, and System's status,
+// tasks and backups.
 const GROUPS: SidebarGroup[] = [
   {
     label: () => translate('Media'),
@@ -82,7 +83,20 @@ const GROUPS: SidebarGroup[] = [
         title: () => translate('Settings'),
         to: '/settings',
         children: [
+          { title: () => translate('Shoko'), to: '/settings/shoko' },
+          { title: () => translate('Profiles'), to: '/settings/profiles' },
+          { title: () => translate('Quality'), to: '/settings/quality' },
+          {
+            title: () => translate('CustomFormats'),
+            to: '/settings/customformats',
+          },
+          { title: () => translate('Indexers'), to: '/settings/indexers' },
+          {
+            title: () => translate('DownloadClients'),
+            to: '/settings/downloadclients',
+          },
           { title: () => translate('Tags'), to: '/settings/tags' },
+          { title: () => translate('General'), to: '/settings/general' },
           { title: () => translate('Ui'), to: '/settings/ui' },
         ],
       },
@@ -96,6 +110,8 @@ const GROUPS: SidebarGroup[] = [
             to: '/system/status',
             statusComponent: HealthStatus,
           },
+          { title: () => translate('Tasks'), to: '/system/tasks' },
+          { title: () => translate('Backup'), to: '/system/backup' },
         ],
       },
     ],

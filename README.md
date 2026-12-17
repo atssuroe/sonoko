@@ -16,6 +16,7 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested; not yet run against a live Shoko) |
 | Sonoko app: M1, franchise engine and view | **Done**: groups the mirror into franchises, serves them as Sonarr-shaped series, and has a read-only view (fixture-tested) |
 | Sonoko app: Sonarr UI port (`ui/`) | **Done**: Sonarr's web UI for the franchise library, franchise pages, the layout editor and adding franchises ([milestones](docs/milestones.md)) |
+| Sonoko app: M2, settings, profiles and jobs | **Done**: Shoko, Prowlarr, download clients and path maps set in the app (secrets sealed), quality and release profiles, custom formats, the Sonarr import, and the job queue with scheduled tasks and backups (fixture-tested; no live services yet) |
 
 ## Sonoko app
 
@@ -67,7 +68,15 @@ Send the key from `config.yaml` as `X-Api-Key` (or `?apikey=`).
 | `POST /api/v3/series` | Add the franchise around an anime: `{"aid": 1234, "monitorNewEntries": "all"}` (`all`, `main_only` or `none`) |
 | `PUT /api/v3/series/{id}` (or `PUT /api/v3/series` with the id in the body), `DELETE /api/v3/series/{id}` | Monitoring, title override, sort direction, season monitoring, tags; remove (files are never touched) |
 | `PUT /api/v3/series/{id}/season`, `PUT`/`DELETE /api/v3/series/editor` | One entry's monitoring; monitoring, tags or removal for several franchises |
-| `POST /api/v3/command`, `GET /api/v3/command` | `{"name": "RefreshSeries", "seriesId": 1}` re-reads a franchise from Shoko and recomputes it (no id: recompute all) |
+| `POST /api/v3/command`, `GET /api/v3/command`, `DELETE /api/v3/command/{id}` | Queue a job: `{"name": "RefreshSeries", "seriesId": 1}`, or a task's name (`ShokoFullResync`, `Housekeeping`, `Backup`, `RefreshIndexers`, `CheckHealth`); list; cancel a queued one |
+| `GET /api/v3/system/task`, `PUT /api/v3/system/task/{id}` | Scheduled tasks; `{"interval": 60, "enabled": true}` changes one |
+| `GET /api/v3/system/backup`, `DELETE /api/v3/system/backup/{id}`, `GET /backup/{kind}/{file}` | Database backups (the download needs the session cookie) |
+| `GET`/`PUT /api/v3/config/shoko`, `POST /api/v3/config/shoko/test` | The Shoko connection; secrets read as `********` |
+| `GET`/`PUT /api/v3/config/prowlarr`, `POST /api/v3/config/prowlarr/test`, `GET /api/v3/indexer`, `PUT /api/v3/indexer/{id}` | Prowlarr, its indexers (read-only), and Sonoko's settings for each |
+| `/api/v3/downloadclient` (+ `/schema`, `/test`, `/testall`, `/bulk`) | SABnzbd and qBittorrent, in Sonarr's shape; tested before saving unless `?forceSave=true` |
+| `/api/v3/pathmap` | Path maps `{service, downloadClientId, remotePath, localPath}`, checked with real paths before saving |
+| `/api/v3/qualitydefinition`, `/api/v3/qualityprofile`, `/api/v3/customformat`, `/api/v3/releaseprofile`, `/api/v3/delayprofile` | Sonarr's profile and custom format routes, schemas included |
+| `POST /api/v3/config/sonarr/import` | `{"url": "http://sonarr:8989", "apiKey": "…"}`: copies Sonarr's tags, profiles, custom formats and clients |
 | `GET /api/v3/series/lookup?term=`, `GET /api/v3/series/preview?aid=` | Find anime (the mirror, then AniDB through Shoko); the layout an anime would get |
 | `POST /api/v3/series/{id}/recompute` | Recompute a franchise now |
 | `GET`/`POST /api/v3/series/{id}/override`, `DELETE /api/v3/override/{id}` | Layout overrides: `{"aid": 12, "action": {"hide": {}}}`, `order`, `main_line`, `merge_display`, `pin`, `detach`, `cut_edge`, `title` |

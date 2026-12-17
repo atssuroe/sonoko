@@ -1,0 +1,52 @@
+.testRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  margin-top: 10px;
+}
+
+.testOk {
+  color: var(--successColor);
+}
+
+.testFailed {
+  color: var(--dangerColor);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th {
+    padding: 8px;
+    color: var(--inkMuted);
+    text-align: left;
+    font-weight: 600;
+    font-size: 12px;
+  }
+}
+
+.row {
+  border-top: 1px solid var(--borderColor);
+
+  td {
+    padding: 6px 8px;
+    vertical-align: middle;
+  }
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.priority {
+  width: 110px;
+}
+
+.empty {
+  color: var(--inkMuted);
+  font-style: italic;
+}

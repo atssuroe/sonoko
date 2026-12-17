@@ -31,6 +31,20 @@ interface SystemStatus {
   startupPath: string;
   urlBase: string;
   version: string;
+  // Sonoko: the Shoko connection as last seen.
+  shoko?: ShokoStatus;
+}
+
+export interface ShokoStatus {
+  configured: boolean;
+  reachable: boolean;
+  version: string | null;
+  lastError: string | null;
+  lastContactAt: string | null;
+  signalrConnected: boolean;
+  signalrError: string | null;
+  plugin: { version: string | null; enabled: boolean } | null;
+  mirror: { running: boolean; lastCompletedAt: string | null };
 }
 
 export default SystemStatus;

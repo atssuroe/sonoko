@@ -148,6 +148,13 @@ duplicate, late or reordered events are harmless.
   one call at a time, in order. There is no "move to first" override, so moving the second entry up places the
   first one after it. Toggles undo by removing the override that set them when there is one (main line, hide,
   show inside), and add an override otherwise. Reset order removes every `order` override.
+- **Settings pages:** Sonarr's Download Clients page drops its "Completed Download Handling" options (the hand-off to
+  Shoko replaces Sonarr's imports) and its remote path mappings (Sonoko's path maps take their place). Backups has no
+  restore. Indexers, Shoko and General are Sonoko's own pages. Sonarr's Quality page in this version sets only
+  titles (sizes are per quality inside each profile); the decision engine (M3) should read sizes from the profile.
+- **Commands in the UI:** a fast job can finish, and its SignalR update arrive, before the answer to the request
+  that queued it. Sonarr's UI dropped such an update (it only changed commands already listed) and then kept the
+  stale "queued" state, so buttons spun; `Commands/useCommands.ts` now keeps the newer state.
 - Routes for pages Sonoko does not have yet (`queue/details`, `indexer`, `downloadclient`, `episodeFile`, …) answer
   with empty lists so Sonarr's components load.
 

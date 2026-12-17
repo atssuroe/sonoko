@@ -15,13 +15,56 @@ interface SectionEntry {
   summary: string;
 }
 
+// Sonoko: the settings sections the bible keeps, in the order Sonarr lists them, with Shoko first.
 function buildSections(): SectionEntry[] {
   return [
+    {
+      to: '/settings/shoko',
+      iconName: icons.SERIES_CONTINUING,
+      title: translate('Shoko'),
+      summary: translate('ShokoSettingsSummary'),
+    },
+    {
+      to: '/settings/profiles',
+      iconName: icons.PROFILE,
+      title: translate('Profiles'),
+      summary: translate('ProfilesSettingsSummary'),
+    },
+    {
+      to: '/settings/quality',
+      iconName: icons.MEDIA_INFO,
+      title: translate('Quality'),
+      summary: translate('QualitySettingsSummary'),
+    },
+    {
+      to: '/settings/customformats',
+      iconName: icons.SCORE,
+      title: translate('CustomFormats'),
+      summary: translate('CustomFormatsSettingsSummary'),
+    },
+    {
+      to: '/settings/indexers',
+      iconName: icons.SEARCH,
+      title: translate('Indexers'),
+      summary: translate('ProwlarrIndexersSettingsSummary'),
+    },
+    {
+      to: '/settings/downloadclients',
+      iconName: icons.DOWNLOAD,
+      title: translate('DownloadClients'),
+      summary: translate('DownloadClientsSettingsSummary'),
+    },
     {
       to: '/settings/tags',
       iconName: icons.TAGS,
       title: translate('Tags'),
       summary: translate('TagsSettingsSummary'),
+    },
+    {
+      to: '/settings/general',
+      iconName: icons.SETTINGS,
+      title: translate('General'),
+      summary: translate('SonokoGeneralSettingsSummary'),
     },
     {
       to: '/settings/ui',
