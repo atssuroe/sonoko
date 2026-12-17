@@ -54,9 +54,19 @@ wait_for() { # <what> <grep pattern> <url>
 json() { curl -sf --noproxy '*' -H "content-type: application/json" "$@"; }
 
 wait_for "setup" '"Waiting"' "$api/v3/Init/Status"
-# Shoko will not start without AniDB credentials; these are never used (AniDB is not contacted).
-json -X PATCH -d '[{"op":"replace","path":"/AniDb/Username","value":"sonoko-test"},{"op":"replace","path":"/AniDb/Password","value":"not-a-real-password"}]' \
-  "$api/v3/Settings" > /dev/null
+# Shoko will not start without AniDB credentials; these are placeholders. AniDB itself is pointed at a closed local
+# port, so it is never contacted, even where the network allows it: Shoko falls back to its AniDB cache, and a test
+# never sends a made-up login to AniDB.
+nowhere=http://127.0.0.1:9
+json -X PATCH -d "[
+  {\"op\":\"replace\",\"path\":\"/AniDb/Username\",\"value\":\"sonoko-test\"},
+  {\"op\":\"replace\",\"path\":\"/AniDb/Password\",\"value\":\"not-a-real-password\"},
+  {\"op\":\"replace\",\"path\":\"/AniDb/HTTPServerUrl\",\"value\":\"$nowhere\"},
+  {\"op\":\"replace\",\"path\":\"/AniDb/UDPServerAddress\",\"value\":\"127.0.0.1\"},
+  {\"op\":\"replace\",\"path\":\"/AniDb/UDPServerPort\",\"value\":9},
+  {\"op\":\"replace\",\"path\":\"/AniDb/ImageCdnUrl\",\"value\":\"$nowhere/\"},
+  {\"op\":\"replace\",\"path\":\"/AniDb/TitleCacheUrl\",\"value\":\"$nowhere/anime-titles.xml.gz\"}
+]" "$api/v3/Settings" > /dev/null
 json -d '{"Username":"admin","Password":"shoko-admin"}' "$api/v3/Init/DefaultUser" > /dev/null
 curl -sf --noproxy '*' -X POST "$api/v3/Init/CompleteSetup" > /dev/null
 wait_for "started" '"Started"' "$api/v3/Init/Status"

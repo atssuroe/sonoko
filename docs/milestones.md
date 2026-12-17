@@ -491,7 +491,8 @@ now closed:
   out, so its Links popover never listed related franchises. It now reads the franchise's own resource as well.
 
 **In CI** (the `live` workflow's `shoko` job): `scripts/live-shoko.sh` builds Shoko Server at tag v6.0.1 and the
-plugin, completes Shoko's setup through its API, and loads the made-up anime in `fixtures/shoko-live` (990001, its
+plugin, completes Shoko's setup through its API (with AniDB's addresses pointed at a closed local port, so AniDB is never
+contacted even where the network allows it), and loads the made-up anime in `fixtures/shoko-live` (990001, its
 sequel 990002, and a sequel 990003 deliberately left out). `scripts/live_shoko_check.py` then starts Sonoko with a
 fresh database and checks: Shoko's version, the plugin and the event feeds; the plugin's API key check, status and
 walk to the sequel; one franchise with both entries, waiting for 990003; five missing episodes; a file dropped into
