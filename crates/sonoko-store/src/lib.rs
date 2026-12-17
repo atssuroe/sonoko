@@ -97,9 +97,11 @@ impl Store {
         &self.pool
     }
 
-    /// Starts a transaction.
+    /// Starts a transaction that holds the write lock from the start (`BEGIN IMMEDIATE`). A deferred transaction that
+    /// read first fails at its first write when another connection committed meanwhile (SQLITE_BUSY_SNAPSHOT in WAL
+    /// mode), and the busy timeout cannot help; an immediate one waits for the lock instead.
     pub async fn begin(&self) -> Result<Transaction<'static, sqlx::Sqlite>> {
-        Ok(self.pool.begin().await?)
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
     /// The schema version: the number of the last migration applied.

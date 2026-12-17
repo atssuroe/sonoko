@@ -99,31 +99,37 @@ const TASK_COLUMNS: &str = "name, interval_minutes, enabled, last_started_at, la
 
 impl Store {
     /// Queues a job. Answers the job and whether it was an unfinished job with the same dedupe key instead.
+    ///
+    /// One statement, not a read and then a write in a transaction: in WAL mode a transaction that read first cannot
+    /// write after another connection committed (SQLITE_BUSY_SNAPSHOT), which the busy timeout does not cover.
     pub async fn enqueue_job(&self, job: &NewJobRow) -> Result<(JobRow, bool)> {
-        let mut tx = self.begin().await?;
-        if let Some(key) = &job.dedupe_key {
-            let existing =
-                sqlx::query(&format!("SELECT {JOB_COLUMNS} FROM job WHERE dedupe_key = ?")).bind(key).fetch_optional(&mut *tx).await?;
+        loop {
+            let inserted = sqlx::query(&format!(
+                "INSERT INTO job (kind, lane, dedupe_key, payload_json, priority, status, run_after, attempts, trigger, queued_at)
+                 VALUES (?, ?, ?, ?, ?, 'queued', ?, 0, ?, ?) ON CONFLICT (dedupe_key) DO NOTHING RETURNING {JOB_COLUMNS}"
+            ))
+            .bind(&job.kind)
+            .bind(&job.lane)
+            .bind(&job.dedupe_key)
+            .bind(&job.payload_json)
+            .bind(job.priority)
+            .bind(&job.run_after)
+            .bind(&job.trigger)
+            .bind(now())
+            .fetch_optional(self.pool())
+            .await?;
+            if let Some(row) = inserted {
+                return Ok((job_row(&row), false));
+            }
+            let existing = sqlx::query(&format!("SELECT {JOB_COLUMNS} FROM job WHERE dedupe_key = ?"))
+                .bind(&job.dedupe_key)
+                .fetch_optional(self.pool())
+                .await?;
+            // When the other job finished in between, its key is free again: try once more.
             if let Some(existing) = existing {
                 return Ok((job_row(&existing), true));
             }
         }
-        let row = sqlx::query(&format!(
-            "INSERT INTO job (kind, lane, dedupe_key, payload_json, priority, status, run_after, attempts, trigger, queued_at)
-             VALUES (?, ?, ?, ?, ?, 'queued', ?, 0, ?, ?) RETURNING {JOB_COLUMNS}"
-        ))
-        .bind(&job.kind)
-        .bind(&job.lane)
-        .bind(&job.dedupe_key)
-        .bind(&job.payload_json)
-        .bind(job.priority)
-        .bind(&job.run_after)
-        .bind(&job.trigger)
-        .bind(now())
-        .fetch_one(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok((job_row(&row), false))
     }
 
     /// Takes the next due job of a lane (highest priority, then oldest) and marks it running.

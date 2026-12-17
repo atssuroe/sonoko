@@ -280,7 +280,10 @@ pub async fn start_command(State(state): State<AppState>, Json(body): Json<Value
     if is_task {
         job = job.dedupe(format!("task:{name}"));
     }
-    let (job, _) = state.jobs.enqueue(job).await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let (job, _) = state.jobs.enqueue(job).await.map_err(|error| match error {
+        sonoko_jobs::JobsError::Unknown(_) => ApiError::bad_request(error.to_string()),
+        sonoko_jobs::JobsError::Store(error) => ApiError::from(error),
+    })?;
     Ok((StatusCode::CREATED, Json(command_resource(&job))).into_response())
 }
 
