@@ -3,15 +3,13 @@
 mod config;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use sonoko_api::{AppInfo, AppState, UiSource};
 use sonoko_library::Library;
-use sonoko_mirror::{Fetcher, ServiceOptions, ShokoService, StatusBoard};
-use sonoko_shoko::ShokoClient;
-use sonoko_store::Store;
-use tracing::{info, warn};
+use sonoko_mirror::{ServiceOptions, ShokoLink, StatusBoard};
+use sonoko_store::{SecretBox, Store};
+use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "Usage: sonoko [--config-dir <path>]
@@ -86,32 +84,58 @@ async fn main() -> Result<()> {
     let store = Store::open(&db_path).await.with_context(|| format!("cannot open the database {}", db_path.display()))?;
     info!(database = %db_path.display(), schema = store.schema_version().await?, "database ready");
 
+    let (key_text, key_file) = config::secret_key(&dir, |name| std::env::var(name).ok())?;
+    let secrets = SecretBox::new(&key_text)?;
+    if let Some(path) = &key_file {
+        warn!(
+            file = %path.display(),
+            "SONOKO_SECRET_KEY is not set: secrets are sealed with a key kept next to the database; set SONOKO_SECRET_KEY (and keep it out of backups) to protect them"
+        );
+    }
+    let mut unopenable = Vec::new();
+    for (what, sealed) in store.sealed_secrets().await? {
+        if secrets.open(&sealed).is_err() {
+            error!(secret = %what, "a stored secret cannot be opened with this key; enter it again in Settings");
+            unopenable.push(what);
+        }
+    }
+
+    // Shoko settings from an old config.yaml or the environment go into the database.
+    let shoko_env = config::ShokoEnv::read(|name| std::env::var(name).ok());
+    if let Some(row) = config::merge_shoko(store.shoko_config().await?, &config.shoko, &shoko_env, &secrets) {
+        store.set_shoko_config(&row).await?;
+        if !config.shoko.is_empty() {
+            config.shoko = config::ShokoConfig::default();
+            config::save(&config_path, &config)?;
+            info!(config = %config_path.display(), "moved the Shoko settings from config.yaml into the database");
+        }
+        if !shoko_env.is_empty() {
+            info!("Shoko settings taken from SONOKO_SHOKO_* variables");
+        }
+    }
+
     let status = StatusBoard::new();
     let library = Library::new(store.clone());
-    let (service, shoko, fetcher) = match config::shoko_settings(&config.shoko)? {
-        Some(settings) => {
-            info!(url = %settings.base_url, "Shoko configured");
-            let client = Arc::new(ShokoClient::new(settings)?);
-            let options = ServiceOptions::default();
-            let fetcher = Fetcher::new(client.clone(), store.clone(), status.clone(), &options);
-            let service = ShokoService::new(client.clone(), library.clone(), status.clone(), options).spawn();
-            (Some(service), Some(client), Some(fetcher))
-        }
-        None => {
-            warn!("Shoko is not configured: set shoko.url and shoko.api_key (or a user) in config.yaml, or SONOKO_SHOKO_URL");
-            (None, None, None)
-        }
-    };
+    let shoko = ShokoLink::new(library.clone(), status.clone(), ServiceOptions::default());
+    let stored = store.shoko_config().await?.unwrap_or_default();
+    match sonoko_api::shoko_settings(&stored, &secrets) {
+        Ok(Some(settings)) => shoko.connect(Some(settings), true)?,
+        Ok(None) => warn!("Shoko is not configured: set it in Settings > Shoko, or with SONOKO_SHOKO_URL and SONOKO_SHOKO_API_KEY"),
+        Err(reason) => error!(%reason, "the stored Shoko settings do not work; fix them in Settings > Shoko"),
+    }
 
     let info = AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         start_time: sonoko_store::now(),
         app_data: dir.display().to_string(),
         url_base: config.url_base.clone(),
+        secret_key_file: key_file.map(|path| path.display().to_string()),
+        unopenable_secrets: unopenable,
     };
     let mut state = AppState::new(store.clone(), library, status, info, &config.api_key, dir.join("MediaCover"));
-    state.shoko = shoko;
-    state.fetcher = fetcher;
+    state.shoko = shoko.clone();
+    state.secrets = secrets;
+    state.run_services = true;
     // For UI development: serve a front-end build from a folder instead of the one built in.
     if let Some(ui_dir) = std::env::var_os("SONOKO_UI_DIR") {
         info!(folder = %PathBuf::from(&ui_dir).display(), "serving the web UI from a folder");
@@ -128,9 +152,7 @@ async fn main() -> Result<()> {
 
     info!("stopping");
     live_updates.abort();
-    if let Some(service) = service {
-        service.abort();
-    }
+    shoko.stop();
     store.pool().close().await;
     Ok(())
 }

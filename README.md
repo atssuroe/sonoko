@@ -36,22 +36,19 @@ New, which previews the franchise an anime would join before adding it.
 cargo run --release -p sonoko -- --config-dir ./config
 ```
 
-The first start writes `config/config.yaml` with a new API key. Point it at Shoko there, or with environment variables:
-
-```yaml
-port: 8995
-api_key: <generated>
-shoko:
-  url: http://shoko:8111
-  api_key: <a token made in Shoko>   # or username + password of a Shoko admin
-```
+The first start writes `config/config.yaml` with a new API key. Then sign in with that key and point Sonoko at Shoko
+under **Settings > Shoko** (or set the `SONOKO_SHOKO_*` variables, which are saved into the database at every start).
+Set `SONOKO_SECRET_KEY` to 32 or more random characters (`openssl rand -base64 32`): Sonoko seals the passwords and
+API keys it stores with it. Without it, Sonoko makes `config/secret.key` and warns, since a key next to the database
+protects little.
 
 | Variable | Overrides |
 | --- | --- |
 | `SONOKO_CONFIG_DIR` | The config folder (default `/config` if it exists, else `./config`) |
 | `SONOKO_PORT`, `SONOKO_BIND_ADDRESS`, `SONOKO_URL_BASE` | Where Sonoko listens |
 | `SONOKO_LOG_LEVEL`, `SONOKO_LOG_FORMAT` | `info`, `debug`, …; `text` or `json` |
-| `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY`, `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD` | The Shoko connection |
+| `SONOKO_SECRET_KEY` | The key that seals stored secrets (at least 32 characters) |
+| `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY`, `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD`, `SONOKO_SHOKO_DEVICE` | The Shoko connection, saved into the database at start |
 | `SONOKO_UI_DIR` | Serve the web UI from this folder instead of the copy built into the binary |
 
 Install the companion plugin in Shoko too, so Shoko fetches the related anime franchises need.

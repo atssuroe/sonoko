@@ -122,7 +122,7 @@ pub async fn start(State(state): State<AppState>, Json(body): Json<Value>) -> Re
 async fn refresh(state: &AppState, series_ids: &[i64]) -> Result<String, String> {
     if series_ids.is_empty() {
         let summary = state.library.recompute_all().await.map_err(|error| error.to_string())?;
-        if let Some(fetcher) = &state.fetcher {
+        if let Some(fetcher) = state.shoko.fetcher() {
             fetcher.fetch(summary.missing).await;
         }
         return Ok("Recomputed every franchise".into());
@@ -134,14 +134,14 @@ async fn refresh(state: &AppState, series_ids: &[i64]) -> Result<String, String>
     if aids.is_empty() {
         return Err(format!("There is no franchise {}", series_ids.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")));
     }
-    if let Some(shoko) = &state.shoko {
+    if let Some(shoko) = state.shoko.client() {
         for aid in &aids {
-            sonoko_mirror::refresh_anime(shoko, &state.store, *aid).await.map_err(|error| format!("Shoko: {error}"))?;
+            sonoko_mirror::refresh_anime(&shoko, &state.store, *aid).await.map_err(|error| format!("Shoko: {error}"))?;
         }
     }
     let summary = state.library.anime_changed(&aids).await.map_err(|error| error.to_string())?;
-    if let Some(fetcher) = &state.fetcher {
+    if let Some(fetcher) = state.shoko.fetcher() {
         fetcher.fetch(summary.missing).await;
     }
-    Ok(if state.shoko.is_some() { "Refreshed from Shoko".into() } else { "Recomputed (Shoko is not configured)".into() })
+    Ok(if state.shoko.is_configured() { "Refreshed from Shoko".into() } else { "Recomputed (Shoko is not configured)".into() })
 }

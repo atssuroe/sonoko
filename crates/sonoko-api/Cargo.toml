@@ -14,6 +14,7 @@ rand.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+url.workspace = true
 sha2.workspace = true
 sonoko-franchise.workspace = true
 sonoko-library.workspace = true

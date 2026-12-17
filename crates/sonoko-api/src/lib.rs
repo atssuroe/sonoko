@@ -9,6 +9,7 @@ mod app;
 mod commands;
 mod hub;
 mod series;
+mod settings;
 pub mod ui;
 
 use std::path::PathBuf;
@@ -24,33 +25,38 @@ use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::json;
 use sonoko_library::{Library, LibraryEvent};
-use sonoko_mirror::{Fetcher, StatusBoard};
-use sonoko_shoko::ShokoClient;
-use sonoko_store::Store;
+use sonoko_mirror::{HealthCheck, HealthLevel, ServiceOptions, ShokoLink, StatusBoard};
+use sonoko_store::{SecretBox, Store};
 use tokio::task::JoinHandle;
 use tower_http::trace::TraceLayer;
 
 pub use commands::Commands;
 pub use hub::Hub;
+pub use settings::{MASK, shoko_settings};
 pub use ui::UiSource;
 
 /// Facts about this process, fixed at start.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AppInfo {
     pub version: String,
     pub start_time: String,
     pub app_data: String,
     pub url_base: String,
+    /// Where the secret key is kept, when it is a file next to the database instead of `SONOKO_SECRET_KEY`.
+    pub secret_key_file: Option<String>,
+    /// Stored secrets the key cannot open (sealed with another key).
+    pub unopenable_secrets: Vec<String>,
 }
 
 #[derive(Clone)]
 pub struct AppState {
     pub store: Store,
     pub library: Library,
-    /// Shoko, when configured: for AniDB search, posters and refreshes.
-    pub shoko: Option<Arc<ShokoClient>>,
-    /// Asks Shoko for anime it has not cached, when configured.
-    pub fetcher: Option<Fetcher>,
+    /// The Shoko connection, which the settings can change: for AniDB search, posters, refreshes and fetching
+    /// uncached anime.
+    pub shoko: ShokoLink,
+    /// Seals and opens the secrets kept in the database.
+    pub secrets: SecretBox,
     pub status: StatusBoard,
     pub info: Arc<AppInfo>,
     pub api_key: Arc<str>,
@@ -61,6 +67,8 @@ pub struct AppState {
     /// Live updates to the browsers.
     pub hub: Hub,
     pub commands: Commands,
+    /// Whether changed settings start background services (off in tests).
+    pub run_services: bool,
 }
 
 impl AppState {
@@ -68,9 +76,9 @@ impl AppState {
     pub fn new(store: Store, library: Library, status: StatusBoard, info: AppInfo, api_key: &str, media_dir: PathBuf) -> Self {
         Self {
             store,
+            shoko: ShokoLink::new(library.clone(), status.clone(), ServiceOptions::default()),
             library,
-            shoko: None,
-            fetcher: None,
+            secrets: SecretBox::new(&SecretBox::generate_key_text()).expect("a generated key is long enough"),
             status,
             info: Arc::new(info),
             api_key: Arc::from(api_key),
@@ -78,6 +86,7 @@ impl AppState {
             media_dir,
             hub: Hub::new(),
             commands: Commands::default(),
+            run_services: false,
         }
     }
 }
@@ -88,6 +97,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/system/status", get(system_status))
         .route("/api/v3/health", get(health))
         .route("/api/v3/shoko/folder", get(shoko_folders))
+        .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))
+        .route("/api/v3/config/shoko/test", post(settings::test_shoko))
         .route("/api/v3/series", get(series::list).post(series::add).put(series::edit_body))
         .route("/api/v3/series/editor", put(series::edit_many).delete(series::delete_many))
         .route("/api/v3/series/lookup", get(series::lookup))
@@ -376,8 +387,26 @@ async fn system_status(State(state): State<AppState>) -> Result<Json<SystemStatu
     }))
 }
 
-async fn health(State(state): State<AppState>) -> Json<Vec<sonoko_mirror::HealthCheck>> {
-    Json(state.status.health())
+async fn health(State(state): State<AppState>) -> Json<Vec<HealthCheck>> {
+    let mut checks = state.status.health();
+    if state.info.secret_key_file.is_some() {
+        checks.push(HealthCheck {
+            source: "SecretKey".into(),
+            level: HealthLevel::Notice,
+            message: "SONOKO_SECRET_KEY is not set, so stored secrets are sealed with a key file next to the database".into(),
+        });
+    }
+    if !state.info.unopenable_secrets.is_empty() {
+        checks.push(HealthCheck {
+            source: "SecretKey".into(),
+            level: HealthLevel::Error,
+            message: format!(
+                "These secrets were saved with another secret key and must be entered again: {}",
+                state.info.unopenable_secrets.join(", ")
+            ),
+        });
+    }
+    Json(checks)
 }
 
 #[derive(Serialize)]

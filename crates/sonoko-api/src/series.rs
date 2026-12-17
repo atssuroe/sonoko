@@ -238,7 +238,7 @@ impl Catalog {
             stats: state.store.entry_stats(&sonoko_library::today()).await?,
             tags: state.store.franchise_tags().await?,
             base: state.info.url_base.trim_end_matches('/').to_string(),
-            shoko_web: state.shoko.as_ref().map(|shoko| shoko.base_url().as_str().trim_end_matches('/').to_string()),
+            shoko_web: state.shoko.client().map(|shoko| shoko.base_url().as_str().trim_end_matches('/').to_string()),
         })
     }
 
@@ -420,7 +420,7 @@ pub async fn add(State(state): State<AppState>, Json(body): Json<AddSeries>) -> 
     let options = AddOptions { monitored: body.monitored, monitor_new_entries: mode };
     match state.library.add(body.aid, options).await? {
         Added::Created(outcome) => {
-            if let Some(fetcher) = &state.fetcher {
+            if let Some(fetcher) = state.shoko.fetcher() {
                 fetcher.fetch(outcome.missing.iter().copied().collect()).await;
             }
             let resource = series_detail(&state, outcome.franchise_id).await?.ok_or_else(ApiError::not_found)?;
@@ -429,7 +429,7 @@ pub async fn add(State(state): State<AppState>, Json(body): Json<AddSeries>) -> 
         Added::Exists(id) => {
             Err(ApiError::new(StatusCode::CONFLICT, format!("anime {} is already in series {id}", body.aid)).with("seriesId", json!(id)))
         }
-        Added::NotCached => match &state.fetcher {
+        Added::NotCached => match state.shoko.fetcher() {
             Some(fetcher) => {
                 let asked = fetcher.fetch(BTreeSet::from([body.aid])).await > 0;
                 let message = if asked {
@@ -606,7 +606,7 @@ pub async fn delete(State(state): State<AppState>, Path(id): Path<i64>) -> Resul
 
 pub async fn recompute(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<SeriesResource>, ApiError> {
     let Some(outcome) = state.library.recompute(id).await? else { return Err(ApiError::not_found()) };
-    if let Some(fetcher) = &state.fetcher {
+    if let Some(fetcher) = state.shoko.fetcher() {
         fetcher.fetch(outcome.missing.iter().copied().collect()).await;
     }
     // A recompute can merge this franchise into an older one.
@@ -683,7 +683,7 @@ pub async fn lookup(State(state): State<AppState>, Query(query): Query<LookupQue
         });
     }
     // AniDB's title dump through Shoko finds anime Shoko has not cached yet.
-    if let Some(shoko) = &state.shoko {
+    if let Some(shoko) = state.shoko.client() {
         match shoko.search_anidb(term, 25).await {
             Ok(hits) => {
                 for hit in hits {

@@ -5,12 +5,14 @@
 //! This crate reads it through `sonoko-shoko` and writes it with
 //! `sonoko-store`; it never calls anything else.
 
+mod link;
 mod live;
 mod map;
 mod mirror;
 mod service;
 mod status;
 
+pub use link::ShokoLink;
 pub use live::{apply_event, refresh_anime};
 pub use map::*;
 pub use mirror::{MirrorError, MirrorKind, MirrorOptions, MirrorReport, run_mirror};

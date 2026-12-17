@@ -24,6 +24,7 @@ async fn state(url_base: &str) -> AppState {
         start_time: "2026-12-16T09:00:00.000000Z".into(),
         app_data: "/config".into(),
         url_base: url_base.into(),
+        ..Default::default()
     };
     let media = std::env::temp_dir().join(format!("sonoko-api-test-{}", std::process::id()));
     AppState::new(store.clone(), Library::new(store), status, info, "secret-key", media)
@@ -58,7 +59,8 @@ async fn system_status_reports_the_app_shoko_and_the_mirror() {
     assert_eq!(body["appName"], "Sonoko");
     assert_eq!(body["version"], "0.1.0");
     assert_eq!(body["databaseType"], "sqLite");
-    assert_eq!(body["schemaVersion"], 3);
+    let migrations = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../sonoko-store/migrations")).unwrap().count();
+    assert_eq!(body["schemaVersion"], migrations);
     assert!(body["databaseVersion"].as_str().unwrap().starts_with('3'));
     assert_eq!(body["shoko"]["configured"], true);
     assert_eq!(body["shoko"]["reachable"], false);

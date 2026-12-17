@@ -279,7 +279,7 @@ pub async fn poster(State(state): State<AppState>, headers: HeaderMap, uri: Uri,
     if let Some(response) = from_disk(&cached).await {
         return response;
     }
-    let Some(shoko) = &state.shoko else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(shoko) = state.shoko.client() else { return StatusCode::NOT_FOUND.into_response() };
     let route = match state.store.anime(aid).await {
         Ok(Some(anime)) => anime.poster_url,
         _ => None,

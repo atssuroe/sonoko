@@ -92,8 +92,15 @@ duplicate, late or reordered events are harmless.
 
 ## Configuration
 
-- The Shoko connection (`shoko.url`, `shoko.api_key` or `shoko.username`/`password`) lives in `config.yaml` (mode
-  0600) and `SONOKO_SHOKO_*` variables until the settings pages exist (M2). Then it moves into the database,
-  encrypted with `SONOKO_SECRET_KEY`.
+- The Shoko connection lives in the database (`shoko_config`), edited in Settings > Shoko or through
+  `/api/v3/config/shoko`. A `shoko` section left in an M0/M1 `config.yaml` is moved into the database at start and
+  removed from the file. `SONOKO_SHOKO_*` variables are laid over the stored settings at every start, so a
+  container's environment wins over edits made in the app.
+- **Secrets** (API keys, passwords) are sealed with AES-256-GCM. The key is the SHA-256 of `SONOKO_SECRET_KEY` (any
+  text of 32+ characters). The bible has no fallback; Sonoko makes `secret.key` in the config folder when the
+  variable is unset, so a first start works, and shows a health notice. A secret that the key cannot open (the
+  key changed) is reported at start and on the health page, and must be entered again.
+- Changing the Shoko settings reconnects at once: the old background service stops and a new one starts; a mirror
+  that was running resumes from its cursor.
 - `/ping` is open for container health checks. Every `/api` route needs the API key (`X-Api-Key` header or `apikey`
   query parameter); the web UI signs in with the same key (see Web UI).

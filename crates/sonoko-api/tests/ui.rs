@@ -41,6 +41,7 @@ async fn state(url_base: &str, ui: UiSource) -> AppState {
         start_time: "2026-12-16T09:00:00.000000Z".into(),
         app_data: "/config".into(),
         url_base: url_base.into(),
+        ..Default::default()
     };
     let media = std::env::temp_dir().join(format!("sonoko-media-{}-{}", url_base.replace('/', ""), std::process::id()));
     let mut state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, media);
@@ -189,7 +190,8 @@ async fn the_resources_the_ui_loads_first() {
     }
     assert_eq!(api(&state, "GET", "/api/v3/queue/status", None).await.json()["totalCount"], 0);
     let status = api(&state, "GET", "/api/v3/system/status", None).await.json();
-    assert_eq!((status["appName"].as_str(), status["migrationVersion"].as_i64()), (Some("Sonoko"), Some(3)));
+    assert_eq!(status["appName"], "Sonoko");
+    assert!(status["migrationVersion"].as_i64().unwrap() >= 3);
 
     // Settings sections: defaults, then saved fields; unknown fields are ignored and wrong types refused.
     let ui = api(&state, "GET", "/api/v3/settings/ui", None).await.json();
@@ -301,14 +303,14 @@ async fn posters_come_from_shoko_and_are_kept() {
         .expect(1)
         .mount(&shoko)
         .await;
-    let mut state = state("/p", UiSource::Dir("/nonexistent".into())).await;
+    let state = state("/p", UiSource::Dir("/nonexistent".into())).await;
     let _ = std::fs::remove_dir_all(&state.media_dir);
     let settings = sonoko_shoko::ShokoSettings {
         base_url: shoko.uri().parse().unwrap(),
         auth: sonoko_shoko::ShokoAuth::ApiKey("shoko-key".into()),
         device: "sonoko".into(),
     };
-    state.shoko = Some(std::sync::Arc::new(sonoko_shoko::ShokoClient::new(settings).unwrap()));
+    state.shoko.connect(Some(settings), false).unwrap();
     seed_anime(&state, 7, "Hoshizora Relay", Some("/api/v3/Image/abc")).await;
     seed_anime(&state, 8, "No Poster", None).await;
 

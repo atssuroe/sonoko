@@ -17,8 +17,10 @@ sonoko-api = { path = "crates/sonoko-api" }
 sonoko-franchise = { path = "crates/sonoko-franchise" }
 sonoko-library = { path = "crates/sonoko-library" }
 
+aes-gcm = "0.10"
 anyhow = "1"
 axum = "0.8"
+base64 = "0.22"
 hmac = "0.12"
 mime_guess = "2"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
