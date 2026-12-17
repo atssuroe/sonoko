@@ -7,7 +7,9 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::parse::{ParsedRelease, parse_season_title, parse_title};
-use crate::quality::{DetectionSource, QualityModel, QualitySource, Resolution, parse_quality, parse_resolution, remove_file_extension};
+use crate::quality::{
+    DetectionSource, Quality, QualityModel, QualitySource, Resolution, parse_quality, parse_resolution, remove_file_extension,
+};
 
 /// The kind of non-regular episode a title names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -199,7 +201,19 @@ fn tokens(rules: &[(Regex, &'static str)], text: &str) -> Vec<String> {
 /// Parses a release title. `None` when no title can be read at all.
 pub fn parse_release(title: &str) -> Option<AnimeRelease> {
     let r = &*RULES;
-    let quality = parse_quality(title);
+    if !title.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    let mut quality = parse_quality(title);
+    // Fansub releases (`[Group] Title - 05 (1080p)`) rarely name a source and are almost always web rips; Sonarr
+    // would call them HDTV. A resolution with no source word, in a title that opens with a group, is WEB-DL here.
+    let trimmed = title.trim_start();
+    if quality.source_detection == DetectionSource::Unknown
+        && quality.resolution_detection == DetectionSource::Name
+        && (trimmed.starts_with('[') || trimmed.starts_with('('))
+    {
+        quality.quality = Quality::find(QualitySource::Web, quality.quality.resolution());
+    }
     let sonarr = parse_title(title);
     let mut release = match &sonarr {
         Some(parsed) => from_sonarr(title, parsed, quality),

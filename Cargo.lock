@@ -2257,6 +2257,7 @@ dependencies = [
  "fancy-regex",
  "serde",
  "serde_json",
+ "sonoko-parser",
 ]
 
 [[package]]
