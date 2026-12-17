@@ -250,7 +250,7 @@ polling and removing from download clients, and the hand-off (M4); the internal 
 6. In a browser against the binary with a fake Prowlarr (checked by hand with Playwright): an episode's interactive
    search shows its releases with qualities, scores and rejection reasons; grabbing answers that it arrives with
    M4; an entry's interactive and automatic search and "Search Monitored" run; the indexer options show and save.
-7. **Not yet done:** an anime corpus of real indexer titles. The bible asks for 2,000; this corpus is 76 titles
+7. **Not yet done:** an anime corpus of real indexer titles. The bible asks for 2,000; this corpus is 81 titles (five of them real file names from a user's library)
    written in the forms anime indexers use, since no indexer could be reached from here. Also not tried against a
    live Prowlarr.
 

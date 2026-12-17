@@ -110,7 +110,8 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| Rules {
         r"(?i)^(?:\[(?P<group>[^\]]+)\][ ._-]*)?(?P<title>.+?)[ ._]*(?:-[ ._]*|#|\bEp\.?[ ._]*|\bE)(?P<ep>\d{1,4})(?:v(?P<ver>\d))?(?:[ ._]*[-~][ ._]*(?P<ep2>\d{1,4})(?:v\d)?)?(?:[ ._\[\(]|$)",
     ),
     paren_group: re(r"^\((?P<group>[^)]+)\)"),
-    not_a_group: re(r"(?i)^(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|x26[45]|hevc|avc|aac|flac|bd|web|raw)$"),
+    // Tags that end in `-Word` (`[Multi-Subs]`, `[Dual-Audio]`) are not a release group at the end.
+    not_a_group: re(r"(?i)^(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|x26[45]|hevc|avc|aac|flac|bd|web|raw|subs?|audio|dub)$"),
     tilde_range: re(r"(?:^|[ ._#-])(?P<from>\d{1,4})(?:v\d)?[ ._]*~[ ._]*(?P<to>\d{1,4})(?:v\d)?(?:[ ._\[\(]|$)"),
     season_episode_token: re(r"(?i)\bS\d{1,4}[ ._-]?E\d|\b\d{1,2}x\d{2,3}\b|\bSeason\b"),
     trailing_episode_word: re(r"(?i)[ ._-]+(?:Ep\.?|Episode|E)$"),
