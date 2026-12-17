@@ -20,6 +20,7 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | Sonoko app: M3, search and decisions | **Done**: Sonarr's release parser ported (all of its applicable test cases pass) with an anime layer, mapping to AniDB episodes, the ten decision checks, and automatic and interactive search through Prowlarr |
 | Sonoko app: M4, downloads and the hand-off | **Done**: grabs to SABnzbd and qBittorrent, the queue with failure handling, the hand-off into a Shoko managed folder, verification as Shoko identifies the file, history, blocklist and duplicates (tested against real qBittorrent, SABnzbd and Shoko Server 6.0.1; AniDB identification itself not tried) |
 | Sonoko app: after M4 | **Done**: RSS sync and re-search on delete (both off by default), choosing files inside multi-file torrents, mapping unknown queue items by hand |
+| Sonoko app: v0.1.0 | **Released**: Docker image (amd64, arm64), static Linux binaries and the plugin package; see [CHANGELOG.md](CHANGELOG.md) |
 | Sonoko app: Connect | **Done**: webhook (Sonarr's payload plus AniDB and Shoko IDs) and Discord notifications for grabs, verified and unrecognized files, failed downloads and health issues |
 
 ## Sonoko app
@@ -35,9 +36,36 @@ cached yet are asked for through the companion plugin. Open `http://localhost:89
 visit asks for, and sign in for Sonarr's interface: the library, each franchise with its entries as season panels, and Add
 New, which previews the franchise an anime would join before adding it.
 
-### Run
+### Install
+
+With Docker (images for amd64 and arm64 on GitHub's registry):
+
+```yaml
+services:
+  sonoko:
+    image: ghcr.io/atssuroe/sonoko:latest
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/London
+      - SONOKO_SECRET_KEY=<32 or more random characters: openssl rand -base64 32>
+    volumes:
+      - ./sonoko:/config
+      - /mnt/data:/data   # one mount for downloads and Shoko's folders, so torrents can be hardlinked
+    ports:
+      - 8995:8995
+    restart: unless-stopped
+```
+
+Sonoko runs as `PUID:PGID` (never root) and keeps its database, `config.yaml` and backups in `/config`. Sonoko,
+Shoko and the download clients should see the same paths; where they do not, add path maps under **Settings >
+Download Clients**.
+
+Without Docker, each [release](../../releases) has a static Linux binary (x86_64 and aarch64): unpack it and run
+`./sonoko --config-dir ./config`. Or build it:
 
 ```bash
+cd ui && yarn install --frozen-lockfile && yarn build && cd ..
 cargo run --release -p sonoko -- --config-dir ./config
 ```
 

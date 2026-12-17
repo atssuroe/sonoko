@@ -44,9 +44,8 @@ the intended plan differs.
    `metadata:series.added` event (`crates/sonoko-mirror/tests/service.rs`).
 5. `/api/v3/health` reports an unreachable Shoko, a down event feed, a missing or incompatible companion plugin,
    and a paused AniDB.
-6. **Not yet done: run against a live Shoko v6.0.x.** The fixtures were written from Shoko's source, not recorded
-   from a running server. Point Sonoko at a real Shoko and compare `/api/v3/system/status` counts with Shoko's
-   own before relying on the mirror; record any shape differences as new fixtures.
+6. **Since done** (see "A real Shoko Server" below): run against a real Shoko 6.0.1, on made-up anime and on a copy
+   of a real collection; the mirror's counts matched Shoko's.
 
 **Not in M0** (deferred on purpose): the job table's worker lanes (the mirror runs as one background task),
 encrypted settings in the database (the Shoko connection is in `config.yaml` for now), the internal event bus and
@@ -88,8 +87,8 @@ image, and path maps.
    `series.added` event (`crates/sonoko-mirror/tests/service.rs`).
 5. The series and episode routes answer in Sonarr's shapes (`crates/sonoko-api/tests/api.rs`), and the view loads in a
    browser with no script errors (checked by hand with Playwright against the binary).
-6. **Not yet done: run against a live Shoko v6.0.x** (as in M0), and check the layouts of a few real franchises
-   against AniDB.
+6. **Since done** (see "A real Shoko Server" below): run against a real Shoko 6.0.1 and a real collection (seven
+   franchises). **Still open:** larger franchises with many relations, checked against AniDB.
 
 **Not in M1** (deferred on purpose): the port of Sonarr's UI (its own milestone, above); the global policy in the
 database and a policy editor (the engine's defaults apply, with a per-franchise `policy_json` read when set);
@@ -137,7 +136,7 @@ user adds it again once it arrives); posters.
    the Layout editor (move, reset order, hide / show, show inside, main line, remove an override, pin an unknown id
    (refused with the server's message), detach, and opening it from Edit) all work, with no failed requests other
    than that refusal and no script errors.
-4. **Not yet done: try it against a live Shoko** (as in M0 and M1).
+4. **Since done:** the UI against a real Shoko 6.0.1 and a real collection (see "A real Shoko Server" below).
 
 **Not in the UI port** (deferred on purpose): a control for `cut_edge` overrides (the series resource does not
 carry the relations between entries, so the editor has nothing to show them by; the API takes them, and the
@@ -191,8 +190,8 @@ than the lead anime's, and fanart.
    definition and a custom format are edited and saved; the Sonarr import reports what it copied; a task runs
    from Tasks; a backup is made from Backups. No failed requests other than the refusals provoked, and no script
    errors.
-7. **Not yet done: try it against a live Shoko, Prowlarr, SABnzbd, qBittorrent and Sonarr.** Their fixtures were
-   written from each project's source or API definition, not recorded.
+7. **Since done:** against real Shoko 6.0.1, Prowlarr 3.1, SABnzbd 4.2 and 5.2, qBittorrent 4.6 and 5.3, and Sonarr
+   4.0 (the `live` workflow; see "Live download clients", "A real Shoko Server" and "Release" below).
 
 **Not in M2** (deferred on purpose): searching, grabbing and the decision checks themselves (M3); adding to,
 polling and removing from download clients, and the hand-off (M4); the internal event bus and `/api/v3/ws`; Connect (webhook and Discord).
@@ -500,3 +499,24 @@ the drop source hashed by Shoko and mirrored; and, once linked to episode 1 in S
 
 **Not checked**: identification by AniDB itself (no AniDB access), Shoko moving files out of the drop source, and
 Shoko v5.
+
+## Release (v0.1.0)
+
+**Scope**
+
+- **Security review** against the bible's list (`docs/app-notes.md`, "Security review"): API keys kept out of error
+  messages (they rode in reqwest's URLs), hand-off writes checked to stay inside the managed folder, CORS tested.
+- **Prowlarr and Sonarr, for real** (`scripts/live-arr.sh`): the Prowlarr adapter against Prowlarr 3.1, with a search
+  and a download through its own Torznab indexer pointed at a mock feed; Sonoko's import from Sonarr 4.0 with a
+  tag, a custom format and a delay profile of its own (no warnings).
+- **The image** (bible, "Container"): `Dockerfile` builds the UI, then one static (musl) binary with it embedded, on
+  Alpine with tini; `docker/entrypoint.sh` runs it as `PUID:PGID` and refuses root. The `image` workflow builds it
+  and checks it answers, runs as the given user and keeps its state in `/config`.
+- **The release workflow** (on a `v*` tag): the image for amd64 and arm64 on `ghcr.io/atssuroe/sonoko`, static
+  binaries for x86_64 and aarch64, the plugin package, and a GitHub release with the changelog's section.
+
+**Gate**
+
+1. fmt, clippy, the workspace tests, the UI checks, and the `live` and `image` workflows pass in CI.
+2. The static binary starts from an empty folder, serves the embedded UI and answers `/ping` (checked here).
+3. The release workflow publishes v0.1.0.

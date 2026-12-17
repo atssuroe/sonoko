@@ -1,0 +1,40 @@
+# Changelog
+
+## [0.1.0] - 2026-12-17
+
+The first release: Sonoko, and its Shoko companion plugin, as the design bible describes them.
+
+### Sonoko
+
+- **Shoko mirror:** Shoko's AniDB anime (owned or not), relations, episodes, files and managed folders, kept in step
+  through Shoko's SignalR events, with a full re-sync after reconnects and daily.
+- **Franchises:** collected anime grouped along AniDB's sequel, prequel and side-story relations and ordered by air
+  date, the main line numbered as seasons; a layout editor with overrides; "waiting for AniDB data" while Shoko
+  fetches related anime.
+- **Sonarr's web UI**, ported: the library, franchise pages with entries as season panels, Add New with a preview,
+  Activity (queue, history, blocklist, duplicates), Settings and System.
+- **Settings in the app:** Shoko, Prowlarr, SABnzbd and qBittorrent, path maps, quality definitions and profiles,
+  custom formats, release and delay profiles; an import from Sonarr (from a running Sonarr or a backup file);
+  secrets sealed with AES-GCM.
+- **Search and decisions:** Sonarr's release parser ported with an anime layer, mapping releases to AniDB episodes
+  with a confidence, ten decision checks, interactive and automatic search through Prowlarr.
+- **Downloads:** grabs to SABnzbd and qBittorrent, the queue with failure handling and re-search, the hand-off into a
+  Shoko drop source (torrents hardlinked and left seeding), and verification as Shoko recognises the file
+  ("verified, other episodes" flagged).
+- **After the bible's milestones:** RSS sync and re-search on delete (both off by default), choosing files in a
+  multi-file torrent, mapping unknown queue items by hand, the internal event bus and `/api/v3/ws`, and Connect
+  (webhook and Discord) for On Grab, On Verified, On Unrecognized, On Download Failure and On Health Issue.
+- **Jobs:** a persistent job queue with worker lanes and back-off, scheduled tasks, backups and restore.
+- **Security:** an account required by default, a rotatable API key, no CORS for other origins, API keys kept out of
+  error messages and logs, file writes checked to stay inside Shoko's managed folders.
+
+### Shoko companion plugin (Shoko Server 6.0)
+
+- Fetches the AniDB anime related to what you import, following only franchise relations (sequel, prequel, side
+  story, parent story, summary, full story; alternative version if you turn it on), through Shoko's own AniDB queue.
+- `/api/plugin/sonoko/v1`: status, the franchise graph around an anime, fetch requests, and what is pending.
+
+### Tested against
+
+Real Shoko Server 6.0.1 (built from its tag, with the plugin), qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2,
+Prowlarr 3.1 and Sonarr 4.0, in CI. Not yet: AniDB identifying files (tests never contact AniDB), Shoko v5.

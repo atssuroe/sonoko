@@ -1,0 +1,9 @@
+target
+**/node_modules
+ui/dist
+plugin/**/bin
+plugin/**/obj
+.git
+.github
+docs
+fixtures
