@@ -204,6 +204,12 @@ async fn a_usenet_grab_goes_from_search_to_verified() {
         .await;
     sab_answers(&sab, serde_json::from_str(&fixture("sabnzbd-4/queue.json")).unwrap(), json!({ "history": { "slots": [] } })).await;
     let client_id = add_client(&state, "Sabnzbd", &sab, json!({ "apiKey": "sab-key" }), json!({})).await;
+    // A webhook for On Grab and On Verified.
+    let hook = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/hook")).respond_with(ResponseTemplate::new(200)).mount(&hook).await;
+    let connection = json!({ "name": "Hook", "implementation": "Webhook", "onGrab": true, "onDownload": true, "tags": [],
+        "fields": [{ "name": "url", "value": format!("{}/hook", hook.uri()) }] });
+    assert_eq!(api(&state, "POST", "/api/v3/notification?forceSave=true", Some(connection)).await.status, 201);
 
     // Everything the download goes through is published on the event bus.
     let mut bus = state.events.subscribe();
@@ -308,6 +314,27 @@ async fn a_usenet_grab_goes_from_search_to_verified() {
     assert!(position("download.completed") < position("handoff.placed"));
     assert!(position("handoff.placed") < position("handoff.verified"));
     assert!(position("episode.status_changed:grabbed") < position("episode.status_changed:have"));
+
+    // The webhook heard of the grab and of the verified file, with AniDB and Shoko IDs.
+    let mut payloads: Vec<Value> = Vec::new();
+    for _ in 0..100 {
+        payloads = hook.received_requests().await.unwrap().iter().map(|request| serde_json::from_slice(&request.body).unwrap()).collect();
+        if payloads.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let of =
+        |kind: &str| payloads.iter().find(|payload| payload["eventType"] == kind).unwrap_or_else(|| panic!("no {kind} in {payloads:?}"));
+    let grabbed = of("Grab");
+    assert_eq!(grabbed["release"]["releaseTitle"], "Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG");
+    assert_eq!((grabbed["downloadClient"].as_str(), grabbed["downloadId"].as_str()), (Some("Sabnzbd"), Some("SABnzbd_nzo_kyt1f0")));
+    assert_eq!((grabbed["series"]["id"].as_i64(), grabbed["series"]["anidbId"].as_i64()), (Some(series), Some(1)));
+    assert_eq!((grabbed["episodes"][0]["anidbEpisodeId"].as_i64(), grabbed["episodes"][0]["episodeNumber"].as_i64()), (Some(105), Some(5)));
+    let verified = of("Download");
+    assert_eq!(verified["shokoFileIds"], json!([77]));
+    assert_eq!(verified["episodeFile"]["path"], placed.display().to_string());
+    assert_eq!(payloads.len(), 2, "only the triggers asked for: {payloads:?}");
 
     // "Remove completed": the finished job leaves SABnzbd's history.
     command(&state, json!({ "name": "ClientPoll" })).await;

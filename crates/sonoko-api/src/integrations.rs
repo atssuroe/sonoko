@@ -43,7 +43,7 @@ fn finding(source: &str, level: HealthLevel, message: impl Into<String>) -> Heal
     HealthCheck { source: source.into(), level, message: message.into() }
 }
 
-fn validation_failure(property: &str, message: impl Into<String>) -> ApiError {
+pub(crate) fn validation_failure(property: &str, message: impl Into<String>) -> ApiError {
     let mut error = ApiError::validation(vec![message.into()]);
     if let Some(first) = error.body.get_mut(0) {
         first["propertyName"] = json!(property);
@@ -268,18 +268,18 @@ pub async fn edit_indexer(State(state): State<AppState>, Path(id): Path<i64>, Js
 // ── Download clients ────────────────────────────────────────────────────────
 
 /// A client field: name, label, type, default, help, and whether it is a secret.
-struct ClientField {
-    name: &'static str,
-    label: &'static str,
-    kind: &'static str,
-    default: fn() -> Value,
-    help: Option<&'static str>,
-    options: &'static [(i64, &'static str)],
-    secret: bool,
-    advanced: bool,
+pub(crate) struct ClientField {
+    pub(crate) name: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) kind: &'static str,
+    pub(crate) default: fn() -> Value,
+    pub(crate) help: Option<&'static str>,
+    pub(crate) options: &'static [(i64, &'static str)],
+    pub(crate) secret: bool,
+    pub(crate) advanced: bool,
 }
 
-const fn field(name: &'static str, label: &'static str, kind: &'static str, default: fn() -> Value) -> ClientField {
+pub(crate) const fn field(name: &'static str, label: &'static str, kind: &'static str, default: fn() -> Value) -> ClientField {
     ClientField { name, label, kind, default, help: None, options: &[], secret: false, advanced: false }
 }
 
@@ -368,8 +368,8 @@ fn client_kind(implementation: &str) -> Option<ClientKind> {
     client_kinds().into_iter().find(|kind| kind.implementation.eq_ignore_ascii_case(implementation))
 }
 
-fn fields_json(kind: &ClientKind, values: &Map<String, Value>, secrets: &Map<String, Value>) -> Vec<Value> {
-    kind.fields
+pub(crate) fn fields_json(fields: &[ClientField], values: &Map<String, Value>, secrets: &Map<String, Value>) -> Vec<Value> {
+    fields
         .iter()
         .enumerate()
         .map(|(order, def)| {
@@ -417,7 +417,7 @@ fn client_resource(state: &AppState, row: &DownloadClientRow) -> Value {
         "priority": row.priority,
         "removeCompletedDownloads": row.remove_completed_downloads,
         "removeFailedDownloads": row.remove_failed_downloads,
-        "fields": fields_json(&kind, &values, &secrets),
+        "fields": fields_json(&kind.fields, &values, &secrets),
         "implementationName": kind.implementation_name,
         "implementation": kind.implementation,
         "configContract": format!("{}Settings", kind.implementation),
@@ -440,7 +440,7 @@ pub async fn client_schema() -> Json<Vec<Value>> {
                     "priority": 1,
                     "removeCompletedDownloads": true,
                     "removeFailedDownloads": true,
-                    "fields": fields_json(kind, &Map::new(), &Map::new()),
+                    "fields": fields_json(&kind.fields, &Map::new(), &Map::new()),
                     "implementationName": kind.implementation_name,
                     "implementation": kind.implementation,
                     "configContract": format!("{}Settings", kind.implementation),
@@ -577,7 +577,7 @@ pub struct SaveQuery {
 }
 
 impl SaveQuery {
-    fn force(&self) -> bool {
+    pub(crate) fn force(&self) -> bool {
         self.force_save || self.skip_testing
     }
 }
@@ -680,7 +680,7 @@ pub async fn edit_clients(State(state): State<AppState>, Json(body): Json<Client
 
 #[derive(Debug, Deserialize)]
 pub struct IdList {
-    ids: Vec<i64>,
+    pub(crate) ids: Vec<i64>,
 }
 
 pub async fn delete_clients(State(state): State<AppState>, Json(body): Json<IdList>) -> Result<Json<Value>, ApiError> {

@@ -55,6 +55,12 @@ function buildSections(): SectionEntry[] {
       summary: translate('DownloadClientsSettingsSummary'),
     },
     {
+      to: '/settings/connect',
+      iconName: icons.CONNECT,
+      title: translate('Connect'),
+      summary: translate('SonokoConnectSettingsSummary'),
+    },
+    {
       to: '/settings/tags',
       iconName: icons.TAGS,
       title: translate('Tags'),

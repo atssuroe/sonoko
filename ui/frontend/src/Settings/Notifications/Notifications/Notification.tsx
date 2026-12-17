@@ -27,6 +27,7 @@ function Notification({
   onHealthRestored,
   onApplicationUpdate,
   onManualInteractionRequired,
+  onDownloadFailure,
   supportsOnGrab,
   supportsOnDownload,
   supportsOnUpgrade,
@@ -40,6 +41,7 @@ function Notification({
   supportsOnHealthRestored,
   supportsOnApplicationUpdate,
   supportsOnManualInteractionRequired,
+  supportsOnDownloadFailure,
   tags,
 }: NotificationModel) {
   const tagList = useTagList();
@@ -82,7 +84,8 @@ function Notification({
     onSeriesAdd ||
     onSeriesDelete ||
     onEpisodeFileDelete ||
-    onManualInteractionRequired;
+    onManualInteractionRequired ||
+    onDownloadFailure;
 
   return (
     <SettingsCard
@@ -104,7 +107,8 @@ function Notification({
 
         {supportsOnDownload && onDownload ? (
           <Label dot={false} kind={kinds.DEFAULT} size={sizes.MEDIUM}>
-            {translate('OnFileImport')}
+            {/* Sonoko: Sonarr's On Import is On Verified (Shoko recognised the files). */}
+            {translate('OnVerified')}
           </Label>
         ) : null}
 
@@ -172,7 +176,13 @@ function Notification({
 
         {supportsOnManualInteractionRequired && onManualInteractionRequired ? (
           <Label dot={false} kind={kinds.DEFAULT} size={sizes.MEDIUM}>
-            {translate('OnManualInteractionRequired')}
+            {translate('OnUnrecognized')}
+          </Label>
+        ) : null}
+
+        {supportsOnDownloadFailure && onDownloadFailure ? (
+          <Label dot={false} kind={kinds.DEFAULT} size={sizes.MEDIUM}>
+            {translate('OnDownloadFailure')}
           </Label>
         ) : null}
       </div>

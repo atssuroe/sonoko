@@ -80,6 +80,7 @@ import {
   Network,
   Pause,
   Play,
+  Plug,
   Plus,
   Power,
   Radio,
@@ -137,6 +138,8 @@ export const CLOSE = X;
 export const CLONE = Copy;
 export const COLLAPSE = ChevronUp;
 export const COMPUTER = Monitor;
+// Sonoko: the Connect settings card.
+export const CONNECT = Plug;
 export const CUTOFF_NOT_MET = CalendarCutoffNotMet;
 export const DANGER = CircleAlert;
 export const DELETE = Trash;

@@ -270,3 +270,16 @@ duplicate, late or reordered events are harmless.
   their first look at the Shoko status and health, before it returns, so nothing after that is missed.
 - **`download.progress`** is published on every poll for each downloading grab (about once a minute), not as a
   stream of bytes.
+
+## Connect (notifications)
+
+- **Paths:** the ported UI calls `/api/v3/connection`; Sonarr's own clients use `/api/v3/notification`. Both serve
+  the same resource.
+- **Health:** a finding is "new" when its source and message were not in the previous health list. Restored health
+  is not sent (the bible has no On Health Restored).
+- **Retries:** a send is a `SendNotification` job, de-duplicated per connection and event, so a slow or failing
+  service never holds up a grab or the hand-off. HTTP 408, 429 and 5xx are retried; other refusals fail at once and
+  show in System > Tasks' queue with the service's answer.
+- **Payload extras:** `downloadId` is the torrent hash in capitals (as Sonarr sends it) or the SABnzbd job ID;
+  `episodeFile.path` is where Sonoko placed the file in Shoko's drop source. Images point at Sonoko's own
+  `/MediaCover` addresses, which only work inside the network.

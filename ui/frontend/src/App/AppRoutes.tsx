@@ -10,6 +10,7 @@ import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
 import SeriesIndex from 'Series/Index/SeriesIndex';
 import CustomFormatSettingsPage from 'Settings/CustomFormats/CustomFormatSettingsPage';
 import DownloadClientSettings from 'Settings/DownloadClients/DownloadClientSettings';
+import NotificationSettings from 'Settings/Notifications/NotificationSettings';
 import Profiles from 'Settings/Profiles/Profiles';
 import ProwlarrSettings from 'Settings/Prowlarr/ProwlarrSettings';
 import Quality from 'Settings/Quality/Quality';
@@ -23,9 +24,9 @@ import Status from 'System/Status/Status';
 import Tasks from 'System/Tasks/Tasks';
 
 // Sonoko serves the pages it has a job for. Sonarr's other pages (calendar, wanted, library import,
-// media management, import lists, connect, updates, logs) stay in the tree, unrouted, to keep merges from upstream
+// media management, import lists, updates, logs) stay in the tree, unrouted, to keep merges from upstream
 // simple. Sonoko: Profiles, Quality, Custom Formats, Download Clients, Tasks and Backups came back with M2; Activity
-// with M4.
+// with M4; Connect (webhook and Discord) after it.
 export function appRouteElements() {
   return (
     <>
@@ -86,6 +87,8 @@ export function appRouteElements() {
       />
 
       <Route path="/settings/indexers" element={<ProwlarrSettings />} />
+
+      <Route path="/settings/connect" element={<NotificationSettings />} />
 
       <Route path="/settings/tags" element={<TagSettings />} />
 

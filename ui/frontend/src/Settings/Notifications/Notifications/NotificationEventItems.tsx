@@ -14,6 +14,9 @@ interface NotificationEventItemsProps {
   onInputChange: (change: CheckInputChanged) => void;
 }
 
+// Sonoko: the bible's five triggers (bible, "Notifications"). On Verified rides on Sonarr's `onDownload`, On
+// Unrecognized on `onManualInteractionRequired`; On Download Failure is Sonoko's own. Sonarr's other triggers
+// (rename, series add/delete, file delete, health restored, application update) have no Sonoko event.
 function NotificationEventItems({
   item,
   onInputChange,
@@ -21,30 +24,14 @@ function NotificationEventItems({
   const {
     onGrab,
     onDownload,
-    onUpgrade,
-    onImportComplete,
-    onRename,
-    onSeriesAdd,
-    onSeriesDelete,
-    onEpisodeFileDelete,
-    onEpisodeFileDeleteForUpgrade,
-    onHealthIssue,
-    onHealthRestored,
-    onApplicationUpdate,
     onManualInteractionRequired,
+    onDownloadFailure,
+    onHealthIssue,
     supportsOnGrab,
     supportsOnDownload,
-    supportsOnUpgrade,
-    supportsOnImportComplete,
-    supportsOnRename,
-    supportsOnSeriesAdd,
-    supportsOnSeriesDelete,
-    supportsOnEpisodeFileDelete,
-    supportsOnEpisodeFileDeleteForUpgrade,
-    supportsOnApplicationUpdate,
     supportsOnManualInteractionRequired,
+    supportsOnDownloadFailure,
     supportsOnHealthIssue,
-    supportsOnHealthRestored,
     includeHealthWarnings,
   } = item;
 
@@ -53,8 +40,7 @@ function NotificationEventItems({
       <FormLabel>{translate('NotificationTriggers')}</FormLabel>
       <div>
         <FormInputHelpText
-          text={translate('NotificationTriggersHelpText')}
-          link="https://wiki.servarr.com/sonarr/settings#connections"
+          text={translate('SonokoNotificationTriggersHelpText')}
         />
         <div className={styles.events}>
           <div>
@@ -70,86 +56,32 @@ function NotificationEventItems({
           <div>
             <CheckInput
               name="onDownload"
-              helpText={translate('OnFileImport')}
+              helpText={translate('OnVerified')}
               isDisabled={!supportsOnDownload.value}
               {...onDownload}
               onChange={onInputChange}
             />
           </div>
 
-          {onDownload.value && (
-            <div>
-              <CheckInput
-                name="onUpgrade"
-                helpText={translate('OnFileUpgrade')}
-                isDisabled={!supportsOnUpgrade.value}
-                {...onUpgrade}
-                onChange={onInputChange}
-              />
-            </div>
-          )}
-
           <div>
             <CheckInput
-              name="onImportComplete"
-              helpText={translate('OnImportComplete')}
-              isDisabled={!supportsOnImportComplete.value}
-              {...onImportComplete}
+              name="onManualInteractionRequired"
+              helpText={translate('OnUnrecognized')}
+              isDisabled={!supportsOnManualInteractionRequired.value}
+              {...onManualInteractionRequired}
               onChange={onInputChange}
             />
           </div>
 
           <div>
             <CheckInput
-              name="onRename"
-              helpText={translate('OnRename')}
-              isDisabled={!supportsOnRename.value}
-              {...onRename}
+              name="onDownloadFailure"
+              helpText={translate('OnDownloadFailure')}
+              isDisabled={!supportsOnDownloadFailure?.value}
+              {...onDownloadFailure}
               onChange={onInputChange}
             />
           </div>
-
-          <div>
-            <CheckInput
-              name="onSeriesAdd"
-              helpText={translate('OnSeriesAdd')}
-              isDisabled={!supportsOnSeriesAdd.value}
-              {...onSeriesAdd}
-              onChange={onInputChange}
-            />
-          </div>
-
-          <div>
-            <CheckInput
-              name="onSeriesDelete"
-              helpText={translate('OnSeriesDelete')}
-              isDisabled={!supportsOnSeriesDelete.value}
-              {...onSeriesDelete}
-              onChange={onInputChange}
-            />
-          </div>
-
-          <div>
-            <CheckInput
-              name="onEpisodeFileDelete"
-              helpText={translate('OnEpisodeFileDelete')}
-              isDisabled={!supportsOnEpisodeFileDelete.value}
-              {...onEpisodeFileDelete}
-              onChange={onInputChange}
-            />
-          </div>
-
-          {onEpisodeFileDelete.value && (
-            <div>
-              <CheckInput
-                name="onEpisodeFileDeleteForUpgrade"
-                helpText={translate('OnEpisodeFileDeleteForUpgrade')}
-                isDisabled={!supportsOnEpisodeFileDeleteForUpgrade.value}
-                {...onEpisodeFileDeleteForUpgrade}
-                onChange={onInputChange}
-              />
-            </div>
-          )}
 
           <div>
             <CheckInput
@@ -161,17 +93,7 @@ function NotificationEventItems({
             />
           </div>
 
-          <div>
-            <CheckInput
-              name="onHealthRestored"
-              helpText={translate('OnHealthRestored')}
-              isDisabled={!supportsOnHealthRestored.value}
-              {...onHealthRestored}
-              onChange={onInputChange}
-            />
-          </div>
-
-          {(onHealthIssue.value || onHealthRestored.value) && (
+          {onHealthIssue.value && (
             <div>
               <CheckInput
                 name="includeHealthWarnings"
@@ -182,26 +104,6 @@ function NotificationEventItems({
               />
             </div>
           )}
-
-          <div>
-            <CheckInput
-              name="onApplicationUpdate"
-              helpText={translate('OnApplicationUpdate')}
-              isDisabled={!supportsOnApplicationUpdate.value}
-              {...onApplicationUpdate}
-              onChange={onInputChange}
-            />
-          </div>
-
-          <div>
-            <CheckInput
-              name="onManualInteractionRequired"
-              helpText={translate('OnManualInteractionRequired')}
-              isDisabled={!supportsOnManualInteractionRequired.value}
-              {...onManualInteractionRequired}
-              onChange={onInputChange}
-            />
-          </div>
         </div>
       </div>
     </FormRow>

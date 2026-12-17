@@ -87,6 +87,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     crate::queue::register(state);
     crate::rss::register(state);
     crate::research::register(state);
+    crate::notifications::register(state);
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
     jobs.schedule(TaskDef {

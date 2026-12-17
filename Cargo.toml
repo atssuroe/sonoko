@@ -22,6 +22,7 @@ sonoko-prowlarr = { path = "crates/sonoko-prowlarr" }
 sonoko-parser = { path = "crates/sonoko-parser" }
 sonoko-clients = { path = "crates/sonoko-clients" }
 sonoko-sonarr = { path = "crates/sonoko-sonarr" }
+sonoko-notify = { path = "crates/sonoko-notify" }
 
 aes-gcm = "0.10"
 anyhow = "1"

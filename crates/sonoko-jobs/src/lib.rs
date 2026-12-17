@@ -35,10 +35,12 @@ pub enum Lane {
     Engine,
     /// Cleanup, backups, log rotation.
     Housekeeping,
+    /// Outbound notifications: webhooks and Discord.
+    Notify,
 }
 
 impl Lane {
-    pub const ALL: [Lane; 6] = [Lane::Shoko, Lane::Indexer, Lane::Client, Lane::Handoff, Lane::Engine, Lane::Housekeeping];
+    pub const ALL: [Lane; 7] = [Lane::Shoko, Lane::Indexer, Lane::Client, Lane::Handoff, Lane::Engine, Lane::Housekeeping, Lane::Notify];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -48,13 +50,14 @@ impl Lane {
             Lane::Handoff => "handoff",
             Lane::Engine => "engine",
             Lane::Housekeeping => "housekeeping",
+            Lane::Notify => "notify",
         }
     }
 
     /// How many of its jobs run at once.
     pub fn concurrency(self) -> usize {
         match self {
-            Lane::Shoko | Lane::Client | Lane::Handoff => 2,
+            Lane::Shoko | Lane::Client | Lane::Handoff | Lane::Notify => 2,
             Lane::Indexer => 3,
             Lane::Engine | Lane::Housekeeping => 1,
         }

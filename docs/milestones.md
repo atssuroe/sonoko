@@ -387,3 +387,35 @@ files inside a multi-file torrent; mapping an unknown queue item by hand. The in
    health changes are published (`tests/ui.rs`).
 3. Against the binary: a client on `/api/v3/ws?types=franchise.*` gets `franchise.updated` when a franchise is
    edited (checked by hand).
+
+## Connect: webhook and Discord notifications
+
+**Scope**
+
+- **Triggers** (bible, "Notifications"): On Grab, On Verified, On Unrecognized, On Download Failure and On Health
+  Issue (errors; warnings too with "Include Health Warnings"). In Sonarr's resource, On Verified is `onDownload`, On
+  Unrecognized `onManualInteractionRequired`; `onDownloadFailure` is Sonoko's own. Sonarr's other triggers answer
+  `supportsOn…: false`.
+- **Targets**: a generic webhook (POST or PUT, optional basic auth; the password is sealed) and Discord (webhook URL,
+  optional name and avatar). Sending lives in the adapter crate `sonoko-notify`.
+- **Payload**: Sonarr's webhook payload (`Grab`, `Download`, `ManualInteractionRequired`, `Health`, `Test`) plus
+  `DownloadFailure` (Lidarr's name), with `anidbId`/`anidbIds` on the series, `anidbId`/`anidbEpisodeId`/
+  `shokoEpisodeId` on each episode, `shokoFileIds` and `otherAnidbEpisodeIds` on `Download`, and `grabId`. Discord
+  gets one embed in Sonarr's colours.
+- **Delivery**: the notifier listens on the event bus and queues a `SendNotification` job per connection that wants
+  the event (and, when the connection has tags, whose franchise shares one), on a new `notify` lane (2 at once). A
+  service that is down or rate-limiting is retried with the job back-off; a refusal (4xx) fails the job with the
+  service's answer. Health issues present at start-up are not sent.
+- **API**: Sonarr's provider shape at `/api/v3/notification` and `/api/v3/connection` (list, get, schema, add, edit,
+  delete, bulk delete, test, testall). Saving sends a test first, unless `forceSave`.
+- **UI**: Settings > Connect, with only Webhook and Discord to add and only Sonoko's five triggers to tick.
+
+**Gate**
+
+1. fmt, clippy and the workspace tests pass in CI.
+2. The adapter posts JSON with basic auth, reports the service's answer, and reads Discord's rate limit
+   (`sonoko-notify/tests`); the schema, saving with a test, masking, unique names, forced saves, testall and Discord's
+   embed (`sonoko-api/tests/notifications.rs`); a usenet grab sends `Grab` and `Download` to a webhook with the
+   franchise, the AniDB episode and the Shoko file (`tests/downloads.rs`).
+3. In the browser against the binary: a webhook and a Discord connection added through Settings > Connect, their test
+   messages received, and a search's grab sent to both.

@@ -16,6 +16,7 @@ mod hub;
 mod import;
 mod integrations;
 mod jobs;
+mod notifications;
 mod profiles;
 mod queue;
 mod research;
@@ -183,6 +184,18 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v3/indexer", get(integrations::list_indexers))
         .route("/api/v3/indexer/{id}", put(integrations::edit_indexer))
+        .route("/api/v3/notification", get(notifications::list).post(notifications::add))
+        .route("/api/v3/notification/schema", get(notifications::schema))
+        .route("/api/v3/notification/test", post(notifications::test))
+        .route("/api/v3/notification/testall", post(notifications::test_all))
+        .route("/api/v3/notification/bulk", delete(notifications::delete_many))
+        .route("/api/v3/notification/{id}", get(notifications::get_one).put(notifications::edit).delete(notifications::delete))
+        .route("/api/v3/connection", get(notifications::list).post(notifications::add))
+        .route("/api/v3/connection/schema", get(notifications::schema))
+        .route("/api/v3/connection/test", post(notifications::test))
+        .route("/api/v3/connection/testall", post(notifications::test_all))
+        .route("/api/v3/connection/bulk", delete(notifications::delete_many))
+        .route("/api/v3/connection/{id}", get(notifications::get_one).put(notifications::edit).delete(notifications::delete))
         .route("/api/v3/downloadclient", get(integrations::list_clients).post(integrations::add_client))
         .route("/api/v3/downloadclient/schema", get(integrations::client_schema))
         .route("/api/v3/downloadclient/test", post(integrations::test_client))
@@ -252,8 +265,6 @@ pub fn router(state: AppState) -> Router {
         // Sonarr's UI asks for these to show tag use; Sonoko has none of them.
         .route("/api/v3/episodeFile", get(app::empty_list))
         .route("/api/v3/importlist", get(app::empty_list))
-        .route("/api/v3/connection", get(app::empty_list))
-        .route("/api/v3/notification", get(app::empty_list))
         .route("/api/v3/autoTagging", get(app::empty_list))
         .route("/api/v3/queue", get(activity::queue))
         .route("/api/v3/queue/status", get(activity::status))
@@ -317,8 +328,10 @@ async fn fallback(state: State<AppState>, request: Request) -> Response {
 pub fn spawn_live_updates(state: AppState) -> JoinHandle<()> {
     let mut events = state.library.subscribe();
     let bridges = events::spawn(state.clone());
+    let notifier = notifications::spawn(state.clone());
     tokio::spawn(async move {
         let _bridges = AbortOnDrop(bridges);
+        let _notifier = AbortOnDrop(notifier);
         loop {
             let first = match events.recv().await {
                 Ok(event) => Some(event),

@@ -115,6 +115,7 @@ const GROUPS: SidebarGroup[] = [
             title: () => translate('DownloadClients'),
             to: '/settings/downloadclients',
           },
+          { title: () => translate('Connect'), to: '/settings/connect' },
           { title: () => translate('Tags'), to: '/settings/tags' },
           { title: () => translate('General'), to: '/settings/general' },
           { title: () => translate('Ui'), to: '/settings/ui' },

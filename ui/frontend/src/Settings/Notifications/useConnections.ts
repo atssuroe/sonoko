@@ -28,6 +28,8 @@ export interface NotificationModel extends Provider {
   onHealthRestored: boolean;
   onApplicationUpdate: boolean;
   onManualInteractionRequired: boolean;
+  // Sonoko: its own trigger.
+  onDownloadFailure: boolean;
   supportsOnGrab: boolean;
   supportsOnDownload: boolean;
   supportsOnUpgrade: boolean;
@@ -41,6 +43,7 @@ export interface NotificationModel extends Provider {
   supportsOnHealthRestored: boolean;
   supportsOnApplicationUpdate: boolean;
   supportsOnManualInteractionRequired: boolean;
+  supportsOnDownloadFailure: boolean;
   tags: number[];
 }
 
@@ -111,6 +114,7 @@ export const useManageConnection = (
           onApplicationUpdate: schema.supportsOnApplicationUpdate || false,
           onManualInteractionRequired:
             schema.supportsOnManualInteractionRequired || false,
+          onDownloadFailure: schema.supportsOnDownloadFailure || false,
         }
       : ({} as NotificationModel),
     PATH
