@@ -171,10 +171,18 @@ impl OverrideSet {
 }
 
 /// What changed in the library, for live updates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryEvent {
     /// A franchise was created or its layout, settings or episodes changed.
     Changed(i64),
+    /// A franchise was created (sent with `Changed`).
+    Added(i64),
+    /// Anime left a franchise, or other franchises were merged into it (sent with `Changed`).
+    Restructured(i64),
+    /// Anime joined an existing franchise as new entries.
+    EntriesAdded { franchise_id: i64, aids: Vec<i64> },
+    /// Episodes whose status changed (files came or went, air dates passed).
+    EpisodesChanged(Vec<sonoko_store::EpisodeStatusChange>),
     /// A franchise was merged away or deleted.
     Removed(i64),
     /// Episode statuses were recomputed (files came or went): any franchise's counts may differ.
@@ -354,8 +362,11 @@ impl Library {
 
     async fn refresh_status_locked(&self) -> Result<()> {
         let mut conn = self.store.pool().acquire().await?;
-        sonoko_store::refresh_episode_status(&mut conn, &today()).await?;
+        let changed = sonoko_store::refresh_episode_status(&mut conn, &today()).await?;
         self.emit(LibraryEvent::StatusRefreshed);
+        if !changed.is_empty() {
+            self.emit(LibraryEvent::EpisodesChanged(changed));
+        }
         Ok(())
     }
 
@@ -553,6 +564,13 @@ impl Library {
                     merged_into_aid: entry.merged_into,
                 })
                 .collect();
+            let before: std::collections::HashSet<i64> = if created {
+                std::collections::HashSet::new()
+            } else {
+                sonoko_store::entry_rows(&mut tx, id).await?.into_iter().map(|row| row.aid).collect()
+            };
+            let joined: Vec<i64> =
+                if created { Vec::new() } else { entries.iter().map(|entry| entry.aid).filter(|aid| !before.contains(aid)).collect() };
             let removed = sonoko_store::write_entries(&mut tx, id, &entries, |entry| {
                 !entry.hidden
                     && match mode.as_str() {
@@ -569,7 +587,7 @@ impl Library {
             sonoko_store::flag_orphans(&mut tx, id, &orphaned).await?;
             let absolute: HashMap<i64, i64> = layout.absolute.iter().copied().collect();
             sonoko_store::write_episode_states(&mut tx, id, &absolute).await?;
-            sonoko_store::refresh_episode_status(&mut tx, &today()).await?;
+            let status_changes = sonoko_store::refresh_episode_status(&mut tx, &today()).await?;
             if created {
                 let detail = serde_json::json!({ "anchor": seed, "entries": entries.len() }).to_string();
                 sonoko_store::add_history(&mut tx, "franchise.added", Some(id), &detail).await?;
@@ -590,6 +608,18 @@ impl Library {
                 self.emit(LibraryEvent::Removed(gone));
             }
             self.emit(LibraryEvent::Changed(id));
+            if created {
+                self.emit(LibraryEvent::Added(id));
+            }
+            if !merged.is_empty() || !removed.is_empty() {
+                self.emit(LibraryEvent::Restructured(id));
+            }
+            if !joined.is_empty() {
+                self.emit(LibraryEvent::EntriesAdded { franchise_id: id, aids: joined });
+            }
+            if !status_changes.is_empty() {
+                self.emit(LibraryEvent::EpisodesChanged(status_changes));
+            }
             return Ok(Outcome { franchise_id: id, created: created && merged.is_empty(), missing: layout.missing, merged, removed });
         }
         Err(LibraryError::Invalid("franchise layout did not settle after merges".into()))

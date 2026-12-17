@@ -15,6 +15,7 @@ use sonoko_decision::decide::{Decision, Protocol};
 use sonoko_prowlarr::Download;
 use sonoko_store::{DownloadClientRow, GrabRow};
 
+use crate::events::{Event, GrabRef};
 use crate::{ApiError, AppState};
 
 /// How long search results can be grabbed by guid (Sonarr keeps them 30 minutes).
@@ -171,7 +172,15 @@ pub async fn grab(
         }
     };
     state.store.set_grab_client_item(id, &client_item).await?;
-    state.store.set_episodes_status(&eids, "grabbed").await?;
+    state.events.episodes_changed(state.store.set_episodes_status(&eids, "grabbed").await?);
+    if let Some(grabbed) = state.store.grab(id).await? {
+        state.events.publish(Event::ReleaseGrabbed {
+            grab: GrabRef::from(&grabbed),
+            quality: Some(decision.quality.quality.name().to_string()),
+            download_client: client_row.name.clone(),
+            trigger: trigger.to_string(),
+        });
+    }
     history(
         state,
         "grabbed",

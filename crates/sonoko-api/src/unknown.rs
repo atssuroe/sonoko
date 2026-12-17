@@ -88,7 +88,15 @@ pub async fn map(State(state): State<AppState>, Json(body): Json<MapBody>) -> Re
         ..GrabRow::default()
     };
     let id = state.store.insert_grab(&grab).await?;
-    state.store.set_episodes_status(&body.episode_ids, "grabbed").await?;
+    state.events.episodes_changed(state.store.set_episodes_status(&body.episode_ids, "grabbed").await?);
+    if let Some(grabbed) = state.store.grab(id).await? {
+        state.events.publish(crate::events::Event::ReleaseGrabbed {
+            grab: crate::events::GrabRef::from(&grabbed),
+            quality: Some(quality.quality.name().to_string()),
+            download_client: client_name.clone(),
+            trigger: "mapped".into(),
+        });
+    }
     state.queue.unknown.lock().expect("queue lock").retain(|(client, _, known)| !(*client == row.id && known.id == item.id));
     crate::grab::history(
         &state,

@@ -318,8 +318,8 @@ episodes (`05.5`) after their regular episode, which needs AniDB's special place
    not met a real `release:saved`.
 
 **Not in M4** (deferred on purpose, then done in the follow-ups below): RSS sync and re-search on delete; choosing
-files inside a multi-file torrent; mapping an unknown queue item by hand. Still not done: the internal event bus and
-`/api/v3/ws` (the UI's SignalR hub carries queue updates); Connect notifications.
+files inside a multi-file torrent; mapping an unknown queue item by hand. The internal event bus and
+`/api/v3/ws` came after (below). Still not done: Connect notifications.
 
 ## After M4: automatic grabbing, torrent files, unknown items
 
@@ -359,3 +359,31 @@ files inside a multi-file torrent; mapping an unknown queue item by hand. Still 
    saves. No script errors.
 7. **Not yet done:** choosing torrent files was not tried in a browser (no fake qBittorrent there); it is covered by
    the API tests above.
+
+## Event bus and `/api/v3/ws`
+
+**Scope**
+
+- **Bus** (`sonoko-api::events`): modules publish typed events (`Event`); anything in the process can subscribe.
+  The bible's core set: `franchise.added`, `franchise.restructured`, `entry.added`, `episode.status_changed`,
+  `release.grabbed`, `download.progress`, `download.completed`, `download.failed`, `handoff.placed`,
+  `handoff.verified`, `handoff.unrecognized`, `shoko.sync_progress`, `shoko.unreachable`, `health.changed`; and
+  `franchise.updated`, `franchise.removed`, `handoff.needs_target` and `shoko.reachable` beside them.
+- **Sources**: the library reports franchises added, changed, restructured (anime left, or franchises merged in) and
+  removed, entries that joined, and every episode whose status changed (status refreshes now answer exactly which
+  rows changed, with SQLite's `RETURNING`). Grabs, polls, hand-offs and verification publish their events where they
+  happen. A watcher looks at the Shoko status and the health findings every 2 seconds and publishes changes.
+- **WebSocket** `/api/v3/ws`: the API key (header, `?apikey=` or the session cookie); a `hello` listing every type;
+  then `{"type", "at", "data"}` messages, optionally filtered (`?types=download.*,handoff.verified`); `lagged` when
+  a slow client missed some; pings every 30 seconds.
+- The ported Sonarr UI keeps its SignalR hub for its own messages; the bus is Sonoko's.
+
+**Gate**
+
+1. fmt, clippy and the workspace tests pass in CI.
+2. The socket needs the API key, greets with the types, filters by type and family, and streams what the library and
+   the bus publish (`tests/ui.rs`); a usenet grab publishes grabbed, progress, completed, placed and verified in
+   order, with its episode going grabbed then have (`tests/downloads.rs`); Shoko reachability, mirror progress and
+   health changes are published (`tests/ui.rs`).
+3. Against the binary: a client on `/api/v3/ws?types=franchise.*` gets `franchise.updated` when a franchise is
+   edited (checked by hand).

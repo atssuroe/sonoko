@@ -505,7 +505,26 @@ pub async fn write_episode_states(conn: &mut SqliteConnection, franchise_id: i64
 /// Recomputes every episode's status from the mirror: `have` when Shoko's files hold it whole (alone or in parts),
 /// `unaired` when it has no air date yet or airs after `today` (`YYYY-MM-DD`), else `missing`. `grabbed` and
 /// `ignored` are kept until a file arrives.
-pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<u64> {
+/// An episode whose status changed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodeStatusChange {
+    pub eid: i64,
+    pub franchise_id: i64,
+    pub status: String,
+}
+
+/// The status an episode should have, from the files Shoko has and its air date (`?1` is today).
+const STATUS_EXPRESSION: &str = "CASE
+           WHEN COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe
+                          WHERE lfe.eid = episode_state.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)), 0) >= 100 THEN 'have'
+           WHEN status IN ('grabbed', 'ignored') THEN status
+           WHEN (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) IS NULL
+             OR (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) > ?1 THEN 'unaired'
+           ELSE 'missing' END";
+
+/// Recomputes every episode's status, and answers the episodes whose status changed.
+pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<Vec<EpisodeStatusChange>> {
     // Episodes about to lose their last file, for "re-search on delete".
     sqlx::query(
         "INSERT INTO episode_lost (eid, lost_at)
@@ -518,19 +537,11 @@ pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) ->
     .bind(crate::now())
     .execute(&mut *conn)
     .await?;
-    let done = sqlx::query(
-        "UPDATE episode_state SET status = CASE
-           WHEN COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe
-                          WHERE lfe.eid = episode_state.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)), 0) >= 100 THEN 'have'
-           WHEN status IN ('grabbed', 'ignored') THEN status
-           WHEN (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) IS NULL
-             OR (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) > ?1 THEN 'unaired'
-           ELSE 'missing' END",
-    )
-    .bind(today)
-    .execute(&mut *conn)
-    .await?;
-    Ok(done.rows_affected())
+    let sql = format!(
+        "UPDATE episode_state SET status = {STATUS_EXPRESSION} WHERE status <> {STATUS_EXPRESSION} RETURNING eid, franchise_id, status"
+    );
+    let rows = sqlx::query(&sql).bind(today).fetch_all(&mut *conn).await?;
+    Ok(rows.iter().map(|row| EpisodeStatusChange { eid: row.get(0), franchise_id: row.get(1), status: row.get(2) }).collect())
 }
 
 pub async fn set_episode_monitored(conn: &mut SqliteConnection, eids: &[i64], monitored: bool) -> Result<u64> {

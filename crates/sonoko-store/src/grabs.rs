@@ -293,17 +293,25 @@ impl Store {
     }
 
     /// Sets episodes' status, leaving those Shoko has a file for (`have`) as they are.
-    pub async fn set_episodes_status(&self, eids: &[i64], status: &str) -> Result<()> {
+    /// Answers the episodes whose status changed.
+    pub async fn set_episodes_status(&self, eids: &[i64], status: &str) -> Result<Vec<crate::EpisodeStatusChange>> {
         let mut tx = self.begin().await?;
+        let mut changed = Vec::new();
         for eid in eids {
-            sqlx::query("UPDATE episode_state SET status = ? WHERE eid = ? AND status <> 'have'")
-                .bind(status)
-                .bind(eid)
-                .execute(&mut *tx)
-                .await?;
+            let row = sqlx::query(
+                "UPDATE episode_state SET status = ? WHERE eid = ? AND status <> 'have' AND status <> ? RETURNING eid, franchise_id, status",
+            )
+            .bind(status)
+            .bind(eid)
+            .bind(status)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(row) = row {
+                changed.push(crate::EpisodeStatusChange { eid: row.get(0), franchise_id: row.get(1), status: row.get(2) });
+            }
         }
         tx.commit().await?;
-        Ok(())
+        Ok(changed)
     }
 
     // ── Verification: what the mirror knows of placed files ──

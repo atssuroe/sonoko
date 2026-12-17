@@ -11,6 +11,7 @@ use sonoko_clients::{ClientItem, ItemStatus};
 use sonoko_jobs::{JobContext, JobError, JobResult, Lane, NewJob};
 use sonoko_store::{GrabProgress, GrabRow};
 
+use crate::events::{Event, GrabRef};
 use crate::grab::history;
 use crate::{ApiError, AppState};
 
@@ -196,12 +197,22 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             fail_grab(state, grab, item.error.as_deref().unwrap_or("The download client reports a failure")).await?;
         }
         ItemStatus::Completed => {
+            if grab.client_status.as_deref() != Some("completed") {
+                state.events.publish(Event::DownloadCompleted { grab: GrabRef::from(grab), output_path: item.output_path.clone() });
+            }
             if grab.state != "downloading" {
                 state.store.set_grab_state(grab.id, "downloading", None).await?;
             }
             queue_hand_off(state, grab.id).await;
         }
         _ => {
+            state.events.publish(Event::DownloadProgress {
+                grab: GrabRef::from(grab),
+                progress: item.progress,
+                size_left: Some(item.left),
+                eta_seconds: item.eta_seconds,
+                client_status: status_name(item.status).into(),
+            });
             if grab.state == "grabbed" {
                 state.store.set_grab_state(grab.id, "downloading", None).await?;
                 history(
@@ -236,7 +247,7 @@ async fn queue_hand_off(state: &AppState, grab_id: i64) {
 /// The client no longer has it and it did not finish: removed by hand. No blocklist.
 async fn mark_removed(state: &AppState, grab: &GrabRow) -> Result<(), ApiError> {
     state.store.set_grab_state(grab.id, "removed", Some("Removed from the download client")).await?;
-    state.store.set_episodes_status(&grab.eids, "missing").await?;
+    state.events.episodes_changed(state.store.set_episodes_status(&grab.eids, "missing").await?);
     history(state, "downloadRemoved", grab.franchise_id, &grab.eids, json!({ "grabId": grab.id, "releaseTitle": grab.release_title }))
         .await;
     Ok(())
@@ -245,6 +256,7 @@ async fn mark_removed(state: &AppState, grab: &GrabRow) -> Result<(), ApiError> 
 /// A failed grab: blocklisted, removed from the client, recorded, and searched again when that is on.
 pub async fn fail_grab(state: &AppState, grab: &GrabRow, reason: &str) -> Result<(), ApiError> {
     state.store.set_grab_state(grab.id, "failed", Some(reason)).await?;
+    state.events.publish(Event::DownloadFailed { grab: GrabRef::from(grab), reason: reason.to_string() });
     state.store.add_blocklist(grab.franchise_id, &grab.release_title, grab.guid.as_deref(), grab.info_hash.as_deref(), reason).await?;
     if let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?) {
         // Usenet data goes; torrents keep theirs unless the client says to remove failed downloads.
@@ -256,7 +268,7 @@ pub async fn fail_grab(state: &AppState, grab: &GrabRow, reason: &str) -> Result
             }
         }
     }
-    state.store.set_episodes_status(&grab.eids, "missing").await?;
+    state.events.episodes_changed(state.store.set_episodes_status(&grab.eids, "missing").await?);
     history(
         state,
         "downloadFailed",

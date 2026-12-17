@@ -205,6 +205,9 @@ async fn a_usenet_grab_goes_from_search_to_verified() {
     sab_answers(&sab, serde_json::from_str(&fixture("sabnzbd-4/queue.json")).unwrap(), json!({ "history": { "slots": [] } })).await;
     let client_id = add_client(&state, "Sabnzbd", &sab, json!({ "apiKey": "sab-key" }), json!({})).await;
 
+    // Everything the download goes through is published on the event bus.
+    let mut bus = state.events.subscribe();
+    let _bridges = sonoko_api::spawn_live_updates(state.clone());
     // The episode search grabs the best release (usenet is preferred).
     let done = command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [105] })).await;
     assert_eq!(done["status"], "completed", "{done}");
@@ -289,6 +292,23 @@ async fn a_usenet_grab_goes_from_search_to_verified() {
     for event in ["grabbed", "downloading", "placed", "importVerified"] {
         assert!(events.contains(&event.to_string()), "{event} missing from {events:?}");
     }
+    let mut kinds: Vec<String> = Vec::new();
+    // Until a second passes with nothing new (the library's changes arrive through its bridge task).
+    while let Ok(Ok(event)) = tokio::time::timeout(std::time::Duration::from_secs(1), bus.recv()).await {
+        if event.kind() == "episode.status_changed" {
+            let data = serde_json::to_value(&event).unwrap()["data"].clone();
+            kinds.push(format!("episode.status_changed:{}", data["episodes"][0]["status"].as_str().unwrap()));
+        } else {
+            kinds.push(event.kind());
+        }
+    }
+    let position = |kind: &str| kinds.iter().position(|seen| seen == kind).unwrap_or_else(|| panic!("no {kind} in {kinds:?}"));
+    assert!(position("release.grabbed") < position("download.progress"));
+    assert!(position("download.progress") < position("download.completed"));
+    assert!(position("download.completed") < position("handoff.placed"));
+    assert!(position("handoff.placed") < position("handoff.verified"));
+    assert!(position("episode.status_changed:grabbed") < position("episode.status_changed:have"));
+
     // "Remove completed": the finished job leaves SABnzbd's history.
     command(&state, json!({ "name": "ClientPoll" })).await;
     assert!(state.store.grab(grab.id).await.unwrap().unwrap().client_removed);

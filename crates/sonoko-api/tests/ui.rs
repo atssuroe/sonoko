@@ -445,3 +445,100 @@ async fn sonarrs_save_routes_edit_franchises() {
     assert_eq!(api(&state, "DELETE", "/api/v3/series/editor", Some(json!({ "seriesIds": ids }))).await.status, StatusCode::OK);
     assert_eq!(api(&state, "GET", "/api/v3/series", None).await.json(), json!([]));
 }
+
+/// The next JSON message on an event socket, skipping pings.
+async fn next_event(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.expect("an event").unwrap().unwrap();
+        if let Message::Text(text) = message {
+            return serde_json::from_str(&text).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_event_socket_streams_typed_events() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+    seed_anime(&state, 7, "Hoshizora Relay", None).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = router(state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let _updates = spawn_live_updates(state.clone());
+
+    // The API key is needed.
+    assert!(tokio_tungstenite::connect_async(format!("ws://{address}/api/v3/ws")).await.is_err());
+    let (mut all, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api/v3/ws?apikey={KEY}")).await.unwrap();
+    let (mut some, _) =
+        tokio_tungstenite::connect_async(format!("ws://{address}/api/v3/ws?apikey={KEY}&types=episode.*,franchise.added")).await.unwrap();
+    let hello = next_event(&mut all).await;
+    assert_eq!(hello["type"], "hello");
+    assert!(hello["data"]["types"].as_array().unwrap().iter().any(|kind| kind == "handoff.verified"));
+    assert_eq!(next_event(&mut some).await["data"]["filter"], json!(["episode.*", "franchise.added"]));
+
+    // Adding a franchise: added and updated (its episodes start missing, so no status changes).
+    state.library.add(7, AddOptions::default()).await.unwrap();
+    let mut kinds = Vec::new();
+    while kinds.len() < 2 {
+        let event = next_event(&mut all).await;
+        assert!(event["at"].is_string());
+        kinds.push(event["type"].as_str().unwrap().to_string());
+    }
+    kinds.sort();
+    assert_eq!(kinds, ["franchise.added", "franchise.updated"], "{kinds:?}");
+    // The filtered socket gets only what it asked for: not franchise.updated.
+    assert_eq!(next_event(&mut some).await["type"], "franchise.added");
+    state.events.episodes_changed(vec![sonoko_store::EpisodeStatusChange { eid: 701, franchise_id: 1, status: "grabbed".into() }]);
+    let changed = next_event(&mut some).await;
+    assert_eq!((changed["type"].as_str(), changed["data"]["episodes"][0]["eid"].as_i64()), (Some("episode.status_changed"), Some(701)));
+    assert_eq!(next_event(&mut all).await["type"], "episode.status_changed");
+
+    // Anything published reaches the socket, in its shape.
+    state.events.publish(sonoko_api::events::Event::DownloadFailed {
+        grab: sonoko_api::events::GrabRef {
+            grab_id: 3,
+            franchise_id: Some(1),
+            eids: vec![701],
+            release_title: "x".into(),
+            protocol: "torrent".into(),
+        },
+        reason: "stalled".into(),
+    });
+    let failed = next_event(&mut all).await;
+    assert_eq!(
+        (failed["type"].as_str(), failed["data"]["grabId"].as_i64(), failed["data"]["reason"].as_str()),
+        (Some("download.failed"), Some(3), Some("stalled"))
+    );
+}
+
+#[tokio::test]
+async fn shoko_and_health_changes_are_published() {
+    let state = state("", UiSource::Dir("/nonexistent".into())).await;
+    let _updates = spawn_live_updates(state.clone());
+    let mut events = state.events.subscribe();
+    state.status.update(|status| {
+        status.configured = true;
+        status.reachable = true;
+        status.mirror.running = true;
+        status.mirror.step = Some("files".into());
+    });
+    let mut kinds = Vec::new();
+    while !(kinds.contains(&"shoko.reachable".to_string())
+        && kinds.contains(&"shoko.sync_progress".to_string())
+        && kinds.contains(&"health.changed".to_string()))
+    {
+        let event = tokio::time::timeout(Duration::from_secs(6), events.recv()).await.expect("an event").unwrap();
+        kinds.push(event.kind());
+    }
+    state.status.update(|status| {
+        status.reachable = false;
+        status.last_error = Some("connection refused".into());
+    });
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(6), events.recv()).await.expect("an event").unwrap();
+        if event.kind() == "shoko.unreachable" {
+            assert_eq!(serde_json::to_value(&event).unwrap()["data"]["error"], "connection refused");
+            break;
+        }
+    }
+}

@@ -33,7 +33,7 @@ pub struct ShokoStatus {
 }
 
 /// The initial mirror and re-syncs.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MirrorProgress {
     pub running: bool,

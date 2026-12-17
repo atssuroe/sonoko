@@ -318,7 +318,7 @@ async fn remove_one(state: &AppState, id: i64, options: &RemoveQuery) -> Result<
     }
     if !matches!(grab.state.as_str(), "verified" | "verified_other") {
         state.store.set_grab_state(id, "removed", Some("Removed from the queue")).await?;
-        state.store.set_episodes_status(&grab.eids, "missing").await?;
+        state.events.episodes_changed(state.store.set_episodes_status(&grab.eids, "missing").await?);
     }
     history(
         state,

@@ -8,6 +8,7 @@
 mod activity;
 mod app;
 pub mod auth;
+pub mod events;
 mod files;
 mod grab;
 mod handoff;
@@ -128,6 +129,8 @@ pub struct AppState {
     pub queue: queue::QueueState,
     /// When RSS sync last ran.
     pub rss: rss::RssState,
+    /// The internal event bus (`/api/v3/ws` streams it).
+    pub events: events::EventBus,
 }
 
 impl AppState {
@@ -155,6 +158,7 @@ impl AppState {
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),
+            events: events::EventBus::default(),
         }
     }
 }
@@ -164,6 +168,7 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/api/v3/system/status", get(system_status))
         .route("/api/v3/health", get(health))
+        .route("/api/v3/ws", get(events::socket))
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))
         .route("/api/v3/config/auth", get(auth::get_auth).put(auth::put_auth))
@@ -308,10 +313,12 @@ async fn fallback(state: State<AppState>, request: Request) -> Response {
     ui::shell(state, request).await
 }
 
-/// Sends the library's changes to the browsers, a burst at a time.
+/// Sends the library's changes to the browsers, a burst at a time, and starts the event bus's bridges.
 pub fn spawn_live_updates(state: AppState) -> JoinHandle<()> {
     let mut events = state.library.subscribe();
+    let bridges = events::spawn(state.clone());
     tokio::spawn(async move {
+        let _bridges = AbortOnDrop(bridges);
         loop {
             let first = match events.recv().await {
                 Ok(event) => Some(event),
@@ -326,6 +333,15 @@ pub fn spawn_live_updates(state: AppState) -> JoinHandle<()> {
             publish(&state, burst).await;
         }
     })
+}
+
+/// Stops a task when dropped.
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 async fn publish(state: &AppState, burst: Vec<Option<LibraryEvent>>) {
@@ -553,6 +569,11 @@ async fn system_status(State(state): State<AppState>) -> Result<Json<SystemStatu
 }
 
 async fn health(State(state): State<AppState>) -> Json<Vec<HealthCheck>> {
+    Json(health_checks(&state))
+}
+
+/// Every health finding, as `/health` lists them.
+pub(crate) fn health_checks(state: &AppState) -> Vec<HealthCheck> {
     let mut checks = state.status.health();
     checks.extend(state.health.all());
     if state.info.secret_key_file.is_some() {
@@ -572,7 +593,7 @@ async fn health(State(state): State<AppState>) -> Json<Vec<HealthCheck>> {
             ),
         });
     }
-    Json(checks)
+    checks
 }
 
 #[derive(Serialize)]

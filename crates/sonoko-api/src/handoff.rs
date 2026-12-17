@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use sonoko_store::{FolderRow, GrabRow, PathMapRow};
 
+use crate::events::{Event, GrabRef};
 use crate::grab::history;
 use crate::{ApiError, AppState};
 
@@ -233,6 +234,7 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     let local_output = to_local(&maps, "download_client", Some(grab.client_id), output);
     let Some((folder, directory)) = target(state, grab, &maps, &settings).await? else {
         state.store.set_grab_state(grab.id, "needs_target", None).await?;
+        state.events.publish(Event::HandoffNeedsTarget { grab: GrabRef::from(grab) });
         history(state, "needsTarget", grab.franchise_id, &grab.eids, json!({ "grabId": grab.id, "releaseTitle": grab.release_title }))
             .await;
         return Ok("No Shoko managed folder to place it in: pick one in the queue".into());
@@ -288,6 +290,7 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
         placed.push(to_shoko(&maps, &destination));
     }
     state.store.set_grab_placed(grab.id, folder.id, &placed).await?;
+    state.events.publish(Event::HandoffPlaced { grab: GrabRef::from(grab), folder: folder.name.clone(), paths: placed.clone() });
     let mut notified = 0;
     if let Some(shoko) = state.shoko.client() {
         for path in &placed {
@@ -349,6 +352,7 @@ pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, 
             let reason =
                 format!("Shoko did not identify it within {} min. AniDB may still be catching up", settings.identify_timeout_minutes);
             state.store.set_grab_state(grab.id, "unrecognized", Some(&reason)).await?;
+            state.events.publish(Event::HandoffUnrecognized { grab: GrabRef::from(grab), reason: reason.clone() });
             history(
                 state,
                 "unrecognized",
@@ -366,11 +370,12 @@ pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, 
     let other: Vec<i64> = linked.difference(&expected).copied().collect();
     let state_name = if other.is_empty() { "verified" } else { "verified_other" };
     state.store.set_grab_state(grab.id, state_name, None).await?;
+    state.events.publish(Event::HandoffVerified { grab: GrabRef::from(grab), shoko_file_ids: files.clone(), other_eids: other.clone() });
     // Episodes the grab targeted but Shoko did not link go back to missing; the linked ones are `have` once the
     // mirror's status refresh runs.
     let unlinked: Vec<i64> = expected.difference(&linked).copied().collect();
     if !unlinked.is_empty() {
-        state.store.set_episodes_status(&unlinked, "missing").await?;
+        state.events.episodes_changed(state.store.set_episodes_status(&unlinked, "missing").await?);
     }
     let _ = state.library.refresh_status().await;
     history(

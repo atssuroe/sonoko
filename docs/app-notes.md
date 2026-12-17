@@ -256,3 +256,17 @@ duplicate, late or reordered events are harmless.
   its client ID. Mapping is refused for episodes outside the chosen franchise.
 - **`useEpisodes` takes over a page's episode list**: a modal that needs another series' episodes inside a page that
   has its own (the queue) fetches `/episode` directly, or the two lists overwrite each other in a render loop.
+
+## Event bus (`/api/v3/ws`)
+
+- **Message shape:** `{"type": "download.progress", "at": "2026-12-17T12:00:00.000000Z", "data": {...}}`. Grab
+  events carry `grabId`, `franchiseId`, `eids`, `releaseTitle` and `protocol` in `data`, plus their own fields
+  (`progress`, `sizeLeft`, `etaSeconds`, `clientStatus`; `reason`; `folder`, `paths`; `shokoFileIds`, `otherEids`).
+  `episode.status_changed` carries `episodes: [{eid, franchiseId, status}]`.
+- **Filters:** `?types=` takes exact names and `prefix.*` families, comma-separated.
+- **Order and loss:** events go out in the order published; a client too slow for the 1024-event buffer gets
+  `{"type": "lagged", "data": {"missed": n}}` and should reload what it shows.
+- **The bridges start with `spawn_live_updates`** (the binary calls it). They subscribe to the library, and take
+  their first look at the Shoko status and health, before it returns, so nothing after that is missed.
+- **`download.progress`** is published on every poll for each downloading grab (about once a minute), not as a
+  stream of bytes.
