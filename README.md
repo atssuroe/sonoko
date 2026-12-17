@@ -148,11 +148,17 @@ It never follows "Other", "Same setting", "Alternative setting" or "Character". 
 
 Requires Shoko Server 6.0 or later.
 
-1. Download `Sonoko-…-any.zip` from the latest run of the [plugin workflow](../../actions/workflows/plugin.yml)
-   (Artifacts), or build it yourself (below).
-2. Unzip it into a folder of its own under Shoko's `plugins` folder, then restart Shoko.
-3. In Shoko's settings, turn **Always download related anime** off.
-4. Open **Settings → Plugins → Sonoko** in Shoko's Web UI. Check the settings, then optionally run
+1. In Shoko's Web UI, open **Settings > Plugins**, add a repository with this URL, and install **Sonoko** from it:
+
+   ```text
+   https://raw.githubusercontent.com/atssuroe/sonoko/main/plugin/repository.json
+   ```
+
+   Shoko downloads the plugin from this project's releases, checks its SHA-256, and offers updates as new releases
+   come. Restart Shoko when it asks. (Or download `Sonoko-Plugin-…-any.zip` from a [release](../../releases),
+   unzip it into a folder of its own under Shoko's `plugins` folder, and restart Shoko.)
+2. In Shoko's settings, turn **Always download related anime** off.
+3. Open **Settings → Plugins → Sonoko** in Shoko's Web UI. Check the settings, then optionally run
    **Fetch related anime for the whole collection** once so your existing library gets the same coverage.
 
 Every decision appears in Shoko's log with the prefix `[Sonoko]`: one Information line per import, and every edge at

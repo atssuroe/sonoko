@@ -154,7 +154,7 @@ jobs:
           dotnet tool restore
           dotnet shoko-build --configuration Release --tag "${TAG}" \
             --output "${GITHUB_WORKSPACE}/dist/Sonoko-Plugin-{tag}-{runtime}.zip" \
-            --url "${{ github.server_url }}/${{ github.repository }}/releases/tag/${TAG}"
+            --url "${{ github.server_url }}/${{ github.repository }}/releases/download/{tag}/Sonoko-Plugin-{tag}-{runtime}.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: plugin
@@ -196,3 +196,22 @@ jobs:
             gh release create "$TAG" --title "Sonoko $TAG" --notes-file notes.md \
               $(case "$TAG" in *-*) echo --prerelease;; esac) dist/*
           fi
+      # Shoko installs the plugin from the repository manifest on main (Settings > Plugins > Repositories, with
+      # https://raw.githubusercontent.com/<owner>/<repo>/main/plugin/repository.json): add this release to it.
+      - uses: actions/checkout@v4
+        if: ${{ !contains(env.TAG, '-') }}
+        with:
+          ref: main
+          path: main-branch
+      - name: Add the plugin to Shoko's repository manifest
+        if: ${{ !contains(env.TAG, '-') }}
+        run: |
+          zip=$(ls dist/Sonoko-Plugin-*-any.zip)
+          python3 scripts/plugin_repository.py main-branch/plugin/repository.json "$zip" "$TAG" "$(git rev-parse HEAD)" \
+            "${{ github.server_url }}/${GITHUB_REPOSITORY}/releases/download/${TAG}/$(basename "$zip")"
+          cd main-branch
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Plugin repository: Sonoko plugin ${TAG}"
+          git push

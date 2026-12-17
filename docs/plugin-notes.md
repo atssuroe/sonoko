@@ -77,3 +77,14 @@ Every test runs against a fake Shoko built from the 6.0 interfaces. On a live se
 - `IRelatedMetadata.RelatedID` names uncached anime (so edges to anime Shoko hasn't fetched are visible).
 - `AnidbRefreshMethod.Default` does not include `DownloadRelations` on servers where "Always download related
   anime" is on (the README tells users to turn it off either way).
+
+## Distribution
+
+Shoko 6 installs plugins from repositories: a JSON manifest at a URL, listing each plugin's releases and their
+archives with a SHA-256. This project's manifest is `plugin/repository.json`, served at
+`https://raw.githubusercontent.com/atssuroe/sonoko/main/plugin/repository.json`; the release workflow adds each
+stable release to it (`scripts/plugin_repository.py`). Checked against a real Shoko 6.0.1: it added the repository,
+listed the plugin, downloaded the v0.1.0 archive from the GitHub release, verified its checksum and, after a
+restart, loaded it. (The bible's open question 7, "ship the plugin from the same repository or through Shoko's
+plugin repository", is answered both ways: from this repository, and in a form Shoko's community repository could
+list.)
