@@ -14,3 +14,4 @@ one profile, two custom formats. Secrets read as `********`, as Sonarr sends the
 | `releaseprofile.json` | `GET /api/v3/releaseprofile` |
 | `delayprofile.json` | `GET /api/v3/delayprofile` |
 | `downloadclient.json` | `GET /api/v3/downloadclient`: SABnzbd, qBittorrent and a Transmission client Sonoko skips |
+| `backup.sql` | The settings tables of a Sonarr backup's `sonarr.db`, as SQL; the tests build a backup zip from it |

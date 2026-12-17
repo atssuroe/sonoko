@@ -126,8 +126,10 @@ duplicate, late or reordered events are harmless.
   `?forceSave=true` saves a failing map.
 - The **CheckHealth** task (15 min, and after saving a client or path map) tests every enabled client and path map
   and puts its findings on `/health`.
-- **Importing from Sonarr** (`POST /config/sonarr/import` with `{url, apiKey}`, not stored) reads Sonarr's API, not a
-  backup file: a backup would need Sonarr's database schema, the API is stable. It copies tags (by label), quality
+- **Importing from Sonarr** (`POST /config/sonarr/import` with `{url, apiKey}`, not stored), or from a Sonarr backup
+  (`POST /config/sonarr/import/backup`, form field `backup`: Sonarr's backup `.zip` or its `sonarr.db`). The backup is
+  read with Sonarr's table layout and storage formats (`fixtures/sonarr-v3/backup.sql`) into the API's shapes, so one
+  mapping serves both; unlike the API, a backup carries the clients' secrets, so its clients arrive enabled. It copies tags (by label), quality
   definitions (titles and sizes), custom formats and quality profiles (by name, so a second run updates them;
   profiles' scores follow the formats to their new IDs), release profiles (an indexer restriction is dropped:
   indexers come from Prowlarr), delay profiles (Sonarr's default replaces Sonoko's; tagged ones are added) and

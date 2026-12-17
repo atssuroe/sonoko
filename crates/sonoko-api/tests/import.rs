@@ -104,3 +104,73 @@ async fn imports_sonarrs_settings_once_and_updates_on_a_second_run() {
     assert_eq!(second["downloadClients"]["updated"], 2);
     assert_eq!(api(&state, "GET", "/api/v3/qualityprofile", None).await.body.as_array().unwrap().len(), 3);
 }
+
+/// A Sonarr backup zip, built from fixtures/sonarr-v3/backup.sql.
+async fn sonarr_backup(dir: &std::path::Path) -> Vec<u8> {
+    use std::io::Write;
+    let db = dir.join("sonarr.db");
+    let _ = std::fs::remove_file(&db);
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&db).create_if_missing(true);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+    let sql = std::fs::read_to_string(format!("{}/../../fixtures/sonarr-v3/backup.sql", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    sqlx::raw_sql(&sql).execute(&pool).await.unwrap();
+    pool.close().await;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("config.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(b"<Config></Config>").unwrap();
+    zip.start_file("sonarr.db", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(&std::fs::read(&db).unwrap()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+async fn upload_backup(state: &sonoko_api::AppState, bytes: Vec<u8>) -> (StatusCode, Value) {
+    use tower::ServiceExt;
+    let boundary = "sonoko-boundary";
+    let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"backup\"; filename=\"sonarr_backup.zip\"\r\nContent-Type: application/zip\r\n\r\n").into_bytes();
+    body.extend(bytes);
+    body.extend(format!("\r\n--{boundary}--\r\n").into_bytes());
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/v3/config/sonarr/import/backup")
+        .header("X-Api-Key", common::KEY)
+        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let response = sonoko_api::router(state.clone()).oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 24).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn a_sonarr_backup_imports_with_its_secrets() {
+    let state = state().await;
+    let dir = std::path::PathBuf::from(&state.info.app_data);
+    let (status, refused) = upload_backup(&state, b"not a backup".to_vec()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    let (status, summary) = upload_backup(&state, sonarr_backup(&dir).await).await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    assert_eq!(summary["customFormats"], json!({ "added": 1, "updated": 1, "skipped": 0 }));
+    assert_eq!(summary["qualityProfiles"]["added"], 1);
+    assert_eq!(summary["delayProfiles"], json!({ "added": 1, "updated": 1, "skipped": 0 }));
+    assert_eq!(summary["downloadClients"], json!({ "added": 2, "updated": 0, "skipped": 1 }));
+    let warnings = summary["warnings"].to_string();
+    assert!(!warnings.contains("enter its"), "a backup has the secrets: {warnings}");
+
+    // The clients come in enabled, with their secrets sealed.
+    let clients = api(&state, "GET", "/api/v3/downloadclient", None).await.body;
+    let qbit = named(&clients, "qBit");
+    assert_eq!(qbit["enable"], true);
+    let password = qbit["fields"].as_array().unwrap().iter().find(|field| field["name"] == "password").unwrap();
+    assert_eq!(password["value"], "********");
+    let row = state.store.download_client(qbit["id"].as_i64().unwrap()).await.unwrap().unwrap();
+    assert!(state.secrets.open(row.secrets_enc.as_deref().unwrap()).unwrap().contains("real-qbit-pass"));
+
+    // A condition kept its required flag; the profile's items and scores carried over.
+    let formats = api(&state, "GET", "/api/v3/customformat", None).await.body;
+    assert_eq!(named(&formats, "10bit")["specifications"][1]["required"], true);
+    let anime = named(&api(&state, "GET", "/api/v3/qualityprofile", None).await.body, "Anime").clone();
+    let tier = named(&formats, "Anime Web Tier 01")["id"].clone();
+    assert!(anime["formatItems"].as_array().unwrap().iter().any(|item| item["format"] == tier && item["score"] == 1500));
+}

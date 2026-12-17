@@ -1,5 +1,6 @@
 // Sonoko: Settings > General: the API key, and the one-time settings import from Sonarr (bible, "Importing settings
 // from Sonarr"). Sonarr's own General page (host, proxy, updates, ...) has nothing for Sonoko to set.
+import { useMutation } from '@tanstack/react-query';
 import React, { useCallback, useState } from 'react';
 import Alert from 'Components/Alert';
 import FieldSet from 'Components/FieldSet';
@@ -7,6 +8,7 @@ import FormInput from 'Components/Form/FormInput';
 import FormInputHelpText from 'Components/Form/FormInputHelpText';
 import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
+import TextInput from 'Components/Form/TextInput';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import PageContentBody from 'Components/Page/PageContentBody';
 import PageHeading from 'Components/Page/PageHeading';
@@ -14,7 +16,9 @@ import { inputTypes, kinds } from 'Helpers/Props';
 import settingsStyles from 'Settings/Settings.module.css';
 import SettingsPage from 'Settings/SettingsPage';
 import { apiErrorText, usePostJson } from 'Settings/Shoko/connection';
-import { InputChanged } from 'typings/inputs';
+import { FileInputChanged, InputChanged } from 'typings/inputs';
+import { ApiError } from 'Utilities/Fetch/fetchJson';
+import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
 import styles from './GeneralSettings.module.css';
 
@@ -36,6 +40,40 @@ interface ImportSummary {
   warnings: string[];
 }
 
+/** Sonoko: uploads a Sonarr backup to the import. */
+function useBackupImport() {
+  return useMutation<ImportSummary, ApiError, File>({
+    mutationFn: async (file) => {
+      const formData = new FormData();
+      formData.append('backup', file);
+
+      const response = await fetch(
+        getQueryPath('/config/sonarr/import/backup'),
+        {
+          method: 'POST',
+          headers: {
+            'X-Api-Key': window.Sonoko.apiKey,
+            'X-Sonoko-Client': 'Sonoko',
+          },
+          body: formData,
+        }
+      );
+      const body = await response.json().catch(() => undefined);
+
+      if (!response.ok) {
+        throw new ApiError(
+          '/config/sonarr/import/backup',
+          response.status,
+          response.statusText,
+          body
+        );
+      }
+
+      return body as ImportSummary;
+    },
+  });
+}
+
 function ignoreChange() {
   // The API key is shown, not edited.
 }
@@ -47,6 +85,7 @@ function countsText(counts: Counts) {
 function GeneralSettings() {
   const [url, setUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const backupImport = useBackupImport();
   const sonarrImport = usePostJson<
     { url: string; apiKey: string },
     ImportSummary
@@ -61,10 +100,25 @@ function GeneralSettings() {
   }, []);
 
   const handleImportPress = useCallback(() => {
+    backupImport.reset();
     sonarrImport.post({ url, apiKey });
-  }, [sonarrImport, url, apiKey]);
+  }, [sonarrImport, url, apiKey, backupImport]);
 
-  const summary = sonarrImport.result;
+  const [file, setFile] = useState<File | null>(null);
+
+  const handleFileChange = useCallback(({ files }: FileInputChanged) => {
+    setFile(files?.[0] ?? null);
+  }, []);
+
+  const handleBackupImportPress = useCallback(() => {
+    if (file) {
+      sonarrImport.reset();
+      backupImport.mutate(file);
+    }
+  }, [file, backupImport, sonarrImport]);
+
+  const summary = sonarrImport.result ?? backupImport.data;
+  const importError = sonarrImport.error ?? backupImport.error;
 
   return (
     <SettingsPage title={translate('GeneralSettings')} showSave={false}>
@@ -122,9 +176,31 @@ function GeneralSettings() {
               {translate('Import')}
             </SpinnerButton>
 
-            {sonarrImport.error ? (
+            <div className={styles.backupRow}>
+              <FormRow>
+                <FormLabel>{translate('SonarrBackup')}</FormLabel>
+                <FormInputHelpText text={translate('SonarrBackupHelpText')} />
+                <TextInput
+                  type="file"
+                  name="sonarrBackup"
+                  value=""
+                  onChange={handleFileChange}
+                />
+              </FormRow>
+
+              <SpinnerButton
+                kind={kinds.PRIMARY}
+                isSpinning={backupImport.isPending}
+                isDisabled={!file}
+                onPress={handleBackupImportPress}
+              >
+                {translate('ImportBackup')}
+              </SpinnerButton>
+            </div>
+
+            {importError ? (
               <Alert className={styles.result} kind={kinds.DANGER}>
-                {apiErrorText(sonarrImport.error)}
+                {apiErrorText(importError)}
               </Alert>
             ) : null}
 

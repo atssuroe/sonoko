@@ -2,7 +2,11 @@
 //! profiles and definitions, custom formats, release profiles, delay profiles, download clients and tags. Series are
 //! not read: franchises come from Shoko. Answers Sonarr's JSON as it is; the import maps it.
 
+mod backup;
+
 use std::time::Duration;
+
+pub use backup::{database_file, read_backup};
 
 use reqwest::StatusCode;
 use serde_json::Value;

@@ -48,6 +48,39 @@ pub async fn import_sonarr(State(state): State<AppState>, Json(body): Json<Impor
         SonarrError::Unauthorized { .. } => ApiError::validation(vec![error.to_string()]),
         other => ApiError::validation(vec![other.to_string()]),
     })?;
+    apply(&state, sonarr).await
+}
+
+/// `POST /config/sonarr/import/backup`: the same import from a Sonarr backup (form field `backup`: the `.zip` Sonarr
+/// makes, or its `sonarr.db`). A backup holds the clients' secrets, so they come along.
+pub async fn import_sonarr_backup(State(state): State<AppState>, mut form: axum::extract::Multipart) -> Result<Json<Value>, ApiError> {
+    while let Some(field) = form.next_field().await.map_err(|error| ApiError::bad_request(error.to_string()))? {
+        if field.name() != Some("backup") {
+            continue;
+        }
+        let bytes = field.bytes().await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let dir = std::env::temp_dir().join(format!(
+            "sonoko-sonarr-import-{}-{}",
+            std::process::id(),
+            sonoko_store::now().replace([':', '.'], "-")
+        ));
+        tokio::fs::create_dir_all(&dir).await.map_err(|error| ApiError::internal(error.to_string()))?;
+        let upload = dir.join("upload");
+        tokio::fs::write(&upload, &bytes).await.map_err(|error| ApiError::internal(error.to_string()))?;
+        let read = async {
+            let database = sonoko_sonarr::database_file(&upload, &dir.join("sonarr.db"))
+                .map_err(|error| ApiError::validation(vec![error.to_string()]))?;
+            sonoko_sonarr::read_backup(&database).await.map_err(|error| ApiError::validation(vec![error.to_string()]))
+        };
+        let outcome = read.await;
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        return apply(&state, outcome?).await;
+    }
+    Err(ApiError::bad_request("send the backup in the form field \"backup\""))
+}
+
+async fn apply(state: &AppState, sonarr: sonoko_sonarr::SonarrSettings) -> Result<Json<Value>, ApiError> {
+    let state = state.clone();
     let mut warnings: Vec<String> = Vec::new();
 
     // Tags, by label.

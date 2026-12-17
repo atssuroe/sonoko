@@ -140,6 +140,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/config/prowlarr", get(integrations::get_prowlarr).put(integrations::put_prowlarr))
         .route("/api/v3/config/prowlarr/test", post(integrations::test_prowlarr))
         .route("/api/v3/config/sonarr/import", post(import::import_sonarr))
+        .route(
+            "/api/v3/config/sonarr/import/backup",
+            post(import::import_sonarr_backup).layer(axum::extract::DefaultBodyLimit::max(2 << 30)),
+        )
         .route("/api/v3/indexer", get(integrations::list_indexers))
         .route("/api/v3/indexer/{id}", put(integrations::edit_indexer))
         .route("/api/v3/downloadclient", get(integrations::list_clients).post(integrations::add_client))
