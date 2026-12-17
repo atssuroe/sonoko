@@ -519,4 +519,8 @@ Shoko v5.
 
 1. fmt, clippy, the workspace tests, the UI checks, and the `live` and `image` workflows pass in CI.
 2. The static binary starts from an empty folder, serves the embedded UI and answers `/ping` (checked here).
-3. The release workflow publishes v0.1.0.
+3. **Done:** v0.1.0 is published: the image `ghcr.io/atssuroe/sonoko` (`0.1.0`, `0.1`, `latest`; amd64 and arm64,
+   pullable without signing in), and on the GitHub release the static binaries with checksums and the plugin
+   package. The first run of the workflow stopped at its last step (it downloaded the Docker build records with the
+   release files); the fixed workflow finished it as a manual run for the tag. A downloaded binary matched its
+   checksum and started.
