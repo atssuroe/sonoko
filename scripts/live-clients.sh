@@ -90,7 +90,11 @@ if [ "$mode" = apt ]; then
   echo $! >> "$dir/pids"
 elif [ "$mode" = docker ]; then
   ids="-e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Etc/UTC"
-  mkdir -p "$dir/qbit-config" && cp -r "$dir/qbit/qBittorrent" "$dir/qbit-config/"
+  # The image runs qBittorrent with its configuration in /config/qBittorrent/qBittorrent.conf (older images:
+  # /config/qBittorrent/config/qBittorrent.conf, the --profile layout); both get the file.
+  mkdir -p "$dir/qbit-config/qBittorrent/config"
+  cp "$dir/qbit/qBittorrent/config/qBittorrent.conf" "$dir/qbit-config/qBittorrent/qBittorrent.conf"
+  cp "$dir/qbit/qBittorrent/config/qBittorrent.conf" "$dir/qbit-config/qBittorrent/config/qBittorrent.conf"
   # shellcheck disable=SC2086
   docker run -d --name sonoko-live-qbit $ids -e WEBUI_PORT=$qbit_port -p $qbit_port:$qbit_port \
     -v "$dir/qbit-config:/config" -v "$downloads:$downloads" "${QBIT_IMAGE:-lscr.io/linuxserver/qbittorrent:latest}" >/dev/null
