@@ -32,6 +32,7 @@ fn title(kind: &str) -> String {
         "Housekeeping" => "Housekeeping".into(),
         "Backup" => "Backup".into(),
         "RefreshIndexers" => "Indexer Status Refresh".into(),
+        "CheckHealth" => "Check Health".into(),
         other => other.into(),
     }
 }
@@ -63,6 +64,17 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
         async move { back_up(&state, &context).await }
     });
 
+    let indexers = state.clone();
+    jobs.register("RefreshIndexers", Lane::Indexer, move |_| {
+        let state = indexers.clone();
+        async move { crate::integrations::refresh_indexers(&state).await }
+    });
+    let health = state.clone();
+    jobs.register("CheckHealth", Lane::Housekeeping, move |_| {
+        let state = health.clone();
+        async move { crate::integrations::check_health(&state).await }
+    });
+
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
     jobs.schedule(TaskDef {
         name: "ShokoFullResync".into(),
@@ -83,6 +95,21 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
         title: title("Backup"),
         interval: 7 * DAY,
         first_run: FirstRun::AfterInterval,
+        enabled: true,
+    });
+    const QUARTER_HOUR: Duration = Duration::from_secs(15 * 60);
+    jobs.schedule(TaskDef {
+        name: "RefreshIndexers".into(),
+        title: title("RefreshIndexers"),
+        interval: QUARTER_HOUR,
+        first_run: FirstRun::After(Duration::from_secs(60)),
+        enabled: true,
+    });
+    jobs.schedule(TaskDef {
+        name: "CheckHealth".into(),
+        title: title("CheckHealth"),
+        interval: QUARTER_HOUR,
+        first_run: FirstRun::After(Duration::from_secs(90)),
         enabled: true,
     });
 

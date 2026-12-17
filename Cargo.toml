@@ -18,6 +18,8 @@ sonoko-franchise = { path = "crates/sonoko-franchise" }
 sonoko-library = { path = "crates/sonoko-library" }
 sonoko-jobs = { path = "crates/sonoko-jobs" }
 sonoko-decision = { path = "crates/sonoko-decision" }
+sonoko-prowlarr = { path = "crates/sonoko-prowlarr" }
+sonoko-clients = { path = "crates/sonoko-clients" }
 
 aes-gcm = "0.10"
 anyhow = "1"

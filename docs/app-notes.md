@@ -109,6 +109,25 @@ duplicate, late or reordered events are harmless.
   They are stored and edited now; they match once the decision engine exists (M3).
 - A franchise's quality profile is set with `qualityProfileId` on `PUT /series/{id}`, the series editor and
   `POST /series`. A profile that franchises use cannot be deleted, nor can the last one.
+- **Prowlarr** (`/config/prowlarr`): saving refreshes the indexer list at once; the `RefreshIndexers` task re-reads
+  it every 15 minutes with each indexer's back-off, and `/health` warns about indexers backing off and when none is
+  enabled. `/indexer` is the read-only list, in Sonoko's own shape (not Sonarr's `IndexerResource`, which describes
+  an indexer Sonarr itself manages), with the bible's local settings (RSS, automatic and interactive search, extra
+  categories, a 1–50 priority tiebreak) editable through `PUT /indexer/{id}`.
+- **Download clients** use Sonarr's provider shape and its field names (`host`, `port`, `useSsl`, `urlBase`,
+  `apiKey`, `tvCategory`, …), so the settings page and Sonarr's own exports fit. Only SABnzbd and qBittorrent exist.
+  As in Sonarr, an enabled client is tested before it is saved (version, credentials, category present) unless
+  `?forceSave=true`. The category must exist in the client (Sonoko does not create it). Secret fields are sealed as
+  one JSON object.
+- **Path maps** (`/pathmap`, `{service: shoko | downloadClient, downloadClientId, remotePath, localPath}`) are
+  checked before saving, as the bible asks: the local folder must exist; for Shoko every managed folder under the
+  remote path must exist locally, with up to three of Shoko's own files in each; for a client Sonoko writes and
+  deletes a probe file in the local folder (a round trip through the client itself comes with M4's hand-off).
+  `?forceSave=true` saves a failing map.
+- The **CheckHealth** task (15 min, and after saving a client or path map) tests every enabled client and path map
+  and puts its findings on `/health`.
+- **Job dedupe** merges only waiting work: a job sets its key aside while it runs, so a change made meanwhile is
+  checked by a fresh run, and takes the key back if it goes back to the queue to retry.
 - **Backups** are SQLite `VACUUM INTO` copies (`.db`, not Sonarr's `.zip`) in `Backups/scheduled` or
   `Backups/manual` under the config folder, four of each kept. `/system/backup` lists and deletes them, and
   `/backup/{kind}/{file}` downloads one with the session cookie. Restoring is not built: stop Sonoko and copy the file

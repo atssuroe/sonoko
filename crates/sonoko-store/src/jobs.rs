@@ -132,11 +132,12 @@ impl Store {
         }
     }
 
-    /// Takes the next due job of a lane (highest priority, then oldest) and marks it running.
+    /// Takes the next due job of a lane (highest priority, then oldest) and marks it running. Its dedupe key is
+    /// freed: work asked for while a job runs may need what changed since it started, so it queues anew.
     pub async fn claim_job(&self, lane: &str) -> Result<Option<JobRow>> {
         let at = now();
         let row = sqlx::query(&format!(
-            "UPDATE job SET status = 'running', started_at = ?, attempts = attempts + 1
+            "UPDATE job SET status = 'running', started_at = ?, attempts = attempts + 1, held_key = dedupe_key, dedupe_key = NULL
              WHERE id = (SELECT id FROM job WHERE lane = ? AND status = 'queued' AND (run_after IS NULL OR run_after <= ?)
                          ORDER BY priority DESC, id LIMIT 1)
              RETURNING {JOB_COLUMNS}"
@@ -160,7 +161,7 @@ impl Store {
     /// Ends a job: `completed`, `failed` or `cancelled`. Its dedupe key is freed.
     pub async fn finish_job(&self, id: i64, status: &str, message: Option<&str>) -> Result<Option<JobRow>> {
         let row = sqlx::query(&format!(
-            "UPDATE job SET status = ?, ended_at = ?, message = ?, dedupe_key = NULL,
+            "UPDATE job SET status = ?, ended_at = ?, message = ?, dedupe_key = NULL, held_key = NULL,
                last_error = CASE WHEN ? = 'failed' THEN ? ELSE last_error END
              WHERE id = ? RETURNING {JOB_COLUMNS}"
         ))
@@ -178,7 +179,10 @@ impl Store {
     /// Puts a job that failed for now back in the queue, to run after `run_after`.
     pub async fn retry_job(&self, id: i64, error: &str, run_after: &str) -> Result<Option<JobRow>> {
         let row = sqlx::query(&format!(
-            "UPDATE job SET status = 'queued', last_error = ?, run_after = ?, message = ? WHERE id = ? RETURNING {JOB_COLUMNS}"
+            "UPDATE job SET status = 'queued', last_error = ?, run_after = ?, message = ?,
+               dedupe_key = CASE WHEN EXISTS (SELECT 1 FROM job AS other WHERE other.dedupe_key = job.held_key) THEN NULL ELSE held_key END,
+               held_key = NULL
+             WHERE id = ? RETURNING {JOB_COLUMNS}"
         ))
         .bind(error)
         .bind(run_after)
@@ -204,9 +208,14 @@ impl Store {
 
     /// After a restart: jobs left running were cut off, so they go back in the queue. Answers how many.
     pub async fn requeue_running_jobs(&self) -> Result<u64> {
-        let done = sqlx::query("UPDATE job SET status = 'queued', message = 'Interrupted by a restart' WHERE status = 'running'")
-            .execute(self.pool())
-            .await?;
+        let done = sqlx::query(
+            "UPDATE job SET status = 'queued', message = 'Interrupted by a restart',
+               dedupe_key = CASE WHEN EXISTS (SELECT 1 FROM job AS other WHERE other.dedupe_key = job.held_key) THEN NULL ELSE held_key END,
+               held_key = NULL
+             WHERE status = 'running'",
+        )
+        .execute(self.pool())
+        .await?;
         Ok(done.rows_affected())
     }
 
@@ -357,7 +366,26 @@ mod tests {
         assert_eq!((claimed.id, claimed.status.as_str(), claimed.attempts), (urgent.id, "running", 1));
         assert!(store.claim_job("other").await.unwrap().is_none());
 
-        // A retry waits until it is due.
+        // A retry waits until it is due, and takes its key back.
+        let mut keyed = job("K", Some("k"));
+        keyed.lane = "keyed".into();
+        let (keyed, _) = store.enqueue_job(&keyed).await.unwrap();
+        store.claim_job("keyed").await.unwrap().unwrap();
+        let (again_while_running, deduped) = store.enqueue_job(&NewJobRow { lane: "keyed".into(), ..job("K", Some("k")) }).await.unwrap();
+        assert!(!deduped, "work asked for while the job runs queues anew");
+        store.cancel_job(again_while_running.id).await.unwrap();
+        let retried = store
+            .retry_job(keyed.id, "down", &crate::format_time(time::OffsetDateTime::now_utc() + time::Duration::hours(1)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(retried.dedupe_key.as_deref(), Some("k"));
+        assert!(
+            store.enqueue_job(&NewJobRow { lane: "keyed".into(), ..job("K", Some("k")) }).await.unwrap().1,
+            "the waiting retry dedupes"
+        );
+        store.cancel_job(keyed.id).await.unwrap();
+
         let later = crate::format_time(time::OffsetDateTime::now_utc() + time::Duration::hours(1));
         store.retry_job(urgent.id, "busy", &later).await.unwrap();
         let next = store.claim_job("engine").await.unwrap().unwrap();
@@ -365,7 +393,7 @@ mod tests {
         assert!(store.claim_job("engine").await.unwrap().is_none());
         assert_eq!(store.next_job_due("engine").await.unwrap().as_deref(), Some(later.as_str()));
 
-        // Finishing frees the key.
+        // Running freed the key.
         let done = store.finish_job(first.id, "completed", Some("ok")).await.unwrap().unwrap();
         assert!(done.is_finished() && done.dedupe_key.is_none() && done.ended_at.is_some());
         assert!(!store.enqueue_job(&job("A", Some("a"))).await.unwrap().1);
@@ -373,10 +401,10 @@ mod tests {
         // A restart puts running jobs back.
         store.claim_job("engine").await.unwrap().unwrap();
         assert_eq!(store.requeue_running_jobs().await.unwrap(), 1);
-        assert_eq!(store.recent_jobs(10).await.unwrap().len(), 3);
+        assert_eq!(store.recent_jobs(10).await.unwrap().len(), 5);
         let cancelled = store.cancel_job(urgent.id).await.unwrap().unwrap();
         assert_eq!(cancelled.status, "cancelled");
-        assert_eq!(store.prune_jobs("9999").await.unwrap(), 2);
+        assert_eq!(store.prune_jobs("9999").await.unwrap(), 4);
     }
 
     #[tokio::test]

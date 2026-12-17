@@ -2019,11 +2019,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sonoko-clients",
  "sonoko-decision",
  "sonoko-franchise",
  "sonoko-jobs",
  "sonoko-library",
  "sonoko-mirror",
+ "sonoko-prowlarr",
  "sonoko-shoko",
  "sonoko-store",
  "time",
@@ -2032,6 +2034,19 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "sonoko-clients"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
  "url",
  "wiremock",
 ]
@@ -2098,6 +2113,19 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "tracing",
+ "wiremock",
+]
+
+[[package]]
+name = "sonoko-prowlarr"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
  "wiremock",
 ]
 

@@ -14,7 +14,8 @@ async fn scheduled_tasks_are_listed_and_editable() {
     let state = state().await;
     let tasks = api(&state, "GET", "/api/v3/system/task", None).await.body;
     let names: Vec<&str> = tasks.as_array().unwrap().iter().map(|task| task["taskName"].as_str().unwrap()).collect();
-    assert_eq!(names, ["ShokoFullResync", "Housekeeping", "Backup"]);
+    assert_eq!(names, ["ShokoFullResync", "Housekeeping", "Backup", "RefreshIndexers", "CheckHealth"]);
+    assert_eq!(tasks[3]["interval"], 15);
     let resync = &tasks[0];
     assert_eq!((resync["name"].as_str(), resync["interval"].as_i64()), (Some("Shoko Full Re-sync"), Some(1440)));
     assert!(resync["nextExecution"].as_str().unwrap().contains("T04:00:00"));

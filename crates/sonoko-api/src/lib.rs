@@ -7,6 +7,7 @@
 
 mod app;
 mod hub;
+mod integrations;
 mod jobs;
 mod profiles;
 mod series;
@@ -71,6 +72,8 @@ pub struct AppState {
     pub hub: Hub,
     /// The persistent job queue, its lanes and the scheduled tasks.
     pub jobs: Jobs,
+    /// Health findings for Prowlarr, the download clients and path maps, as their checks last found.
+    pub health: integrations::HealthBoard,
     /// Whether changed settings start background services (off in tests).
     pub run_services: bool,
 }
@@ -91,6 +94,7 @@ impl AppState {
             media_dir,
             hub: Hub::new(),
             run_services: false,
+            health: integrations::HealthBoard::default(),
         }
     }
 }
@@ -103,6 +107,20 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))
         .route("/api/v3/config/shoko/test", post(settings::test_shoko))
+        .route("/api/v3/config/prowlarr", get(integrations::get_prowlarr).put(integrations::put_prowlarr))
+        .route("/api/v3/config/prowlarr/test", post(integrations::test_prowlarr))
+        .route("/api/v3/indexer", get(integrations::list_indexers))
+        .route("/api/v3/indexer/{id}", put(integrations::edit_indexer))
+        .route("/api/v3/downloadclient", get(integrations::list_clients).post(integrations::add_client))
+        .route("/api/v3/downloadclient/schema", get(integrations::client_schema))
+        .route("/api/v3/downloadclient/test", post(integrations::test_client))
+        .route("/api/v3/downloadclient/testall", post(integrations::test_all_clients))
+        .route(
+            "/api/v3/downloadclient/{id}",
+            get(integrations::get_client).put(integrations::edit_client).delete(integrations::delete_client),
+        )
+        .route("/api/v3/pathmap", get(integrations::list_path_maps).post(integrations::add_path_map))
+        .route("/api/v3/pathmap/{id}", put(integrations::edit_path_map).delete(integrations::delete_path_map))
         .route("/api/v3/series", get(series::list).post(series::add).put(series::edit_body))
         .route("/api/v3/series/editor", put(series::edit_many).delete(series::delete_many))
         .route("/api/v3/series/lookup", get(series::lookup))
@@ -156,8 +174,6 @@ pub fn router(state: AppState) -> Router {
         // Sonarr's UI asks for these to show tag use and the queue; Sonoko has none of them.
         .route("/api/v3/queue/details", get(app::empty_list))
         .route("/api/v3/episodeFile", get(app::empty_list))
-        .route("/api/v3/indexer", get(app::empty_list))
-        .route("/api/v3/downloadclient", get(app::empty_list))
         .route("/api/v3/importlist", get(app::empty_list))
         .route("/api/v3/connection", get(app::empty_list))
         .route("/api/v3/notification", get(app::empty_list))
@@ -424,6 +440,7 @@ async fn system_status(State(state): State<AppState>) -> Result<Json<SystemStatu
 
 async fn health(State(state): State<AppState>) -> Json<Vec<HealthCheck>> {
     let mut checks = state.status.health();
+    checks.extend(state.health.all());
     if state.info.secret_key_file.is_some() {
         checks.push(HealthCheck {
             source: "SecretKey".into(),

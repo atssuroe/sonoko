@@ -1,0 +1,52 @@
+//! The adapter against Prowlarr's answers (fixtures/prowlarr-v1).
+
+use sonoko_prowlarr::{ProwlarrClient, ProwlarrError};
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(format!("{}/../../fixtures/prowlarr-v1/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+async fn prowlarr() -> MockServer {
+    let server = MockServer::start().await;
+    for (route, name) in [
+        ("/prowlarr/api/v1/system/status", "system-status.json"),
+        ("/prowlarr/api/v1/indexer", "indexer.json"),
+        ("/prowlarr/api/v1/indexerstatus", "indexerstatus.json"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(header("X-Api-Key", "pk"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(fixture(name), "application/json"))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
+    server
+}
+
+#[tokio::test]
+async fn reads_status_indexers_and_their_back_off() {
+    let server = prowlarr().await;
+    // A URL base is kept.
+    let client = ProwlarrClient::new(format!("{}/prowlarr", server.uri()).parse().unwrap(), "pk").unwrap();
+    let status = client.status().await.unwrap();
+    assert_eq!((status.app_name.as_str(), status.version.as_str()), ("Prowlarr", "1.29.2.4915"));
+    let indexers = client.indexers().await.unwrap();
+    assert_eq!(indexers.len(), 2);
+    assert_eq!(
+        (indexers[0].name.as_str(), indexers[0].protocol.as_str(), indexers[0].priority, indexers[0].enable),
+        ("Example Usenet", "usenet", 10, true)
+    );
+    assert_eq!((indexers[1].protocol.as_str(), indexers[1].enable), ("torrent", false));
+    let statuses = client.indexer_statuses().await.unwrap();
+    assert_eq!((statuses[0].indexer_id, statuses[0].disabled_till.as_deref()), (2, Some("2026-12-17T01:00:00Z")));
+}
+
+#[tokio::test]
+async fn a_wrong_key_is_reported_as_such() {
+    let server = prowlarr().await;
+    let client = ProwlarrClient::new(format!("{}/prowlarr", server.uri()).parse().unwrap(), "wrong").unwrap();
+    assert!(matches!(client.status().await, Err(ProwlarrError::Unauthorized { status: 401 })));
+}

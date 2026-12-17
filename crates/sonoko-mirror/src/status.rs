@@ -134,7 +134,7 @@ pub fn health_of(status: &ShokoStatus) -> Vec<HealthCheck> {
         checks.push(HealthCheck::new(
             "ShokoConnection",
             HealthLevel::Error,
-            "Shoko is not configured. Set its URL and an API key or admin user in config.yaml.",
+            "Shoko is not configured. Set its URL and an API key or admin user in Settings > Shoko.",
         ));
         return checks;
     }
