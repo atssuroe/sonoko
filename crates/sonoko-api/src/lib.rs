@@ -40,6 +40,32 @@ pub use profiles::seed_defaults;
 pub use settings::{MASK, shoko_settings};
 pub use ui::UiSource;
 
+/// Asks the process to restart (after a restore). Cheap to clone.
+#[derive(Clone, Default)]
+pub struct Control {
+    restart: Arc<tokio::sync::Notify>,
+    requested: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Control {
+    pub fn request_restart(&self) {
+        self.requested.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.restart.notify_waiters();
+        self.restart.notify_one();
+    }
+
+    pub fn restart_requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Waits until a restart is asked for.
+    pub async fn restarting(&self) {
+        if !self.restart_requested() {
+            self.restart.notified().await;
+        }
+    }
+}
+
 /// Facts about this process, fixed at start.
 #[derive(Debug, Clone, Default)]
 pub struct AppInfo {
@@ -77,6 +103,8 @@ pub struct AppState {
     pub health: integrations::HealthBoard,
     /// Whether changed settings start background services (off in tests).
     pub run_services: bool,
+    /// Restarts the process.
+    pub control: Control,
 }
 
 impl AppState {
@@ -95,6 +123,7 @@ impl AppState {
             media_dir,
             hub: Hub::new(),
             run_services: false,
+            control: Control::default(),
             health: integrations::HealthBoard::default(),
         }
     }
@@ -141,6 +170,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/system/task/{id}", get(jobs::get_task).put(jobs::edit_task))
         .route("/api/v3/system/backup", get(jobs::list_backup_files))
         .route("/api/v3/system/backup/{id}", delete(jobs::delete_backup))
+        .route("/api/v3/system/backup/restore/{id}", post(jobs::restore_backup))
+        .route("/api/v3/system/backup/restore/upload", post(jobs::restore_upload).layer(axum::extract::DefaultBodyLimit::max(2 << 30)))
+        .route("/api/v3/system/restart", post(jobs::restart))
         .route("/api/v3/localization", get(app::localization))
         .route("/api/v3/localization/language", get(app::localization_language))
         .route("/api/v3/language", get(app::languages))

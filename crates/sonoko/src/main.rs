@@ -81,6 +81,11 @@ async fn main() -> Result<()> {
     info!(version = env!("CARGO_PKG_VERSION"), config = %config_path.display(), "starting Sonoko");
 
     let db_path = dir.join("sonoko.db");
+    match sonoko_store::apply_staged_restore(&db_path) {
+        Ok(Some(kept)) => info!(previous = %kept.display(), "restored a backup; the database it replaced is kept"),
+        Ok(None) => {}
+        Err(error) => error!(%error, "could not apply the staged restore; starting with the current database"),
+    }
     let store = Store::open(&db_path).await.with_context(|| format!("cannot open the database {}", db_path.display()))?;
     info!(database = %db_path.display(), schema = store.schema_version().await?, "database ready");
 
@@ -151,12 +156,43 @@ async fn main() -> Result<()> {
     let address = format!("{}:{}", config.bind_address, config.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("cannot listen on {address}"))?;
     info!(address = %listener.local_addr()?, url_base = %config.url_base, "listening");
-    axum::serve(listener, sonoko_api::router(state)).with_graceful_shutdown(shutdown_signal()).await?;
+    let control = state.control.clone();
+    let stopping = {
+        let control = control.clone();
+        async move {
+            tokio::select! {
+                _ = shutdown_signal() => {}
+                _ = control.restarting() => info!("restarting"),
+            }
+        }
+    };
+    axum::serve(listener, sonoko_api::router(state)).with_graceful_shutdown(stopping).await?;
 
     info!("stopping");
     live_updates.abort();
     jobs.abort();
     shoko.stop();
     store.pool().close().await;
+    if control.restart_requested() {
+        restart_in_place()?;
+    }
     Ok(())
+}
+
+/// Starts Sonoko again with the same arguments. On Unix the process image is replaced, so the PID stays (a
+/// container's PID 1 keeps running); elsewhere a new process starts and this one ends.
+fn restart_in_place() -> Result<()> {
+    let exe = std::env::current_exe().context("cannot find the Sonoko binary to restart")?;
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let error = std::process::Command::new(&exe).args(&args).exec();
+        Err(anyhow::anyhow!("cannot restart {}: {error}", exe.display()))
+    }
+    #[cfg(not(unix))]
+    {
+        std::process::Command::new(&exe).args(&args).spawn().with_context(|| format!("cannot restart {}", exe.display()))?;
+        Ok(())
+    }
 }

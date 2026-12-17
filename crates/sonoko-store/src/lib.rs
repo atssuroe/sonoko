@@ -153,3 +153,108 @@ pub async fn delete_cursor(conn: &mut SqliteConnection, source: &str) -> Result<
     sqlx::query("DELETE FROM sync_cursor WHERE source = ?").bind(source).execute(&mut *conn).await?;
     Ok(())
 }
+
+/// The schema version this build's migrations reach.
+pub fn latest_schema_version() -> i64 {
+    MIGRATOR.iter().map(|migration| migration.version).max().unwrap_or(0)
+}
+
+/// Where a restore waits to be applied at the next start.
+pub fn staged_restore_path(db_path: &Path) -> std::path::PathBuf {
+    let mut name = db_path.file_name().map(|name| name.to_os_string()).unwrap_or_default();
+    name.push(".restore");
+    db_path.with_file_name(name)
+}
+
+/// Checks that a file is a Sonoko database this build can open: SQLite, intact, with Sonoko's tables, and a schema
+/// no newer than this build's. Answers its schema version.
+pub async fn check_backup(path: &Path) -> std::result::Result<i64, String> {
+    let options = SqliteConnectOptions::new().filename(path).read_only(true).create_if_missing(false);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .map_err(|_| "the file is not a SQLite database".to_string())?;
+    let check = async {
+        let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| "the file is not a SQLite database".to_string())?;
+        if integrity != "ok" {
+            return Err(format!("the database is damaged ({integrity})"));
+        }
+        let version: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations WHERE success = 1")
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| "this is not a Sonoko database".to_string())?;
+        let has_franchises: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'franchise'")
+            .fetch_one(&pool)
+            .await
+            .map_err(|error| error.to_string())?;
+        let version = version.filter(|_| has_franchises == 1).ok_or("this is not a Sonoko database")?;
+        if version > latest_schema_version() {
+            return Err(format!("the backup comes from a newer Sonoko (schema {version}; this build knows {})", latest_schema_version()));
+        }
+        Ok(version)
+    };
+    let outcome = check.await;
+    pool.close().await;
+    outcome
+}
+
+/// Puts a staged restore in place of the database before it is opened. The database it replaces is kept beside it
+/// as `<name>.before-restore-<time>` (with its WAL files). Answers where the old one went, if a restore was applied.
+pub fn apply_staged_restore(db_path: &Path) -> std::io::Result<Option<std::path::PathBuf>> {
+    let staged = staged_restore_path(db_path);
+    if !staged.exists() {
+        return Ok(None);
+    }
+    let stamp = format_time(OffsetDateTime::now_utc()).replace([':', '.'], "-");
+    let file_name = db_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "sonoko.db".into());
+    let kept = db_path.with_file_name(format!("{file_name}.before-restore-{stamp}"));
+    if db_path.exists() {
+        std::fs::rename(db_path, &kept)?;
+    }
+    for suffix in ["-wal", "-shm"] {
+        let side = db_path.with_file_name(format!("{file_name}{suffix}"));
+        if side.exists() {
+            std::fs::rename(&side, kept.with_file_name(format!("{}{suffix}", kept.file_name().unwrap_or_default().to_string_lossy())))?;
+        }
+    }
+    std::fs::rename(&staged, db_path)?;
+    Ok(Some(kept))
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_backup_is_checked_staged_and_applied_at_start() {
+        let dir = std::env::temp_dir().join(format!("sonoko-restore-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("sonoko.db");
+        let store = Store::open(&db).await.unwrap();
+        store.add_tag("from-backup").await.unwrap();
+        let backup = dir.join("backup.db");
+        store.backup_to(&backup).await.unwrap();
+        store.add_tag("after-backup").await.unwrap();
+        store.pool().close().await;
+
+        assert_eq!(check_backup(&backup).await, Ok(latest_schema_version()));
+        std::fs::write(dir.join("junk.db"), b"not a database").unwrap();
+        assert!(check_backup(&dir.join("junk.db")).await.is_err());
+
+        // Nothing staged: nothing happens.
+        assert_eq!(apply_staged_restore(&db).unwrap(), None);
+        std::fs::copy(&backup, staged_restore_path(&db)).unwrap();
+        let kept = apply_staged_restore(&db).unwrap().unwrap();
+        assert!(kept.exists() && !staged_restore_path(&db).exists());
+        let restored = Store::open(&db).await.unwrap();
+        let labels: Vec<String> = restored.tags().await.unwrap().into_iter().map(|tag| tag.label).collect();
+        assert_eq!(labels, ["from-backup"]);
+        restored.pool().close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

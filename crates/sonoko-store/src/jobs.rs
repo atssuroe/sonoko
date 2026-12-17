@@ -322,6 +322,21 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
+    /// Marks a job finished inside a backup copy: the backup job itself is running while the copy is made, and a
+    /// restore would otherwise find it cut off and run it again.
+    pub async fn finish_job_in_copy(path: &std::path::Path, id: i64, message: &str) -> Result<()> {
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await?;
+        sqlx::query("UPDATE job SET status = 'completed', ended_at = ?, message = ?, dedupe_key = NULL, held_key = NULL WHERE id = ?")
+            .bind(now())
+            .bind(message)
+            .bind(id)
+            .execute(&pool)
+            .await?;
+        pool.close().await;
+        Ok(())
+    }
+
     /// Copies the database into `path` (SQLite's `VACUUM INTO`), consistent even while Sonoko writes.
     pub async fn backup_to(&self, path: &std::path::Path) -> Result<()> {
         // On an in-memory database (tests) SQLite writes the copy into memory too, so only a file database makes a file.

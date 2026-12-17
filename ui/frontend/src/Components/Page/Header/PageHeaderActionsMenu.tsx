@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import Icon from 'Components/Icon';
 import Menu from 'Components/Menu/Menu';
 import MenuButton from 'Components/Menu/MenuButton';
@@ -7,6 +7,7 @@ import MenuItem from 'Components/Menu/MenuItem';
 import MenuItemSeparator from 'Components/Menu/MenuItemSeparator';
 import { align, icons } from 'Helpers/Props';
 import { useSystemStatusData } from 'System/Status/useSystemStatus';
+import { useRestart } from 'System/useSystem';
 import translate from 'Utilities/String/translate';
 import styles from './PageHeaderActionsMenu.module.css';
 
@@ -20,6 +21,12 @@ function PageHeaderActionsMenu(props: PageHeaderActionsMenuProps) {
   const { authentication } = useSystemStatusData();
 
   const showSignOut = authentication === 'forms' || authentication === 'oidc';
+
+  const { mutate: restart } = useRestart();
+
+  const handleRestartPress = useCallback(() => {
+    restart();
+  }, [restart]);
 
   return (
     <div>
@@ -41,7 +48,14 @@ function PageHeaderActionsMenu(props: PageHeaderActionsMenuProps) {
             {translate('KeyboardShortcuts')}
           </MenuItem>
 
-          {/* Sonoko runs as a service; its supervisor restarts it. */}
+          <MenuItemSeparator />
+
+          {/* Sonoko: Restart (Sonoko starts itself again in place); no Shutdown, the supervisor owns that. */}
+          <MenuItem onPress={handleRestartPress}>
+            <Icon className={styles.itemIcon} name={icons.RESTART} />
+            {translate('Restart')}
+          </MenuItem>
+
           {showSignOut ? (
             <>
               <MenuItemSeparator />

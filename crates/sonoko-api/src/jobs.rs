@@ -200,6 +200,9 @@ async fn back_up(state: &AppState, context: &JobContext) -> JobResult {
     );
     let path = dir.join(&name);
     state.store.backup_to(&path).await.map_err(|error| JobError::Retry(error.to_string()))?;
+    if let Err(error) = sonoko_store::Store::finish_job_in_copy(&path, context.id, "The backup this job made").await {
+        tracing::warn!(%error, "could not mark the backup job finished inside the backup");
+    }
     let mut all = list_backups(&dir, kind).await;
     all.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
     for (old, _) in all.iter().skip(KEEP_BACKUPS) {
@@ -424,6 +427,61 @@ pub async fn delete_backup(State(state): State<AppState>, Path(id): Path<i64>) -
         }
     }
     Err(ApiError::not_found())
+}
+
+fn database_path(state: &AppState) -> PathBuf {
+    FsPath::new(&state.info.app_data).join("sonoko.db")
+}
+
+/// Checks a backup and stages it to replace the database at the next start. The UI then asks for a restart.
+async fn stage_restore(state: &AppState, file: &FsPath) -> Result<Json<Value>, ApiError> {
+    let version = sonoko_store::check_backup(file).await.map_err(|problem| ApiError::validation(vec![problem]))?;
+    let staged = sonoko_store::staged_restore_path(&database_path(state));
+    tokio::fs::copy(file, &staged).await.map_err(|error| ApiError::internal(format!("cannot stage the restore: {error}")))?;
+    tracing::info!(file = %file.display(), schema = version, "a backup is staged; it replaces the database when Sonoko restarts");
+    Ok(Json(json!({ "restartRequired": true, "schemaVersion": version })))
+}
+
+/// `POST /system/backup/restore/{id}`: restores one of the listed backups.
+pub async fn restore_backup(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
+    for kind in ["scheduled", "manual"] {
+        let dir = backups_dir(&state).join(kind);
+        for (name, _) in list_backups(&dir, kind).await {
+            if backup_id(kind, &name) == id {
+                return stage_restore(&state, &dir.join(&name)).await;
+            }
+        }
+    }
+    Err(ApiError::not_found())
+}
+
+/// `POST /system/backup/restore/upload`: restores an uploaded backup (form field `restore`, a Sonoko `.db` file).
+pub async fn restore_upload(State(state): State<AppState>, mut form: axum::extract::Multipart) -> Result<Json<Value>, ApiError> {
+    while let Some(field) = form.next_field().await.map_err(|error| ApiError::bad_request(error.to_string()))? {
+        if field.name() != Some("restore") {
+            continue;
+        }
+        let bytes = field.bytes().await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let upload = backups_dir(&state).join(format!(".upload-{}.db", std::process::id()));
+        tokio::fs::create_dir_all(backups_dir(&state)).await.map_err(|error| ApiError::internal(error.to_string()))?;
+        tokio::fs::write(&upload, &bytes).await.map_err(|error| ApiError::internal(error.to_string()))?;
+        let outcome = stage_restore(&state, &upload).await;
+        let _ = tokio::fs::remove_file(&upload).await;
+        return outcome;
+    }
+    Err(ApiError::bad_request("send the backup in the form field \"restore\""))
+}
+
+/// `POST /system/restart`: stops Sonoko cleanly and starts it again in the same process.
+pub async fn restart(State(state): State<AppState>) -> Json<Value> {
+    tracing::info!("restart requested");
+    let control = state.control.clone();
+    // Answer first, then restart.
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        control.request_restart();
+    });
+    Json(json!({}))
 }
 
 /// `GET /backup/{kind}/{file}`: downloads a backup. Needs the session cookie (or the API key), like the pages.

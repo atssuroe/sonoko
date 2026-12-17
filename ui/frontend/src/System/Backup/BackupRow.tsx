@@ -10,6 +10,7 @@ import { icons, kinds } from 'Helpers/Props';
 import { BackupType } from 'typings/Backup';
 import formatBytes from 'Utilities/Number/formatBytes';
 import translate from 'Utilities/String/translate';
+import RestoreBackupModal from './RestoreBackupModal';
 import { useDeleteBackup } from './useBackups';
 import styles from './BackupRow.module.css';
 
@@ -24,9 +25,11 @@ interface BackupRowProps {
 
 function BackupRow({ id, type, name, path, size, time }: BackupRowProps) {
   const { deleteBackup } = useDeleteBackup(id);
+  const [isRestoreModalOpen, setIsRestoreModalOpen] = useState(false);
   const [isConfirmDeleteModalOpen, setIsConfirmDeleteModalOpen] =
     useState(false);
 
+  const restoreLabel = translate('RestoreBackupWithName', { name });
   const deleteLabel = translate('DeleteBackupWithName', { name });
 
   const { iconClassName, iconTooltip } = useMemo(() => {
@@ -49,6 +52,14 @@ function BackupRow({ id, type, name, path, size, time }: BackupRowProps) {
       iconTooltip: translate('Scheduled'),
     };
   }, [type]);
+
+  const handleRestorePress = useCallback(() => {
+    setIsRestoreModalOpen(true);
+  }, []);
+
+  const handleRestoreModalClose = useCallback(() => {
+    setIsRestoreModalOpen(false);
+  }, []);
 
   const handleDeletePress = useCallback(() => {
     setIsConfirmDeleteModalOpen(true);
@@ -86,7 +97,13 @@ function BackupRow({ id, type, name, path, size, time }: BackupRowProps) {
       <RelativeDateCell date={time} />
 
       <TableRowCell className={styles.actions}>
-        {/* Sonoko: no restore from the app; stop Sonoko and copy the file over sonoko.db. */}
+        <IconButton
+          title={restoreLabel}
+          aria-label={restoreLabel}
+          name={icons.RESTORE}
+          onPress={handleRestorePress}
+        />
+
         <IconButton
           title={deleteLabel}
           aria-label={deleteLabel}
@@ -94,6 +111,13 @@ function BackupRow({ id, type, name, path, size, time }: BackupRowProps) {
           onPress={handleDeletePress}
         />
       </TableRowCell>
+
+      <RestoreBackupModal
+        isOpen={isRestoreModalOpen}
+        id={id}
+        name={name}
+        onModalClose={handleRestoreModalClose}
+      />
 
       <ConfirmModal
         isOpen={isConfirmDeleteModalOpen}

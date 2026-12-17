@@ -138,8 +138,13 @@ duplicate, late or reordered events are harmless.
   checked by a fresh run, and takes the key back if it goes back to the queue to retry.
 - **Backups** are SQLite `VACUUM INTO` copies (`.db`, not Sonarr's `.zip`) in `Backups/scheduled` or
   `Backups/manual` under the config folder, four of each kept. `/system/backup` lists and deletes them, and
-  `/backup/{kind}/{file}` downloads one with the session cookie. Restoring is not built: stop Sonoko and copy the file
-  over `sonoko.db`.
+  `/backup/{kind}/{file}` downloads one with the session cookie.
+- **Restoring** (System > Backup, or `POST /system/backup/restore/{id}` and `/restore/upload` with a `.db` file):
+  the file must be an intact Sonoko database no newer than this build. It is staged as `sonoko.db.restore`, and the
+  UI then asks for a restart (`POST /system/restart`, also in the header's menu). Sonoko stops cleanly and starts
+  itself again in the same process (on Unix it re-executes, so a container's PID 1 keeps running), puts the staged
+  file in place before opening the database, and keeps the one it replaced as `sonoko.db.before-restore-<time>`.
+  Sonarr's Shutdown stays out: the supervisor owns stopping.
 - **Posters** come from Shoko's image route for the lead anime of a franchise (and each entry's own), cached in
   `MediaCover/anime/{aid}.img` under the config folder.
 - Settings sections `ui` and `metadata` are kept in the `setting` table with Sonarr's defaults; `ui` adds

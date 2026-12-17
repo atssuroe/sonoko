@@ -101,3 +101,45 @@ async fn backups_are_made_listed_downloaded_and_deleted() {
     assert_eq!(api(&state, "GET", "/api/v3/system/backup", None).await.body.as_array().unwrap().len(), 1);
     assert_eq!(api(&state, "DELETE", &format!("/api/v3/system/backup/{id}"), None).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_backup_is_restored_through_a_staged_file_and_a_restart() {
+    let state = state().await;
+    let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "Backup" }))).await.body;
+    finished_command(&state, started["id"].as_i64().unwrap()).await;
+    let backup = api(&state, "GET", "/api/v3/system/backup", None).await.body[0].clone();
+    let staged = std::path::PathBuf::from(&state.info.app_data).join("sonoko.db.restore");
+
+    let restored = api(&state, "POST", &format!("/api/v3/system/backup/restore/{}", backup["id"]), None).await;
+    assert_eq!(restored.status, StatusCode::OK, "{}", restored.body);
+    assert_eq!(restored.body["restartRequired"], true);
+    assert!(staged.exists());
+    assert_eq!(api(&state, "POST", "/api/v3/system/backup/restore/1", None).await.status, StatusCode::NOT_FOUND);
+
+    // Uploads: a real backup is staged, anything else refused.
+    let upload = |bytes: Vec<u8>| {
+        let boundary = "sonoko-boundary";
+        let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"restore\"; filename=\"b.db\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+        body.extend(bytes);
+        body.extend(format!("\r\n--{boundary}--\r\n").into_bytes());
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/v3/system/backup/restore/upload")
+            .header("X-Api-Key", common::KEY)
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .body(Body::from(body))
+            .unwrap();
+        router(state.clone()).oneshot(request)
+    };
+    assert_eq!(upload(b"not a database".to_vec()).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    std::fs::remove_file(&staged).unwrap();
+    let file =
+        std::path::Path::new(&state.info.app_data).join("Backups").join(backup["path"].as_str().unwrap().trim_start_matches("/backup/"));
+    assert_eq!(upload(std::fs::read(&file).unwrap()).await.unwrap().status(), StatusCode::OK);
+    assert!(staged.exists());
+
+    assert!(!state.control.restart_requested());
+    assert_eq!(api(&state, "POST", "/api/v3/system/restart", None).await.status, StatusCode::OK);
+    tokio::time::timeout(std::time::Duration::from_secs(2), state.control.restarting()).await.unwrap();
+    assert!(state.control.restart_requested());
+}
