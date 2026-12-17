@@ -19,6 +19,7 @@ sonoko-library = { path = "crates/sonoko-library" }
 sonoko-jobs = { path = "crates/sonoko-jobs" }
 sonoko-decision = { path = "crates/sonoko-decision" }
 sonoko-prowlarr = { path = "crates/sonoko-prowlarr" }
+sonoko-parser = { path = "crates/sonoko-parser" }
 sonoko-clients = { path = "crates/sonoko-clients" }
 sonoko-sonarr = { path = "crates/sonoko-sonarr" }
 
@@ -31,6 +32,7 @@ hmac = "0.12"
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 mime_guess = "2"
 fancy-regex = "0.14"
+regex = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rand = "0.9"
 rust-embed = { version = "8", features = ["mime-guess", "interpolate-folder-path"] }

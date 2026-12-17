@@ -1,0 +1,18 @@
+[package]
+name = "sonoko-parser"
+description = "Release-title parsing, ported from Sonarr's parser and extended for anime (pure, no I/O)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fancy-regex.workspace = true
+regex.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

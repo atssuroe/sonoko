@@ -2317,6 +2317,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sonoko-parser"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sonoko-prowlarr"
 version = "0.1.0"
 dependencies = [
