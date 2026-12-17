@@ -232,7 +232,8 @@ async fn live_sabnzbd() {
     let title = format!("Live.Show.S01E03.1080p.WEB-{}", std::process::id());
     let id =
         client.add(Payload::Nzb(nzb(&title)), &AddOptions { title: title.clone(), priority: 1, ..AddOptions::default() }).await.unwrap();
-    assert!(id.starts_with("SABnzbd_nzo_"), "{id}");
+    // SABnzbd 4 names jobs `SABnzbd_nzo_…`, SABnzbd 5 with a UUID: Sonoko keeps either as given.
+    assert!(id.starts_with("SABnzbd_nzo_") || (id.len() == 36 && id.matches('-').count() == 4), "{id}");
     let queued = until("the job", async || client.list().await.unwrap().into_iter().find(|item| item.id == id)).await;
     // With no news server the job waits in the queue, under the name Sonoko gave it.
     assert_eq!(queued.name, title);

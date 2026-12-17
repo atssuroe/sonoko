@@ -438,6 +438,10 @@ files inside a multi-file torrent; mapping an unknown queue item by hand. The in
 
 - SABnzbd 4.2 answers a wrong API key with HTTP 403 and the text `API Key Incorrect`, not the JSON error the fixture
   had. Sonoko reported "the client answered HTTP 403" and flagged the host field; it now reports the key.
+- SABnzbd 5 names jobs with a UUID instead of `SABnzbd_nzo_…`. Sonoko treats the ID as opaque, so only the test's
+  expectation changed.
+- qBittorrent 5.3 does not answer a sign-in with `Ok.` in every case; the start-up script now waits for the session
+  cookie (the adapter already relied on the cookie).
 - A single-file torrent's release title ends in `.mkv`, and the drop-source folder named after it did too. The folder
   name now drops a video extension.
 
@@ -447,5 +451,6 @@ files inside a multi-file torrent; mapping an unknown queue item by hand. The in
 2. Here, against qBittorrent 4.6.3 and SABnzbd 4.2.2 (Ubuntu 24.04's packages): the contract tests and the end-to-end
    test pass. In the smoke app, a search grabbed a torrent to the real qBittorrent and it was hardlinked into the
    drop source.
-3. In CI, the `live` workflow passes for Ubuntu's packages and the current images.
+3. In CI, the `live` workflow passes for Ubuntu's packages and for the current images (qBittorrent 5.3.1, SABnzbd
+   5.2.0 when this was written).
 4. **Not yet done:** SABnzbd finishing a download (it needs a news server), and a live Shoko.
