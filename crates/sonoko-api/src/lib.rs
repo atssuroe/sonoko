@@ -8,6 +8,7 @@
 mod app;
 mod hub;
 mod jobs;
+mod profiles;
 mod series;
 mod settings;
 pub mod ui;
@@ -33,6 +34,7 @@ use tower_http::trace::TraceLayer;
 
 pub use hub::Hub;
 pub use jobs::start_jobs;
+pub use profiles::seed_defaults;
 pub use settings::{MASK, shoko_settings};
 pub use ui::UiSource;
 
@@ -127,7 +129,28 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/tag/{id}", put(app::edit_tag).delete(app::delete_tag))
         .route("/api/v3/customFilter", get(app::custom_filters).post(app::add_custom_filter))
         .route("/api/v3/customFilter/{id}", put(app::edit_custom_filter).delete(app::delete_custom_filter))
-        .route("/api/v3/qualityprofile", get(app::quality_profiles))
+        .route("/api/v3/qualitydefinition", get(profiles::list_definitions))
+        .route("/api/v3/qualitydefinition/limits", get(profiles::definition_limits))
+        .route("/api/v3/qualitydefinition/update", put(profiles::edit_definitions))
+        .route("/api/v3/qualitydefinition/{id}", get(profiles::get_definition).put(profiles::edit_definition))
+        .route("/api/v3/qualityprofile", get(profiles::list_profiles).post(profiles::add_profile))
+        .route("/api/v3/qualityprofile/schema", get(profiles::profile_schema))
+        .route("/api/v3/qualityprofile/{id}", get(profiles::get_profile).put(profiles::edit_profile).delete(profiles::delete_profile))
+        .route("/api/v3/customformat", get(profiles::list_formats).post(profiles::add_format))
+        .route("/api/v3/customformat/schema", get(profiles::format_schema))
+        .route("/api/v3/customformat/bulk", put(profiles::edit_formats).delete(profiles::delete_formats))
+        .route("/api/v3/customformat/{id}", get(profiles::get_format).put(profiles::edit_format).delete(profiles::delete_format))
+        .route("/api/v3/releaseprofile", get(profiles::list_release_profiles).post(profiles::add_release_profile))
+        .route(
+            "/api/v3/releaseprofile/{id}",
+            get(profiles::get_release_profile).put(profiles::edit_release_profile).delete(profiles::delete_release_profile),
+        )
+        .route("/api/v3/delayprofile", get(profiles::list_delay_profiles).post(profiles::add_delay_profile))
+        .route("/api/v3/delayprofile/reorder/{id}", put(profiles::reorder_delay_profiles))
+        .route(
+            "/api/v3/delayprofile/{id}",
+            get(profiles::get_delay_profile).put(profiles::edit_delay_profile).delete(profiles::delete_delay_profile),
+        )
         .route("/api/v3/indexerFlag", get(app::empty_list))
         .route("/api/v3/diskspace", get(app::empty_list))
         // Sonarr's UI asks for these to show tag use and the queue; Sonoko has none of them.
@@ -138,8 +161,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/importlist", get(app::empty_list))
         .route("/api/v3/connection", get(app::empty_list))
         .route("/api/v3/notification", get(app::empty_list))
-        .route("/api/v3/releaseprofile", get(app::empty_list))
-        .route("/api/v3/delayprofile", get(app::empty_list))
         .route("/api/v3/autoTagging", get(app::empty_list))
         .route("/api/v3/queue/status", get(app::queue_status))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key));
@@ -300,19 +321,26 @@ struct SystemStatus {
 
 struct ApiError {
     status: StatusCode,
-    body: serde_json::Map<String, serde_json::Value>,
+    body: serde_json::Value,
 }
 
 impl ApiError {
     fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        let mut body = serde_json::Map::new();
-        body.insert("message".into(), json!(message.into()));
-        Self { status, body }
+        Self { status, body: json!({ "message": message.into() }) }
     }
 
     fn with(mut self, key: &str, value: serde_json::Value) -> Self {
-        self.body.insert(key.into(), value);
+        if let Some(body) = self.body.as_object_mut() {
+            body.insert(key.into(), value);
+        }
         self
+    }
+
+    /// Sonarr's validation failure: 400 with a list of `{propertyName, errorMessage, severity}`.
+    fn validation(problems: Vec<String>) -> Self {
+        let failures: Vec<serde_json::Value> =
+            problems.into_iter().map(|problem| json!({ "propertyName": "", "errorMessage": problem, "severity": "error" })).collect();
+        Self { status: StatusCode::BAD_REQUEST, body: json!(failures) }
     }
 
     fn not_found() -> Self {
@@ -333,7 +361,7 @@ impl IntoResponse for ApiError {
         if self.status.is_server_error() {
             tracing::error!(error = ?self.body.get("message"), "API request failed");
         }
-        (self.status, Json(serde_json::Value::Object(self.body))).into_response()
+        (self.status, Json(self.body)).into_response()
     }
 }
 

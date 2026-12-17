@@ -334,6 +334,7 @@ pub struct FranchiseEdit {
     /// `Some(None)` clears it.
     pub title_override: Option<Option<String>>,
     pub sort_direction: Option<Option<String>>,
+    pub quality_profile_id: Option<i64>,
 }
 
 pub async fn edit_franchise(conn: &mut SqliteConnection, id: i64, edit: &FranchiseEdit) -> Result<()> {
@@ -348,6 +349,9 @@ pub async fn edit_franchise(conn: &mut SqliteConnection, id: i64, edit: &Franchi
     }
     if let Some(direction) = &edit.sort_direction {
         sqlx::query("UPDATE franchise SET sort_direction = ? WHERE id = ?").bind(direction).bind(id).execute(&mut *conn).await?;
+    }
+    if let Some(profile) = edit.quality_profile_id {
+        sqlx::query("UPDATE franchise SET quality_profile_id = ? WHERE id = ?").bind(profile).bind(id).execute(&mut *conn).await?;
     }
     Ok(())
 }

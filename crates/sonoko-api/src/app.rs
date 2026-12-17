@@ -15,7 +15,7 @@ use crate::{ApiError, AppState};
 // ── Translations ────────────────────────────────────────────────────────────
 
 /// Sonarr's English strings, with Sonoko's changes laid over them.
-fn strings() -> &'static Value {
+pub(crate) fn strings() -> &'static Value {
     static STRINGS: OnceLock<Value> = OnceLock::new();
     STRINGS.get_or_init(|| {
         let mut strings: Map<String, Value> =
@@ -213,14 +213,6 @@ pub async fn delete_custom_filter(State(state): State<AppState>, Path(id): Path<
 }
 
 // ── Fixed until their milestones ────────────────────────────────────────────
-
-/// One profile until quality profiles arrive (M2); every franchise uses ID 1.
-pub async fn quality_profiles() -> Json<Value> {
-    Json(json!([{
-        "id": 1, "name": "Any", "upgradeAllowed": false, "cutoff": 0, "items": [],
-        "minFormatScore": 0, "cutoffFormatScore": 0, "minUpgradeFormatScore": 0, "formatItems": [],
-    }]))
-}
 
 pub async fn empty_list() -> Json<Value> {
     Json(json!([]))

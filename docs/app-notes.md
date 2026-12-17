@@ -90,6 +90,25 @@ duplicate, late or reordered events are harmless.
   for a full mirror so it never races the event feed), Database backup (7 days, keep 4) and Housekeeping (24 h:
   finished jobs after 7 days, history after 180). `PUT /system/task/{id}` with `{interval, enabled}` changes one
   (Sonarr has no such route; the bible says tasks are editable). The times are UTC: the bible's `TZ` is not read.
+- **Qualities** keep Sonarr's 22 IDs and default sizes (MB per minute), so Sonarr profiles and exports carry
+  over, but are weighted in the bible's ladder order, which puts WEB-720p and BD-720p below HDTV-1080p (Sonarr ranks
+  HDTV-1080p lower). Sonarr's extra qualities slot in beside their peers (WEB 480p and BD-480p/576p around DVD, Raw-HD
+  after HDTV-1080p, HDTV-2160p before WEB-2160p). The ladder lives in `sonoko-decision`; only titles and sizes are
+  stored when changed.
+- **Profiles and custom formats** are stored as Sonarr-shaped JSON (`sonoko-decision`'s types) and served on
+  Sonarr's routes with Sonarr's validation messages. Differences: a profile's custom-format scores are filled in
+  rather than refused when formats are missing or extra (an import from another instance just works); custom-format
+  `fields` are accepted as Sonarr's list or as the export object, so TRaSH JSON pastes in; regexes are checked with
+  `fancy-regex` (.NET-like look-around), matched ignoring case as Sonarr does.
+- **Defaults on a new database:** the bible's ten custom formats (regexes written for Sonoko; "Bad Release Groups"
+  is a placeholder to edit), an "Any" profile (ID 1, every franchise's default) and an "HD-1080p" profile (WEB and
+  BD 1080p, upgrades on, cutoff BD-1080p). Raw/Hardsub and Bad Release Groups score -10000 in both; the rest start at
+  0. Sonarr's default delay profile (no delay, usenet preferred, always last) cannot be deleted or tagged.
+- **Sonoko's custom-format conditions:** "AniDB Group" (`AnidbGroupSpecification`, a list of AniDB group IDs) and
+  "Known to Shoko" (`GroupCrcKnownSpecification`, no fields), as the bible's `anidb_group_in` and `group_crc_known`.
+  They are stored and edited now; they match once the decision engine exists (M3).
+- A franchise's quality profile is set with `qualityProfileId` on `PUT /series/{id}`, the series editor and
+  `POST /series`. A profile that franchises use cannot be deleted, nor can the last one.
 - **Backups** are SQLite `VACUUM INTO` copies (`.db`, not Sonarr's `.zip`) in `Backups/scheduled` or
   `Backups/manual` under the config folder, four of each kept. `/system/backup` lists and deletes them, and
   `/backup/{kind}/{file}` downloads one with the session cookie. Restoring is not built: stop Sonoko and copy the file

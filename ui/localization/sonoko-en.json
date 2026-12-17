@@ -8,6 +8,8 @@
   "AniDbEpisodeCount": "AniDB episodes: {count}",
   "AniDbEpisodeNumber": "AniDB episode number",
   "AnimeAlreadyInFranchise": "This anime is already part of a franchise in your library.",
+  "CustomFormatsSpecificationAnidbGroups": "AniDB Groups",
+  "CustomFormatsSpecificationAnidbGroupsHelpText": "AniDB group IDs (gid). The condition matches when the release's group resolves to one of them, whatever name the release uses.",
   "DeleteFranchiseHelpText": "This removes the franchise from Sonoko only. Shoko keeps your files, and nothing on disk is touched.",
   "Detach": "Detach",
   "DetachEntry": "Detach into its own franchise",

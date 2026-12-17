@@ -406,6 +406,8 @@ pub struct AddSeries {
     pub monitored: bool,
     #[serde(default)]
     pub monitor_new_entries: Option<String>,
+    #[serde(default)]
+    pub quality_profile_id: Option<i64>,
 }
 
 fn yes() -> bool {
@@ -417,9 +419,16 @@ pub async fn add(State(state): State<AppState>, Json(body): Json<AddSeries>) -> 
     if !MONITOR_MODES.contains(&mode.as_str()) {
         return Err(ApiError::bad_request(format!("monitorNewEntries must be one of {MONITOR_MODES:?}")));
     }
+    if let Some(profile) = body.quality_profile_id {
+        check_profile(&state, profile).await?;
+    }
     let options = AddOptions { monitored: body.monitored, monitor_new_entries: mode };
     match state.library.add(body.aid, options).await? {
         Added::Created(outcome) => {
+            if let Some(profile) = body.quality_profile_id {
+                let edit = FranchiseEdit { quality_profile_id: Some(profile), ..FranchiseEdit::default() };
+                state.library.edit(outcome.franchise_id, edit).await?;
+            }
             if let Some(fetcher) = state.shoko.fetcher() {
                 fetcher.fetch(outcome.missing.iter().copied().collect()).await;
             }
@@ -473,6 +482,15 @@ pub struct EditSeries {
     pub tags: Option<Vec<i64>>,
     /// Sonarr's switch, used when `monitorNewEntries` is not given: `none`, or `all` (which keeps `main_only`).
     pub monitor_new_items: Option<String>,
+    pub quality_profile_id: Option<i64>,
+}
+
+/// Refuses a quality profile that does not exist.
+async fn check_profile(state: &AppState, id: i64) -> Result<(), ApiError> {
+    if state.store.json_row(sonoko_store::JsonTable::QualityProfile, id).await?.is_none() {
+        return Err(ApiError::bad_request(format!("there is no quality profile {id}")));
+    }
+    Ok(())
 }
 
 pub async fn edit(
@@ -491,6 +509,9 @@ pub async fn edit(
     {
         return Err(ApiError::bad_request("sortDirection must be asc or desc"));
     }
+    if let Some(profile) = body.quality_profile_id {
+        check_profile(&state, profile).await?;
+    }
     let title_override = body.title_override.map(|title| title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty()));
     let Some(current) = state.store.franchise(id).await? else { return Err(ApiError::not_found()) };
     let monitor_new_entries = body.monitor_new_entries.or_else(|| match body.monitor_new_items.as_deref() {
@@ -498,7 +519,13 @@ pub async fn edit(
         Some("all") if current.monitor_new_entries == "none" => Some("all".to_string()),
         _ => None,
     });
-    let edit = FranchiseEdit { monitored: body.monitored, monitor_new_entries, title_override, sort_direction: body.sort_direction };
+    let edit = FranchiseEdit {
+        monitored: body.monitored,
+        monitor_new_entries,
+        title_override,
+        sort_direction: body.sort_direction,
+        quality_profile_id: body.quality_profile_id,
+    };
     if !state.library.edit(id, edit).await? {
         return Err(ApiError::not_found());
     }
@@ -559,6 +586,7 @@ pub struct SeriesEditor {
     pub tags: Option<Vec<i64>>,
     /// add | remove | replace
     pub apply_tags: Option<String>,
+    pub quality_profile_id: Option<i64>,
 }
 
 pub async fn edit_many(State(state): State<AppState>, Json(body): Json<SeriesEditor>) -> Result<Json<Vec<SeriesResource>>, ApiError> {
@@ -576,8 +604,13 @@ pub async fn edit_many(State(state): State<AppState>, Json(body): Json<SeriesEdi
             }
             now.into_iter().collect()
         });
-        let edit_body =
-            EditSeries { monitored: body.monitored, monitor_new_items: body.monitor_new_items.clone(), tags, ..EditSeries::default() };
+        let edit_body = EditSeries {
+            monitored: body.monitored,
+            monitor_new_items: body.monitor_new_items.clone(),
+            tags,
+            quality_profile_id: body.quality_profile_id,
+            ..EditSeries::default()
+        };
         match edit(State(state.clone()), Path(id), Json(edit_body)).await {
             Ok(Json(resource)) => changed.push(resource),
             Err(error) if error.status == StatusCode::NOT_FOUND => {}

@@ -28,6 +28,7 @@ pub async fn state() -> AppState {
         ..Default::default()
     };
     let state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, dir.join("MediaCover"));
+    sonoko_api::seed_defaults(&state.store).await.unwrap();
     sonoko_api::start_jobs(&state).await.unwrap();
     state
 }

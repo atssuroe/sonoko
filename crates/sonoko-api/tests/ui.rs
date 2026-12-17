@@ -46,6 +46,7 @@ async fn state(url_base: &str, ui: UiSource) -> AppState {
     let media = std::env::temp_dir().join(format!("sonoko-media-{}-{}", url_base.replace('/', ""), std::process::id()));
     let mut state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, media);
     state.ui = ui;
+    sonoko_api::seed_defaults(&state.store).await.unwrap();
     sonoko_api::start_jobs(&state).await.unwrap();
     state
 }

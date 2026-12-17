@@ -6,6 +6,7 @@
 mod jobs;
 mod library;
 mod mirror;
+mod profiles;
 mod secret;
 mod settings;
 mod ui;
@@ -23,6 +24,7 @@ use time::macros::format_description;
 pub use jobs::*;
 pub use library::*;
 pub use mirror::*;
+pub use profiles::*;
 pub use secret::*;
 pub use settings::*;
 pub use sqlx::{Error as SqlError, SqliteConnection, Transaction};

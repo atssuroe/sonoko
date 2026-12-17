@@ -17,6 +17,7 @@ sonoko-api = { path = "crates/sonoko-api" }
 sonoko-franchise = { path = "crates/sonoko-franchise" }
 sonoko-library = { path = "crates/sonoko-library" }
 sonoko-jobs = { path = "crates/sonoko-jobs" }
+sonoko-decision = { path = "crates/sonoko-decision" }
 
 aes-gcm = "0.10"
 anyhow = "1"
@@ -24,6 +25,7 @@ axum = "0.8"
 base64 = "0.22"
 hmac = "0.12"
 mime_guess = "2"
+fancy-regex = "0.14"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rand = "0.9"
 rust-embed = { version = "8", features = ["mime-guess", "interpolate-folder-path"] }

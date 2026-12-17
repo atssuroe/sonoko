@@ -114,6 +114,8 @@ async fn main() -> Result<()> {
         }
     }
 
+    sonoko_api::seed_defaults(&store).await?;
+
     let status = StatusBoard::new();
     let library = Library::new(store.clone());
     let shoko = ShokoLink::new(library.clone(), status.clone(), ServiceOptions::default());
