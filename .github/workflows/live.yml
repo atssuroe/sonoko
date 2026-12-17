@@ -2,7 +2,8 @@ name: live
 
 # Contract tests against real qBittorrent and SABnzbd: Ubuntu's packages (qBittorrent 4.6, SABnzbd 4.2) and the
 # current linuxserver.io images. The adapters' own tests, then a torrent grab hardlinked into a Shoko drop source.
-# And a real Shoko Server 6.0.1, built from its tag, with the companion plugin: scripts/live_shoko_check.py.
+# And a real Shoko Server 6.0.1, built from its tag, with the companion plugin: scripts/live_shoko_check.py; and
+# real Prowlarr and Sonarr v4 (scripts/live-arr.sh).
 
 on:
   push:
@@ -61,3 +62,27 @@ jobs:
       - name: Shoko's log
         if: failure()
         run: tail -80 "$RUNNER_TEMP/shoko/shoko.log" "$RUNNER_TEMP/shoko/build.log" || true
+
+  arr:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [release, docker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Start Prowlarr (and Sonarr)
+        run: scripts/live-arr.sh ${{ matrix.mode }} "$RUNNER_TEMP/arr"
+      - name: Test
+        run: |
+          set -a; . "$RUNNER_TEMP/arr/live-arr.env"; set +a
+          cargo test -p sonoko-prowlarr --locked --test live -- --nocapture
+          cargo test -p sonoko-api --locked --test live_sonarr -- --nocapture
+      - name: Logs
+        if: failure()
+        run: |
+          tail -50 "$RUNNER_TEMP"/arr/*.log || true
+          docker logs sonoko-live-prowlarr 2>&1 | tail -50 || true
+          docker logs sonoko-live-sonarr 2>&1 | tail -50 || true
