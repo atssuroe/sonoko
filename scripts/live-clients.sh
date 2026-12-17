@@ -107,7 +107,9 @@ else
 fi
 
 for _ in $(seq 1 90); do
-  if curl -sf --noproxy '*' -d "username=admin&password=adminadmin" "http://127.0.0.1:$qbit_port/api/v2/auth/login" | grep -q Ok &&
+  # Signed in when a session cookie comes back (qBittorrent 4 also answers "Ok.", 5.2 and later may not).
+  if curl -s -D - -o /dev/null --noproxy '*' -d "username=admin&password=adminadmin" "http://127.0.0.1:$qbit_port/api/v2/auth/login" |
+    grep -qi '^set-cookie: \(QBT_\)\?SID' &&
     curl -sf --noproxy '*' "http://127.0.0.1:$sab_port/api?mode=version&output=json" | grep -q version; then
     cat > "$dir/live.env" <<ENV
 SONOKO_LIVE_QBIT_URL=http://127.0.0.1:$qbit_port
@@ -122,6 +124,8 @@ ENV
   sleep 2
 done
 echo "the clients did not come up" >&2
+curl -s -i --noproxy '*' -d "username=admin&password=adminadmin" "http://127.0.0.1:$qbit_port/api/v2/auth/login" || true
+curl -s -i --noproxy '*' "http://127.0.0.1:$sab_port/api?mode=version&output=json" || true
 tail -20 "$dir"/*.log 2>/dev/null || true
 [ "$mode" = docker ] && docker logs sonoko-live-qbit 2>&1 | tail -20 && docker logs sonoko-live-sab 2>&1 | tail -20
 exit 1
