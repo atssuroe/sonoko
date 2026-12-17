@@ -238,3 +238,21 @@ duplicate, late or reordered events are harmless.
 - **History** rows carry Sonoko's event in `sonokoEvent`; `eventType` uses Sonarr's names where one fits
   (`grabbed`, `downloadFolderImported` for verified, `downloadFailed`, `downloadIgnored` for removed), and Sonoko's
   own otherwise, which the History page draws with their own icons.
+
+## Automatic grabbing, torrent files, unknown items (after M4)
+
+- **RSS sync asks Prowlarr for a search with no query**: Prowlarr passes it to each indexer as a newest-releases
+  request. RSS-enabled indexers are the ones with "RSS" ticked in Settings → Indexers; the feature switch is
+  `enableRss` in the `indexer` settings section, separate from those per-indexer switches. Both are named
+  `enableRss`, so a page script that clicks by field name must say which one it means.
+- **"Airing"** for RSS sync: an entry with an unaired regular episode, or one aired in the last 30 days.
+- **Re-search on delete** is recorded where it is certain: in the episode status refresh, the moment an episode stops
+  being covered by Shoko's files. It does not fire when Sonoko itself deletes a replaced or duplicate file, because the
+  episode still has a file then.
+- **Torrent file choice** is made once per grab (`files_chosen`), on the first poll after the file list arrives (a
+  magnet link fetches it first). By hand, at least one file must stay chosen.
+- **Unknown items show by default**: this Sonarr UI's queue sends `includeUnknownSeriesItems` only for its "Exclude
+  unknown" filter, so `/queue` includes them unless told not to. An item is unknown when no grab, however old, has
+  its client ID. Mapping is refused for episodes outside the chosen franchise.
+- **`useEpisodes` takes over a page's episode list**: a modal that needs another series' episodes inside a page that
+  has its own (the queue) fetches `/episode` directly, or the two lists overwrite each other in a render loop.

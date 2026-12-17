@@ -274,3 +274,33 @@ async fn qbittorrent_signs_in_again_when_the_session_expires() {
     let logins = server.received_requests().await.unwrap().iter().filter(|request| request.url.path() == "/api/v2/auth/login").count();
     assert_eq!(logins, 2);
 }
+
+#[tokio::test]
+async fn qbittorrent_lists_and_chooses_a_torrents_files() {
+    let server = qbit_server().await;
+    let files = serde_json::json!([
+        { "index": 0, "name": "Show/[Grp] Show - 01.mkv", "size": 1000, "progress": 0.5, "priority": 1 },
+        { "index": 1, "name": "Show/[Grp] Show - 02.mkv", "size": 1000, "progress": 0.0, "priority": 0 },
+        { "index": 2, "name": "Show/readme.txt", "size": 10, "progress": 1.0, "priority": 1 }
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/files"))
+        .and(query_param("hash", "abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(files))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).and(path("/api/v2/torrents/filePrio")).respond_with(ResponseTemplate::new(200)).mount(&server).await;
+    let client = qbit(&server);
+    let listed = client.files("abc").await.unwrap();
+    assert_eq!(listed.iter().map(|file| (file.index, file.wanted)).collect::<Vec<_>>(), [(0, true), (1, false), (2, true)]);
+    client.choose_files("abc", &[0, 1], &[2]).await.unwrap();
+    let bodies: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/v2/torrents/filePrio")
+        .map(|request| String::from_utf8_lossy(&request.body).into_owned())
+        .collect();
+    assert_eq!(bodies, ["hash=abc&id=0%7C1&priority=1", "hash=abc&id=2&priority=0"]);
+}

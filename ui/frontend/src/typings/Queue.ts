@@ -55,6 +55,9 @@ interface Queue extends ModelBase {
   downloadClientHasPostImportCategory: boolean;
   isFullSeason: boolean;
   episodes?: Episode[];
+  // Sonoko: the grab's state (or 'unknown' for an item Sonoko did not grab), and the client it is in.
+  grabState?: string;
+  downloadClientId?: number;
 }
 
 export default Queue;

@@ -48,12 +48,13 @@ pub struct GrabRow {
     pub last_progress_at: Option<String>,
     pub hashed_at: Option<String>,
     pub client_removed: bool,
+    pub files_chosen: bool,
 }
 
 const COLUMNS: &str = "id, franchise_id, eids_json, release_title, protocol, prowlarr_indexer_id, indexer, guid, info_hash, size,
     client_id, client_item_id, state, target_folder_id, placed_paths_json, shoko_file_ids_json, failure_reason, grabbed_at,
     completed_at, placed_at, verified_at, quality_id, custom_format_score, release_group, crc32, version, grab_trigger,
-    client_status, progress, size_left, eta_seconds, output_path, seeding, last_progress_at, hashed_at, client_removed";
+    client_status, progress, size_left, eta_seconds, output_path, seeding, last_progress_at, hashed_at, client_removed, files_chosen";
 
 fn json_list<T: serde::de::DeserializeOwned>(text: Option<String>) -> Vec<T> {
     text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
@@ -97,6 +98,7 @@ fn grab_row(row: &SqliteRow) -> GrabRow {
         last_progress_at: row.get(33),
         hashed_at: row.get(34),
         client_removed: row.get(35),
+        files_chosen: row.get(36),
     }
 }
 
@@ -375,6 +377,35 @@ impl Store {
     /// The anime an episode belongs to.
     pub async fn aid_of_episode(&self, eid: i64) -> Result<Option<i64>> {
         Ok(sqlx::query_scalar("SELECT aid FROM anidb_episode WHERE eid = ?").bind(eid).fetch_optional(self.pool()).await?)
+    }
+
+    // ── Re-search on delete ──
+
+    /// Episodes that lost their last file at or before `before`, with their state: (eid, franchise, monitored, status).
+    pub async fn lost_episodes(&self, before: &str) -> Result<Vec<(i64, i64, bool, String)>> {
+        let rows = sqlx::query(
+            "SELECT l.eid, es.franchise_id, es.monitored AND f.monitored, es.status FROM episode_lost l
+             JOIN episode_state es ON es.eid = l.eid JOIN franchise f ON f.id = es.franchise_id
+             WHERE l.lost_at <= ? ORDER BY l.eid",
+        )
+        .bind(before)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1), row.get(2), row.get(3))).collect())
+    }
+
+    /// Forgets lost episodes once handled (or ones no longer in any franchise).
+    pub async fn forget_lost(&self, eids: &[i64]) -> Result<()> {
+        for eid in eids {
+            sqlx::query("DELETE FROM episode_lost WHERE eid = ?").bind(eid).execute(self.pool()).await?;
+        }
+        sqlx::query("DELETE FROM episode_lost WHERE eid NOT IN (SELECT eid FROM episode_state)").execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn set_grab_files_chosen(&self, id: i64) -> Result<()> {
+        sqlx::query("UPDATE grab SET files_chosen = 1 WHERE id = ?").bind(id).execute(self.pool()).await?;
+        Ok(())
     }
 
     // ── Blocklist ──

@@ -39,6 +39,8 @@ import EpisodeCellContent from './EpisodeCellContent';
 import EpisodeTitleCellContent from './EpisodeTitleCellContent';
 import QueueStatusCell from './QueueStatusCell';
 import RemoveQueueItemModal from './RemoveQueueItemModal';
+import MapUnknownModal from './Sonoko/MapUnknownModal';
+import TorrentFilesModal from './Sonoko/TorrentFilesModal';
 import TimeLeftCell from './TimeLeftCell';
 import { useGrabQueueItem, useRemoveQueueItem } from './useQueue';
 import styles from './QueueRow.module.css';
@@ -71,6 +73,8 @@ interface QueueRowProps {
   size: number;
   sizeLeft: number;
   isRemoving?: boolean;
+  grabState?: string;
+  downloadClientId?: number;
   columns: Column[];
   onQueueRowModalOpenOrClose: (isOpen: boolean) => void;
 }
@@ -103,6 +107,8 @@ function QueueRow(props: QueueRowProps) {
     timeLeft,
     size,
     sizeLeft,
+    grabState,
+    downloadClientId,
     columns,
     onQueueRowModalOpenOrClose,
   } = props;
@@ -121,6 +127,35 @@ function QueueRow(props: QueueRowProps) {
 
   const [isInteractiveImportModalOpen, setIsInteractiveImportModalOpen] =
     useState(false);
+
+  // Sonoko: choose a torrent's files; map an item Sonoko did not grab.
+  const [isFilesModalOpen, setIsFilesModalOpen] = useState(false);
+  const [isMapModalOpen, setIsMapModalOpen] = useState(false);
+  const canChooseFiles =
+    protocol === 'torrent' &&
+    id > 0 &&
+    ['grabbed', 'downloading'].includes(grabState ?? '');
+  const canMap = grabState === 'unknown' && downloadClientId !== undefined;
+
+  const handleFilesPress = useCallback(() => {
+    onQueueRowModalOpenOrClose(true);
+    setIsFilesModalOpen(true);
+  }, [onQueueRowModalOpenOrClose]);
+
+  const handleFilesModalClose = useCallback(() => {
+    onQueueRowModalOpenOrClose(false);
+    setIsFilesModalOpen(false);
+  }, [onQueueRowModalOpenOrClose]);
+
+  const handleMapPress = useCallback(() => {
+    onQueueRowModalOpenOrClose(true);
+    setIsMapModalOpen(true);
+  }, [onQueueRowModalOpenOrClose]);
+
+  const handleMapModalClose = useCallback(() => {
+    onQueueRowModalOpenOrClose(false);
+    setIsMapModalOpen(false);
+  }, [onQueueRowModalOpenOrClose]);
 
   const handleGrabPress = useCallback(() => {
     grabQueueItem();
@@ -402,7 +437,25 @@ function QueueRow(props: QueueRowProps) {
         if (name === 'actions') {
           return (
             <TableRowCell key={name} className={styles.actions}>
-              {showInteractiveImport ? (
+              {canChooseFiles ? (
+                <IconButton
+                  name={icons.FILE}
+                  title={translate('ChooseFiles')}
+                  aria-label={translate('ChooseFiles')}
+                  onPress={handleFilesPress}
+                />
+              ) : null}
+
+              {canMap ? (
+                <IconButton
+                  name={icons.INTERACTIVE}
+                  title={translate('MapToEpisodes')}
+                  aria-label={translate('MapToEpisodes')}
+                  onPress={handleMapPress}
+                />
+              ) : null}
+
+              {showInteractiveImport && !canMap && id > 0 ? (
                 <IconButton
                   name={icons.INTERACTIVE}
                   title={interactiveImportLabel}
@@ -442,6 +495,25 @@ function QueueRow(props: QueueRowProps) {
         title={title}
         onModalClose={handleInteractiveImportModalClose}
       />
+
+      {canChooseFiles ? (
+        <TorrentFilesModal
+          isOpen={isFilesModalOpen}
+          grabId={id}
+          title={title}
+          onModalClose={handleFilesModalClose}
+        />
+      ) : null}
+
+      {canMap && downloadClientId !== undefined ? (
+        <MapUnknownModal
+          isOpen={isMapModalOpen}
+          downloadClientId={downloadClientId}
+          downloadId={downloadId}
+          title={title}
+          onModalClose={handleMapModalClose}
+        />
+      ) : null}
 
       <RemoveQueueItemModal
         isOpen={isRemoveQueueItemModalOpen}

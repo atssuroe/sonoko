@@ -118,6 +118,21 @@ pub struct ClientItem {
     pub seeds: Option<i64>,
 }
 
+/// One file of a torrent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentFile {
+    /// qBittorrent's file index.
+    pub index: i64,
+    /// The path inside the torrent.
+    pub name: String,
+    pub size: i64,
+    /// 0 to 1.
+    pub progress: f64,
+    /// Whether it is downloaded at all (priority above 0).
+    pub wanted: bool,
+}
+
 /// A connected download client.
 pub struct DownloadClient {
     settings: ClientSettings,
@@ -181,6 +196,41 @@ impl DownloadClient {
                 Ok(())
             }
         }
+    }
+
+    /// The files of a torrent (qBittorrent only). Empty until the torrent's metadata has arrived.
+    pub async fn files(&self, id: &str) -> Result<Vec<TorrentFile>, ClientError> {
+        if !matches!(self.settings, ClientSettings::Qbittorrent { .. }) {
+            return Err(ClientError::Unsupported("only torrents have files to choose".into()));
+        }
+        let route = format!("api/v2/torrents/files?hash={}", url_encode(id));
+        let text = self.qbit(|http, base| Ok(http.get(base.join(&route)?)), "torrents/files").await?;
+        let files: Vec<serde_json::Value> = serde_json::from_str(&text)
+            .map_err(|error| ClientError::Decode { route: "torrents/files".into(), detail: error.to_string() })?;
+        Ok(files
+            .iter()
+            .enumerate()
+            .map(|(position, file)| TorrentFile {
+                index: file["index"].as_i64().unwrap_or_else(|| i64::try_from(position).unwrap_or(0)),
+                name: file["name"].as_str().unwrap_or_default().to_string(),
+                size: file["size"].as_i64().unwrap_or(0),
+                progress: file["progress"].as_f64().unwrap_or(0.0),
+                wanted: file["priority"].as_i64().unwrap_or(1) > 0,
+            })
+            .collect())
+    }
+
+    /// Downloads only these files of a torrent (qBittorrent's `torrents/filePrio`: 1 for wanted, 0 for the rest).
+    pub async fn choose_files(&self, id: &str, wanted: &[i64], unwanted: &[i64]) -> Result<(), ClientError> {
+        for (indices, priority) in [(wanted, "1"), (unwanted, "0")] {
+            if indices.is_empty() {
+                continue;
+            }
+            let list = indices.iter().map(i64::to_string).collect::<Vec<_>>().join("|");
+            let form = [("hash", id.to_string()), ("id", list), ("priority", priority.to_string())];
+            self.qbit(|http, base| Ok(http.post(base.join("api/v2/torrents/filePrio")?).form(&form)), "torrents/filePrio").await?;
+        }
+        Ok(())
     }
 
     /// Gives up on an item: removed with its data (Sonoko blocklists the release itself).

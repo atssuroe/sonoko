@@ -134,9 +134,10 @@ fn unknown_records(state: &AppState) -> Vec<Value> {
     unknown
         .iter()
         .enumerate()
-        .map(|(index, (_, client, item))| {
+        .map(|(index, (client_id, client, item))| {
             json!({
                 "id": -(i64::try_from(index).unwrap_or(0) + 1),
+                "downloadClientId": client_id,
                 "title": item.name,
                 "size": item.size,
                 "sizeleft": item.left,
@@ -169,8 +170,9 @@ pub struct Paging {
     page: i64,
     #[serde(default = "page_size")]
     page_size: i64,
+    /// Absent means included: the UI's "All" filter sends nothing, "Exclude unknown" sends `false`.
     #[serde(default)]
-    include_unknown_series_items: bool,
+    include_unknown_series_items: Option<bool>,
     #[serde(default)]
     sort_key: Option<String>,
     #[serde(default)]
@@ -207,7 +209,7 @@ pub async fn queue(State(state): State<AppState>, Query(paging): Query<Paging>) 
     let clients = client_names(&state).await?;
     let seasons = seasons_of(&state).await?;
     let mut records: Vec<Value> = queue_grabs(&state).await?.iter().map(|grab| queue_record(grab, &clients, &seasons)).collect();
-    if paging.include_unknown_series_items {
+    if paging.include_unknown_series_items.unwrap_or(true) {
         records.extend(unknown_records(&state));
     }
     let total = records.len();

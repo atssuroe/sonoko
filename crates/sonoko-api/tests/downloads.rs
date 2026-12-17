@@ -519,3 +519,277 @@ async fn without_a_managed_folder_a_grab_waits_for_a_target() {
     assert_eq!((five["files"][0]["shokoFileId"].clone(), five["files"][0]["keep"].clone()), (json!(90), json!(true)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── Follow-ups: RSS sync, re-search on delete, torrent files, unknown items ──
+
+#[tokio::test]
+async fn rss_sync_grabs_for_airing_entries_only_when_on() {
+    let dir = scratch("rss");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _prowlarr = prowlarr(&state).await;
+    let sab = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api"))
+        .and(query_param("mode", "addfile"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(fixture("sabnzbd-4/addfile.json"), "application/json"))
+        .mount(&sab)
+        .await;
+    sab_answers(&sab, json!({ "queue": { "slots": [] } }), json!({ "history": { "slots": [] } })).await;
+    add_client(&state, "Sabnzbd", &sab, json!({ "apiKey": "sab-key" }), json!({})).await;
+
+    // Off by default.
+    let off = command(&state, json!({ "name": "RssSync" })).await;
+    assert!(off["message"].as_str().unwrap().contains("RSS sync is off"), "{off}");
+    let on = api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "enableRss": true }))).await;
+    assert_eq!(on.status, 200, "{}", on.body);
+
+    // Nothing of the show is airing (every episode aired in 2020): nothing grabbed.
+    let quiet = command(&state, json!({ "name": "RssSync" })).await;
+    assert_eq!(quiet["status"], "completed", "{quiet}");
+    assert!(quiet["message"].as_str().unwrap().contains("0 accepted"), "{quiet}");
+    assert!(state.store.recent_grabs(5).await.unwrap().is_empty());
+
+    // Its last episode has not aired yet: the entry is airing, and the feed's releases for it are taken.
+    sqlx::query("UPDATE anidb_episode SET air_date = '2099-01-01' WHERE eid = 112").execute(state.store.pool()).await.unwrap();
+    state.library.refresh_status().await.unwrap();
+    let synced = command(&state, json!({ "name": "RssSync" })).await;
+    assert_eq!(synced["status"], "completed", "{synced}");
+    let message = synced["message"].as_str().unwrap();
+    assert!(message.contains("grabbed"), "{message}");
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    assert_eq!((grab.trigger.as_str(), grab.protocol.as_str()), ("rss", "usenet"));
+    // Asked Prowlarr for the feed: a search with no query.
+    let feed =
+        _prowlarr.received_requests().await.unwrap().into_iter().filter(|request| request.url.path() == "/api/v1/search").last().unwrap();
+    assert!(feed.url.query_pairs().any(|(name, value)| name == "query" && value.is_empty()), "{}", feed.url);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_episode_that_loses_its_file_is_searched_again() {
+    let dir = scratch("lost");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    let file = FileRow {
+        shoko_file_id: 40,
+        size: 100,
+        release_group: None,
+        group: None,
+        crc32: None,
+        version: Some(1),
+        locations: vec![LocationRow { location_id: 41, managed_folder_id: 1, relative_path: "a.mkv".into(), path: "/drop/a.mkv".into() }],
+        episodes: vec![FileEpisodeRow { eid: 103, aid: 1, percent: 100, shoko_episode_id: None }],
+    };
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+    state.library.refresh_status().await.unwrap();
+    assert_eq!(episode_status(&state, series, 103).await, "have");
+
+    // Shoko deletes it.
+    let lose = || async {
+        let mut tx = state.store.begin().await.unwrap();
+        sonoko_store::delete_file(&mut tx, 40).await.unwrap();
+        tx.commit().await.unwrap();
+        state.library.refresh_status().await.unwrap();
+        // Past the 10-minute grace.
+        sqlx::query("UPDATE episode_lost SET lost_at = '2000-01-01T00:00:00Z'").execute(state.store.pool()).await.unwrap();
+    };
+    lose().await;
+    assert_eq!(episode_status(&state, series, 103).await, "missing");
+    // Off: forgotten, no search.
+    let off = command(&state, json!({ "name": "DeletedEpisodeSearch" })).await;
+    assert!(off["message"].as_str().unwrap().contains("off"), "{off}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM episode_lost").fetch_one(state.store.pool()).await.unwrap();
+    assert_eq!(left, 0);
+
+    // On: searched again.
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "researchOnDelete": true }))).await;
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+    state.library.refresh_status().await.unwrap();
+    lose().await;
+    let on = command(&state, json!({ "name": "DeletedEpisodeSearch" })).await;
+    assert!(on["message"].as_str().unwrap().contains("1 episode(s) lost their file"), "{on}");
+    let searches = api(&state, "GET", "/api/v3/command", None).await.body;
+    let search = searches.as_array().unwrap().iter().find(|command| command["name"] == "EpisodeSearch").expect("a search was queued");
+    assert_eq!(search["body"]["episodeIds"], json!([103]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_batch_torrent_downloads_only_its_episodes_files() {
+    let dir = scratch("files");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _prowlarr = prowlarr(&state).await;
+    let qbit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/torrents/add"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    Mock::given(method("POST")).and(path("/api/v2/torrents/filePrio")).respond_with(ResponseTemplate::new(200)).mount(&qbit).await;
+    add_client(&state, "QBittorrent", &qbit, json!({ "password": "pw" }), json!({ "username": "admin" })).await;
+
+    // Grab the episode-5 torrent; it turns out to hold episodes 4 to 6 and extras.
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = found
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]"))
+        .unwrap()
+        .clone();
+    let grabbed =
+        api(&state, "POST", "/api/v3/release", Some(json!({ "guid": release["guid"], "indexerId": release["release"]["indexerId"] })))
+            .await;
+    assert_eq!(grabbed.status, 200, "{}", grabbed.body);
+    let hash = grabbed.body["downloadClientId"].as_str().unwrap().to_string();
+    let base = dir.join("downloads/Kaiju");
+    let files = json!([
+        { "index": 0, "name": "Kaiju/[SubsPlease] Kaiju Gakuen - 04 (1080p).mkv", "size": 700_000_000, "progress": 1.0, "priority": 1 },
+        { "index": 1, "name": "Kaiju/[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv", "size": 700_000_000, "progress": 1.0, "priority": 1 },
+        { "index": 2, "name": "Kaiju/[SubsPlease] Kaiju Gakuen - 06 (1080p).mkv", "size": 700_000_000, "progress": 1.0, "priority": 1 },
+        { "index": 3, "name": "Kaiju/Sample/sample.mkv", "size": 10_000_000, "progress": 1.0, "priority": 1 }
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/files"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(files.clone()))
+        .up_to_n_times(1)
+        .mount(&qbit)
+        .await;
+    let torrents = json!([{ "hash": hash, "name": "Kaiju", "state": "downloading", "progress": 0.1, "eta": 600, "size": 2100000000u64, "amount_left": 1890000000u64,
+        "content_path": base.display().to_string(), "num_seeds": 9, "category": "sonoko" }]);
+    let info = Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(torrents))
+        .mount_as_scoped(&qbit)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let prio: Vec<String> = qbit
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/v2/torrents/filePrio")
+        .map(|request| String::from_utf8_lossy(&request.body).into_owned())
+        .collect();
+    assert_eq!(prio, [format!("hash={hash}&id=1&priority=1"), format!("hash={hash}&id=0%7C2%7C3&priority=0")]);
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    assert!(grab.files_chosen);
+
+    // From now on the client reports the choice; the queue can show and change it.
+    let mut chosen = files.clone();
+    for (index, file) in chosen.as_array_mut().unwrap().iter_mut().enumerate() {
+        file["priority"] = json!(if index == 1 { 1 } else { 0 });
+    }
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/files"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(chosen))
+        .mount(&qbit)
+        .await;
+    let listed = api(&state, "GET", &format!("/api/v3/queue/{}/files", grab.id), None).await.body;
+    let wanted: Vec<bool> = listed.as_array().unwrap().iter().map(|file| file["wanted"].as_bool().unwrap()).collect();
+    assert_eq!(wanted, [false, true, false, false]);
+    let changed = api(&state, "PUT", &format!("/api/v3/queue/{}/files", grab.id), Some(json!({ "wanted": [1, 2] }))).await;
+    assert_eq!(changed.status, 200, "{}", changed.body);
+    assert_eq!(api(&state, "PUT", &format!("/api/v3/queue/{}/files", grab.id), Some(json!({ "wanted": [] }))).await.status, 400);
+    drop(info);
+
+    // Finished: only the chosen file is handed to Shoko, though the others are partly on disk.
+    for name in [
+        "[SubsPlease] Kaiju Gakuen - 04 (1080p).mkv",
+        "[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv",
+        "[SubsPlease] Kaiju Gakuen - 06 (1080p).mkv",
+    ] {
+        video(&base.join(name), 45);
+    }
+    let torrents = json!([{ "hash": hash, "name": "Kaiju", "state": "stalledUP", "progress": 1.0, "eta": 8640000, "size": 2100000000u64, "amount_left": 0,
+        "content_path": base.display().to_string(), "num_seeds": 9, "category": "sonoko" }]);
+    let _info = Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(torrents))
+        .mount_as_scoped(&qbit)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    settle(&state).await;
+    for _ in 0..200 {
+        if state.store.grab(grab.id).await.unwrap().unwrap().state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    assert_eq!(placed.state, "placed", "{placed:?}");
+    assert_eq!(placed.placed_paths.len(), 1, "{:?}", placed.placed_paths);
+    assert!(placed.placed_paths[0].ends_with("[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_unknown_queue_item_can_be_mapped_by_hand() {
+    let dir = scratch("unknown");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    let sab = MockServer::start().await;
+    let queue = json!({ "queue": { "slots": [{ "nzo_id": "SABnzbd_nzo_byhand", "filename": "Kaiju.Gakuen.S01E07.1080p.WEB.H264-VARYG", "status": "Downloading",
+        "percentage": "30", "mb": "1300", "mbleft": "910", "timeleft": "0:05:00", "cat": "sonoko" }] } });
+    sab_answers(&sab, queue, json!({ "history": { "slots": [] } })).await;
+    let client = add_client(&state, "Sabnzbd", &sab, json!({ "apiKey": "sab-key" }), json!({})).await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=10&includeUnknownSeriesItems=true", None).await.body;
+    let unknown = &queue["records"][0];
+    assert_eq!(
+        (unknown["grabState"].as_str(), unknown["downloadId"].as_str(), unknown["downloadClientId"].as_i64()),
+        (Some("unknown"), Some("SABnzbd_nzo_byhand"), Some(client))
+    );
+
+    // Sonoko suggests where it belongs, from its name.
+    let suggestion =
+        api(&state, "GET", &format!("/api/v3/queue/unknown/suggest?downloadClientId={client}&downloadId=SABnzbd_nzo_byhand"), None)
+            .await
+            .body;
+    assert_eq!((suggestion["seriesId"].as_i64(), suggestion["episodeIds"].clone()), (Some(series), json!([107])));
+    // Mapped to a series it is not in: refused.
+    let wrong = api(
+        &state,
+        "POST",
+        "/api/v3/queue/unknown/map",
+        Some(json!({ "downloadClientId": client, "downloadId": "SABnzbd_nzo_byhand", "seriesId": 999, "episodeIds": [107] })),
+    )
+    .await;
+    assert_eq!(wrong.status, 400);
+    let mapped = api(
+        &state,
+        "POST",
+        "/api/v3/queue/unknown/map",
+        Some(json!({ "downloadClientId": client, "downloadId": "SABnzbd_nzo_byhand", "seriesId": series, "episodeIds": [107] })),
+    )
+    .await;
+    assert_eq!(mapped.status, 200, "{}", mapped.body);
+    let grab = state.store.grab(mapped.body["grabId"].as_i64().unwrap()).await.unwrap().unwrap();
+    assert_eq!(
+        (grab.trigger.as_str(), grab.client_item_id.as_deref(), grab.eids.clone()),
+        ("mapped", Some("SABnzbd_nzo_byhand"), vec![107])
+    );
+    assert_eq!(episode_status(&state, series, 107).await, "grabbed");
+
+    // Now followed like any grab, and no longer unknown.
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let grab = state.store.grab(grab.id).await.unwrap().unwrap();
+    assert_eq!((grab.state.as_str(), grab.progress), ("downloading", 0.3));
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=10&includeUnknownSeriesItems=true", None).await.body;
+    assert_eq!(queue["totalRecords"], 1, "{queue}");
+    assert_eq!(queue["records"][0]["grabState"], "downloading");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -506,6 +506,18 @@ pub async fn write_episode_states(conn: &mut SqliteConnection, franchise_id: i64
 /// `unaired` when it has no air date yet or airs after `today` (`YYYY-MM-DD`), else `missing`. `grabbed` and
 /// `ignored` are kept until a file arrives.
 pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<u64> {
+    // Episodes about to lose their last file, for "re-search on delete".
+    sqlx::query(
+        "INSERT INTO episode_lost (eid, lost_at)
+         SELECT eid, ?1 FROM episode_state
+         WHERE status = 'have'
+           AND COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe
+                         WHERE lfe.eid = episode_state.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)), 0) < 100
+         ON CONFLICT (eid) DO NOTHING",
+    )
+    .bind(crate::now())
+    .execute(&mut *conn)
+    .await?;
     let done = sqlx::query(
         "UPDATE episode_state SET status = CASE
            WHEN COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe

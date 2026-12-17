@@ -1,0 +1,31 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.check {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  user-select: none;
+}
+
+.name {
+  flex: 1 1 auto;
+  word-break: break-all;
+}
+
+.detail {
+  flex: 0 0 auto;
+  color: var(--helpTextColor);
+}
+
+.episodes {
+  overflow-y: auto;
+  margin-top: 15px;
+  max-height: 400px;
+}

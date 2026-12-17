@@ -132,6 +132,29 @@ function IndexerOptions({
             />
           </FormRow>
 
+          {/* Sonoko: automatic grabbing, off by default (bible, "Automatic grabbing"). */}
+          <FormRow>
+            <FormLabel>{translate('EnableRssSync')}</FormLabel>
+            <FormInput
+              type={inputTypes.CHECK}
+              name="enableRss"
+              helpText={translate('EnableRssSyncHelpText')}
+              onChange={handleInputChange}
+              {...settings.enableRss}
+            />
+          </FormRow>
+
+          <FormRow>
+            <FormLabel>{translate('ResearchOnDelete')}</FormLabel>
+            <FormInput
+              type={inputTypes.CHECK}
+              name="researchOnDelete"
+              helpText={translate('ResearchOnDeleteHelpText')}
+              onChange={handleInputChange}
+              {...settings.researchOnDelete}
+            />
+          </FormRow>
+
           {/* Sonoko: search and decision settings (bible, "Search actions" and "Decision specifications"). */}
           <FormRow>
             <FormLabel>{translate('MinimumSeeders')}</FormLabel>

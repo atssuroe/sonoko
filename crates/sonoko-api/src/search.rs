@@ -85,12 +85,12 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
 }
 
 /// Everything loaded for one search.
-struct Loaded {
-    context: Context,
+pub(crate) struct Loaded {
+    pub(crate) context: Context,
     settings: Settings,
-    episodes: HashMap<i64, CatalogEpisode>,
-    entries: HashMap<i64, EntryRow>,
-    franchises: HashMap<i64, FranchiseRow>,
+    pub(crate) episodes: HashMap<i64, CatalogEpisode>,
+    pub(crate) entries: HashMap<i64, EntryRow>,
+    pub(crate) franchises: HashMap<i64, FranchiseRow>,
     titles: HashMap<i64, Vec<String>>,
     aliases: HashMap<i64, Vec<String>>,
 }
@@ -100,7 +100,7 @@ fn file_name(path: &str) -> &str {
 }
 
 /// Loads the catalog, rules and state the decision engine needs.
-async fn load(state: &AppState, automatic: bool) -> Result<Loaded, ApiError> {
+pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, ApiError> {
     let store = &state.store;
     let settings = settings(state).await?;
     let franchises: HashMap<i64, FranchiseRow> = store.franchises().await?.into_iter().map(|row| (row.id, row)).collect();
@@ -357,8 +357,16 @@ fn queries_for(loaded: &Loaded, eids: &[i64], whole_entry: bool) -> Vec<String> 
     out
 }
 
+/// What indexers are asked for: each indexer's settings switch each on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    Interactive,
+    Automatic,
+    Rss,
+}
+
 /// The indexers to ask, their priorities, and the categories to ask for.
-async fn indexers(state: &AppState, automatic: bool) -> Result<(Vec<i64>, HashMap<i64, i64>, Vec<i64>), ApiError> {
+pub(crate) async fn indexers(state: &AppState, purpose: Purpose) -> Result<(Vec<i64>, HashMap<i64, i64>, Vec<i64>), ApiError> {
     let now = sonoko_store::now();
     let mut ids = Vec::new();
     let mut priorities = HashMap::new();
@@ -366,7 +374,11 @@ async fn indexers(state: &AppState, automatic: bool) -> Result<(Vec<i64>, HashMa
     for indexer in state.store.prowlarr_indexers().await? {
         let setting = state.store.indexer_setting(indexer.id).await?;
         priorities.insert(indexer.id, setting.priority);
-        let wanted = if automatic { setting.enable_automatic_search } else { setting.enable_interactive_search };
+        let wanted = match purpose {
+            Purpose::Interactive => setting.enable_interactive_search,
+            Purpose::Automatic => setting.enable_automatic_search,
+            Purpose::Rss => setting.enable_rss,
+        };
         let backing_off = indexer.disabled_till.as_deref().is_some_and(|till| till > now.as_str());
         if !indexer.enabled || !wanted || backing_off {
             continue;
@@ -387,7 +399,7 @@ pub(crate) async fn prowlarr(state: &AppState) -> Result<ProwlarrClient, ApiErro
         .ok_or_else(|| ApiError::bad_request("Prowlarr is not set up: add it in Settings > Indexers"))
 }
 
-fn release_info(candidate: ReleaseCandidate, priorities: &HashMap<i64, i64>) -> ReleaseInfo {
+pub(crate) fn release_info(candidate: ReleaseCandidate, priorities: &HashMap<i64, i64>) -> ReleaseInfo {
     ReleaseInfo {
         indexer_priority: priorities.get(&candidate.indexer_id).copied().unwrap_or(25),
         guid: candidate.guid,
@@ -428,7 +440,8 @@ pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<S
         return Ok(Searched { decisions: Vec::new(), wanted, queries, loaded });
     }
     let client = prowlarr(state).await?;
-    let (indexer_ids, priorities, categories) = indexers(state, automatic).await?;
+    let purpose = if automatic { Purpose::Automatic } else { Purpose::Interactive };
+    let (indexer_ids, priorities, categories) = indexers(state, purpose).await?;
     let mut candidates: Vec<ReleaseCandidate> = Vec::new();
     let mut failures = Vec::new();
     for text in &queries {
@@ -652,26 +665,25 @@ fn takes(decision: &Decision, wanted: &HashSet<i64>, covered: &HashSet<i64>) -> 
     mapping.eids.iter().any(|eid| wanted.contains(eid) && !covered.contains(eid)) && !mapping.eids.iter().any(|eid| covered.contains(eid))
 }
 
-/// Runs an automatic search job and records what it would grab.
-pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
-    let searched = search(state, scope, true).await.map_err(|error| JobError::Fail(error.message()))?;
-    if searched.wanted.is_empty() {
-        return Ok("No monitored missing episodes to search for".into());
-    }
-    state.store.mark_searched(&searched.wanted).await.map_err(|error| JobError::Retry(error.to_string()))?;
-    // Best first; a release that cannot be grabbed (no client for its protocol, Prowlarr or the client down) gives
-    // way to the next one for the same episodes. Batches sort with their quality, so they go first.
-    let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
+/// Grabs the best accepted releases for the wanted episodes. Best first; a release that cannot be grabbed (no
+/// client for its protocol, Prowlarr or the client down) gives way to the next one for the same episodes. Batches
+/// sort with their quality, so they go first. Answers what was grabbed, what failed, and how many were tried.
+pub(crate) async fn grab_best(
+    state: &AppState,
+    decisions: &[Decision],
+    wanted: &HashSet<i64>,
+    trigger: &str,
+) -> (Vec<String>, Vec<String>, usize) {
     let mut covered: HashSet<i64> = HashSet::new();
     let mut grabbed = Vec::new();
     let mut failures = Vec::new();
     let mut accepted = 0;
-    for decision in &searched.decisions {
-        if !takes(decision, &wanted, &covered) {
+    for decision in decisions {
+        if !takes(decision, wanted, &covered) {
             continue;
         }
         accepted += 1;
-        match crate::grab::grab(state, decision, None, None, "automatic").await {
+        match crate::grab::grab(state, decision, None, None, trigger).await {
             Ok(grab) => {
                 covered.extend(grab.eids.iter().copied());
                 grabbed.push(grab.release_title);
@@ -679,6 +691,18 @@ pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
             Err(error) => failures.push(format!("'{}': {}", decision.release.title, error.message())),
         }
     }
+    (grabbed, failures, accepted)
+}
+
+/// Runs an automatic search job and records what it would grab.
+pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
+    let searched = search(state, scope, true).await.map_err(|error| JobError::Fail(error.message()))?;
+    if searched.wanted.is_empty() {
+        return Ok("No monitored missing episodes to search for".into());
+    }
+    state.store.mark_searched(&searched.wanted).await.map_err(|error| JobError::Retry(error.to_string()))?;
+    let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
+    let (grabbed, failures, accepted) = grab_best(state, &searched.decisions, &wanted, "automatic").await;
     let rejected = searched.decisions.len() - searched.decisions.iter().filter(|decision| decision.approved()).count();
     if accepted == 0 {
         return Ok(format!(

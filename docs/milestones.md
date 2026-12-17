@@ -317,6 +317,45 @@ episodes (`05.5`) after their regular episode, which needs AniDB's special place
    adapters are tested against fixtures written from each API's documentation), and a live Shoko: the hand-off has
    not met a real `release:saved`.
 
-**Not in M4** (deferred on purpose): RSS sync and re-search on delete (bible, "Automatic grabbing"); the internal
-event bus and `/api/v3/ws` (the UI's SignalR hub carries queue updates); choosing files inside a multi-file torrent
-(`torrents/files`); mapping an unknown queue item by hand; Connect notifications.
+**Not in M4** (deferred on purpose, then done in the follow-ups below): RSS sync and re-search on delete; choosing
+files inside a multi-file torrent; mapping an unknown queue item by hand. Still not done: the internal event bus and
+`/api/v3/ws` (the UI's SignalR hub carries queue updates); Connect notifications.
+
+## After M4: automatic grabbing, torrent files, unknown items
+
+**Scope**
+
+- **RSS sync** (bible, "Automatic grabbing"; off by default, Settings → Indexers → Options → RSS Sync): every
+  `rssSyncInterval` minutes (the "RSS Sync" task checks every 5), Prowlarr is asked for the newest releases of each
+  RSS-enabled indexer (a search with no query). Every release is decided on as in an automatic search; those for
+  monitored episodes of entries that are airing (an unaired regular episode, or one aired in the last 30 days) are
+  grabbed: missing episodes, and upgrades the profile allows.
+- **Re-search on delete** (off by default, Settings → Indexers → Options → Re-search on Delete): episode status
+  refreshes record episodes whose last file went (migration `0011_followups`, `episode_lost`). The "Re-search Deleted
+  Episodes" task, every 5 minutes, searches those still monitored and missing after 10 minutes (so a file Shoko is
+  only replacing does not set off a search). With the switch off, nothing is kept for later.
+- **Torrent files** (qBittorrent `torrents/files` and `torrents/filePrio`): once a torrent's file list is known, only
+  the video files of the grab's episodes are downloaded; samples, opening and ending credits, subtitles, fonts and
+  other episodes are skipped (when nothing would be left, the torrent is left as it is). The hand-off takes only the
+  chosen files. In the queue, "Choose files" shows a torrent's files and changes the choice
+  (`GET`/`PUT /queue/{id}/files`).
+- **Unknown items**: an item in Sonoko's category that Sonoko did not grab shows in the queue (as in this Sonarr UI
+  version, unless the "Exclude unknown" filter is on) with "Map to episodes". Sonoko suggests the franchise and
+  episodes from its name (`GET /queue/unknown/suggest`); mapping (`POST /queue/unknown/map`) makes it a grab, which
+  the queue follows, hands to Shoko and verifies.
+
+**Gate** (all must pass)
+
+1. fmt, clippy and the workspace tests pass in CI, and the `ui` workflow passes.
+2. RSS sync does nothing while off, grabs nothing for entries that are not airing, and grabs for an airing entry,
+   asking Prowlarr for its feed with no query (`tests/downloads.rs`).
+3. An episode that loses its last file is forgotten while the switch is off and searched again when it is on.
+4. A batch torrent downloads only the grab's episode's file, the choice can be read and changed, and only that file
+   is handed off; the choice itself is unit-tested with samples, credits, subtitles and fonts (`files.rs`).
+5. An unknown SABnzbd job is listed, its mapping is suggested from its name, a mapping to another franchise's
+   episodes is refused, and once mapped it is followed as a grab.
+6. In a browser against the binary with fake Prowlarr and SABnzbd (checked by hand with Playwright): an unknown job
+   appears in the queue, the mapping dialog pre-selects Sonoko's guess, mapping it hands it to Shoko; the RSS switch
+   saves. No script errors.
+7. **Not yet done:** choosing torrent files was not tried in a browser (no fake qBittorrent there); it is covered by
+   the API tests above.

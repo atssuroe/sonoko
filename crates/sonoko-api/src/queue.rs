@@ -183,6 +183,14 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             },
         )
         .await?;
+    // A multi-file torrent: download only the grab's video files, once its file list is known.
+    if grab.protocol == "torrent"
+        && !grab.files_chosen
+        && item.status != ItemStatus::Failed
+        && let Err(error) = crate::files::choose_for(state, grab).await
+    {
+        tracing::warn!(error = %error.message(), grab = grab.id, "could not choose the torrent's files");
+    }
     match item.status {
         ItemStatus::Failed => {
             fail_grab(state, grab, item.error.as_deref().unwrap_or("The download client reports a failure")).await?;

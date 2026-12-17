@@ -8,6 +8,7 @@
 mod activity;
 mod app;
 pub mod auth;
+mod files;
 mod grab;
 mod handoff;
 mod hub;
@@ -16,10 +17,13 @@ mod integrations;
 mod jobs;
 mod profiles;
 mod queue;
+mod research;
+mod rss;
 mod search;
 mod series;
 mod settings;
 pub mod ui;
+mod unknown;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -122,6 +126,8 @@ pub struct AppState {
     pub releases: grab::ReleaseCache,
     /// The queue's in-memory part: unknown client items, the poll lock.
     pub queue: queue::QueueState,
+    /// When RSS sync last ran.
+    pub rss: rss::RssState,
 }
 
 impl AppState {
@@ -148,6 +154,7 @@ impl AppState {
             search_cache: search::SearchCache::default(),
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
+            rss: rss::RssState::default(),
         }
     }
 }
@@ -247,9 +254,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/queue/status", get(activity::status))
         .route("/api/v3/queue/details", get(activity::details))
         .route("/api/v3/queue/bulk", delete(activity::remove_bulk))
+        .route("/api/v3/queue/unknown/suggest", get(unknown::suggest))
+        .route("/api/v3/queue/unknown/map", post(unknown::map))
         .route("/api/v3/queue/{id}", delete(activity::remove))
         .route("/api/v3/queue/{id}/target", put(activity::set_target))
         .route("/api/v3/queue/{id}/notify", post(activity::notify_again))
+        .route("/api/v3/queue/{id}/files", get(files::list).put(files::set))
         .route("/api/v3/history", get(activity::history_page))
         .route("/api/v3/history/series", get(activity::history_for))
         .route("/api/v3/history/episode", get(activity::history_for))

@@ -10,6 +10,8 @@ export interface IndexerSettingsModel {
   autoGrabConfidence: number;
   batchMinCoverage: number;
   maxQueriesPerSearch: number;
+  enableRss: boolean;
+  researchOnDelete: boolean;
 }
 
 const PATH = '/settings/indexer';

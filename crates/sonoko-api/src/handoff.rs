@@ -241,6 +241,18 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
         let path = local_output.clone();
         tokio::task::spawn_blocking(move || collect(&path)).await.map_err(|error| ApiError::internal(error.to_string()))?
     };
+    // A torrent whose files were chosen: only those (the rest may be partly there).
+    let files = match (files, crate::files::wanted_names(state, grab).await) {
+        (Ok(files), Some(names)) => Ok(files
+            .into_iter()
+            .filter(|path| {
+                let text = path.to_string_lossy().replace('\\', "/");
+                names.iter().any(|name| text.ends_with(&name.replace('\\', "/")))
+            })
+            .collect::<Vec<_>>()),
+        (files, None) => files,
+        (Err(error), Some(_)) => Err(error),
+    };
     let files = match files {
         Ok(files) if !files.is_empty() => files,
         Ok(_) => return fail(state, grab, &format!("No video files in {}", local_output.display())).await,

@@ -80,6 +80,9 @@ fn default_section(section: &str) -> Option<Value> {
             "retention": 0,
             "maximumSize": 0,
             "rssSyncInterval": 15,
+            // Sonoko: automatic grabbing, off by default (bible, "Automatic grabbing").
+            "enableRss": false,
+            "researchOnDelete": false,
             "minimumSeeders": 1,
             "autoGrabConfidence": 85,
             "batchMinCoverage": 50,

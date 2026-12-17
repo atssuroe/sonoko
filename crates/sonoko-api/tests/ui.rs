@@ -291,7 +291,7 @@ async fn refresh_runs_as_a_command_and_series_carry_sonarr_fields() {
     assert_eq!(command["status"], "completed", "{command}");
     assert_eq!(command["message"], "Recomputed (Shoko is not configured)");
 
-    let other = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RssSync" }))).await.json();
+    let other = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RenameFiles" }))).await.json();
     assert_eq!(other["status"], "failed");
     assert_eq!(api(&state, "GET", "/api/v3/command", None).await.json().as_array().unwrap().len(), 2);
 }

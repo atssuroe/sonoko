@@ -16,7 +16,17 @@ async fn scheduled_tasks_are_listed_and_editable() {
     let names: Vec<&str> = tasks.as_array().unwrap().iter().map(|task| task["taskName"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["ShokoFullResync", "Housekeeping", "Backup", "RefreshIndexers", "CheckHealth", "MissingEpisodeSearch", "ClientPoll"]
+        [
+            "ShokoFullResync",
+            "Housekeeping",
+            "Backup",
+            "RefreshIndexers",
+            "CheckHealth",
+            "MissingEpisodeSearch",
+            "ClientPoll",
+            "RssSync",
+            "DeletedEpisodeSearch"
+        ]
     );
     assert_eq!(tasks[3]["interval"], 15);
     let resync = &tasks[0];
@@ -30,7 +40,7 @@ async fn scheduled_tasks_are_listed_and_editable() {
     assert_eq!((edited.body["interval"].as_i64(), edited.body["enabled"].as_bool()), (Some(720), Some(false)));
     assert!(edited.body["nextExecution"].is_null());
     assert_eq!(api(&state, "PUT", "/api/v3/system/task/2", Some(json!({ "interval": 1 }))).await.status, StatusCode::BAD_REQUEST);
-    assert_eq!(api(&state, "GET", "/api/v3/system/task/9", None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(api(&state, "GET", "/api/v3/system/task/99", None).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -63,8 +73,11 @@ async fn commands_run_as_jobs_and_tasks_run_now() {
     assert_eq!(cancelled["status"], "cancelled");
     assert_eq!(api(&state, "DELETE", &format!("/api/v3/command/{}", done["id"]), None).await.status, StatusCode::BAD_REQUEST);
 
-    let unknown = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RssSync" }))).await.body;
-    assert_eq!((unknown["status"].as_str(), unknown["message"].as_str()), (Some("failed"), Some("RssSync is not available in Sonoko yet")));
+    let unknown = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "RenameFiles" }))).await.body;
+    assert_eq!(
+        (unknown["status"].as_str(), unknown["message"].as_str()),
+        (Some("failed"), Some("RenameFiles is not available in Sonoko yet"))
+    );
     let listed = api(&state, "GET", "/api/v3/command", None).await.body;
     assert_eq!(listed.as_array().unwrap().len(), 3);
 }
