@@ -378,7 +378,7 @@ pub async fn edit_task(State(state): State<AppState>, Path(id): Path<i64>, Json(
     }
     let task = tasks_with_ids(&state).await?.into_iter().find(|task| task["id"] == id).ok_or_else(ApiError::not_found)?;
     let name = task["taskName"].as_str().unwrap_or_default().to_string();
-    let next = format_time(OffsetDateTime::now_utc() + time::Duration::minutes(body.interval));
+    let next = format_time(state.jobs.next_run(&name, body.interval));
     state.store.edit_task(&name, body.interval, body.enabled, &next).await?;
     state.jobs.reschedule();
     get_task(State(state), Path(id)).await

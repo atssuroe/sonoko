@@ -163,9 +163,36 @@ async fn a_restart_requeues_cut_off_jobs_and_due_tasks_run_and_are_recorded() {
 }
 
 #[test]
-fn a_daily_task_first_runs_at_the_next_occurrence_of_its_hour() {
-    let at = first_run_at(FirstRun::DailyAt(4), Duration::from_secs(86400));
-    let now = OffsetDateTime::now_utc();
-    assert_eq!((at.hour(), at.minute()), (4, 0));
-    assert!(at > now && at - now <= time::Duration::DAY);
+fn a_daily_task_runs_at_its_local_hour_across_daylight_saving() {
+    let zone = jiff::tz::TimeZone::get("America/New_York").unwrap();
+    let at = |text: &str| OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap();
+    // 04:00 in New York is 09:00 UTC in winter...
+    assert_eq!(next_daily(&zone, 4, at("2026-01-10T12:00:00Z")), at("2026-01-11T09:00:00Z"));
+    // ...and 08:00 UTC in summer.
+    assert_eq!(next_daily(&zone, 4, at("2026-07-10T07:00:00Z")), at("2026-07-10T08:00:00Z"));
+    // The night clocks spring forward (8 March 2026), 02:00 does not exist: the task runs at 03:00 EDT.
+    assert_eq!(next_daily(&zone, 2, at("2026-03-08T05:00:00Z")), at("2026-03-08T07:00:00Z"));
+    // UTC still works, and the first run of a new task is the next occurrence.
+    let utc = jiff::tz::TimeZone::UTC;
+    assert_eq!(next_daily(&utc, 4, at("2026-12-17T05:00:00Z")), at("2026-12-18T04:00:00Z"));
+    let first = first_run_at(FirstRun::DailyAt(4), Duration::from_secs(86400), &utc);
+    assert_eq!((first.hour(), first.minute()), (4, 0));
+}
+
+#[tokio::test]
+async fn a_daily_task_keeps_its_hour_only_while_its_interval_is_a_day() {
+    let zone = jiff::tz::TimeZone::get("Asia/Tokyo").unwrap();
+    let jobs = Jobs::with_time_zone(Store::open_in_memory().await.unwrap(), fast(), zone);
+    jobs.schedule(TaskDef {
+        name: "Resync".into(),
+        title: "Re-sync".into(),
+        interval: Duration::from_secs(86400),
+        first_run: FirstRun::DailyAt(4),
+        enabled: true,
+    });
+    assert_eq!(jobs.time_zone_name(), "Asia/Tokyo");
+    // 04:00 in Tokyo is 19:00 UTC.
+    assert_eq!(jobs.next_run("Resync", 1440).hour(), 19);
+    let hourly = jobs.next_run("Resync", 60) - OffsetDateTime::now_utc();
+    assert!(hourly > time::Duration::minutes(59) && hourly <= time::Duration::minutes(60));
 }

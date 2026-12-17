@@ -157,7 +157,7 @@ than the lead anime's, and fanart.
 - **Jobs** (`sonoko-jobs`, migrations `0005_jobs`, `0007_job_held_key`): every background job is a row, run in the
   bible's lanes at their concurrency, de-duplicated while waiting, retried with back-off (30 s to 1 h, 8 attempts),
   and put back in the queue after a restart. Scheduled tasks (`/system/task`, intervals editable): Shoko full
-  re-sync (daily at 04:00 UTC, run inside the connected service), Housekeeping, Database backup (weekly, keep 4),
+  re-sync (daily at 04:00 local time, run inside the connected service), Housekeeping, Database backup (weekly, keep 4),
   Indexer status refresh and Check health (15 min). Commands are jobs. Backups are listed, downloaded and deleted
   under `/system/backup`.
 - **Decision data** (`sonoko-decision`, pure; migration `0006_profiles`): the quality ladder (Sonarr's IDs and sizes
@@ -195,6 +195,5 @@ than the lead anime's, and fanart.
    written from each project's source or API definition, not recorded.
 
 **Not in M2** (deferred on purpose): searching, grabbing and the decision checks themselves (M3); adding to,
-polling and removing from download clients, and the hand-off (M4); importing from a Sonarr backup file (the import reads Sonarr's API); the scheduled
-tasks' times follow UTC, not `TZ`; the internal event bus and `/api/v3/ws`; Connect (webhook and Discord); the
+polling and removing from download clients, and the hand-off (M4); the internal event bus and `/api/v3/ws`; Connect (webhook and Discord); the
 bible's forms login with bcrypt (sign-in is still with the API key).

@@ -111,7 +111,8 @@ impl AppState {
     /// A state with the defaults for everything beyond the essentials.
     pub fn new(store: Store, library: Library, status: StatusBoard, info: AppInfo, api_key: &str, media_dir: PathBuf) -> Self {
         Self {
-            jobs: Jobs::new(store.clone(), JobOptions::default()),
+            // UTC unless the binary sets the system's zone, so tests do not depend on the machine.
+            jobs: Jobs::with_time_zone(store.clone(), JobOptions::default(), jiff::tz::TimeZone::UTC),
             store,
             shoko: ShokoLink::new(library.clone(), status.clone(), ServiceOptions::default()),
             library,
@@ -370,6 +371,8 @@ struct SystemStatus {
     database_type: &'static str,
     database_version: String,
     schema_version: i64,
+    /// The zone scheduled tasks follow.
+    time_zone: String,
     shoko: sonoko_mirror::ShokoStatus,
     mirror: sonoko_store::MirrorCounts,
 }
@@ -472,6 +475,7 @@ async fn system_status(State(state): State<AppState>) -> Result<Json<SystemStatu
         database_type: "sqLite",
         database_version,
         schema_version,
+        time_zone: state.jobs.time_zone_name(),
         shoko: state.status.snapshot(),
         mirror: state.store.mirror_counts().await?,
     }))

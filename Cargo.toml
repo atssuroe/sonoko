@@ -27,6 +27,7 @@ anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
 hmac = "0.12"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always", "tzdb-zoneinfo"] }
 mime_guess = "2"
 fancy-regex = "0.14"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

@@ -107,7 +107,8 @@ pub enum FirstRun {
     AfterInterval,
     /// After this delay from the first start.
     After(Duration),
-    /// At the next occurrence of this hour (UTC), then every interval.
+    /// At the next occurrence of this hour in Sonoko's time zone (`TZ`, else the system's). While the task's interval is
+    /// a day, it keeps that hour, also across daylight-saving changes.
     DailyAt(u8),
 }
 
@@ -202,6 +203,7 @@ struct Inner {
     scheduler_wake: Notify,
     events: broadcast::Sender<JobRow>,
     options: JobOptions,
+    zone: jiff::tz::TimeZone,
 }
 
 /// The queue and its workers. Cheap to clone.
@@ -212,7 +214,12 @@ pub struct Jobs {
 }
 
 impl Jobs {
+    /// A queue in the system's time zone (`TZ`, else the zone the system is set to, else UTC).
     pub fn new(store: Store, options: JobOptions) -> Self {
+        Self::with_time_zone(store, options, jiff::tz::TimeZone::system())
+    }
+
+    pub fn with_time_zone(store: Store, options: JobOptions, zone: jiff::tz::TimeZone) -> Self {
         let (events, _) = broadcast::channel(256);
         let inner = Inner {
             handlers: RwLock::default(),
@@ -221,6 +228,7 @@ impl Jobs {
             scheduler_wake: Notify::new(),
             events,
             options,
+            zone,
         };
         Self { store, inner: Arc::new(inner) }
     }
@@ -298,6 +306,24 @@ impl Jobs {
         self.inner.scheduler_wake.notify_one();
     }
 
+    /// The time zone daily tasks follow, by name (`UTC` when unknown).
+    pub fn time_zone_name(&self) -> String {
+        self.inner.zone.iana_name().unwrap_or("UTC").to_string()
+    }
+
+    /// When a task runs next, counted from now: at its hour for a daily task still set to a day, else an interval
+    /// from now.
+    pub fn next_run(&self, name: &str, interval_minutes: i64) -> OffsetDateTime {
+        let daily = self.task_defs().into_iter().find(|task| task.name == name).and_then(|task| match task.first_run {
+            FirstRun::DailyAt(hour) => Some(hour),
+            _ => None,
+        });
+        match daily {
+            Some(hour) if interval_minutes == 24 * 60 => next_daily(&self.inner.zone, hour, OffsetDateTime::now_utc()),
+            _ => OffsetDateTime::now_utc() + time::Duration::minutes(interval_minutes.max(1)),
+        }
+    }
+
     /// The delay before attempt `attempts + 1`.
     pub fn backoff(&self, attempts: i64) -> Duration {
         let options = &self.inner.options;
@@ -314,7 +340,9 @@ impl Jobs {
         }
         for task in self.task_defs() {
             let minutes = i64::try_from(task.interval.as_secs() / 60).unwrap_or(i64::MAX).max(1);
-            self.store.ensure_task(&task.name, minutes, &format_time(first_run_at(task.first_run, task.interval))).await?;
+            self.store
+                .ensure_task(&task.name, minutes, &format_time(first_run_at(task.first_run, task.interval, &self.inner.zone)))
+                .await?;
             if !task.enabled
                 && let Some(stored) = self.store.task(&task.name).await?
                 && stored.last_started_at.is_none()
@@ -430,8 +458,7 @@ impl Jobs {
             match self.store.due_tasks(&at).await {
                 Ok(due) => {
                     for task in due {
-                        let interval = Duration::from_secs(u64::try_from(task.interval_minutes).unwrap_or(1).max(1) * 60);
-                        let next = format_time(OffsetDateTime::now_utc() + interval);
+                        let next = format_time(self.next_run(&task.name, task.interval_minutes));
                         if let Err(error) = self.store.set_task_next_run(&task.name, &next).await {
                             error!(task = %task.name, %error, "could not schedule a task's next run");
                             continue;
@@ -472,16 +499,31 @@ fn until(at: &str) -> Duration {
 }
 
 /// When a new task first runs.
-pub fn first_run_at(first: FirstRun, interval: Duration) -> OffsetDateTime {
+pub fn first_run_at(first: FirstRun, interval: Duration, zone: &jiff::tz::TimeZone) -> OffsetDateTime {
     let now = OffsetDateTime::now_utc();
     match first {
         FirstRun::AfterInterval => now + interval,
         FirstRun::After(delay) => now + delay,
-        FirstRun::DailyAt(hour) => {
-            let today = now.replace_time(time::Time::from_hms(hour.min(23), 0, 0).expect("a valid hour"));
-            if today > now { today } else { today + time::Duration::DAY }
-        }
+        FirstRun::DailyAt(hour) => next_daily(zone, hour, now),
     }
+}
+
+/// The next time after `after` that the clock in `zone` shows `hour`:00. On a day the hour does not exist (a
+/// daylight-saving gap) it is the first moment after the gap.
+pub fn next_daily(zone: &jiff::tz::TimeZone, hour: u8, after: OffsetDateTime) -> OffsetDateTime {
+    let hour = i8::try_from(hour.min(23)).unwrap_or(0);
+    let Ok(now) = jiff::Timestamp::from_second(after.unix_timestamp()) else { return after + time::Duration::DAY };
+    let local = now.to_zoned(zone.clone());
+    let mut date = local.date();
+    for _ in 0..3 {
+        if let Ok(candidate) = date.at(hour, 0, 0, 0).to_zoned(zone.clone())
+            && candidate.timestamp() > now
+        {
+            return OffsetDateTime::from_unix_timestamp(candidate.timestamp().as_second()).unwrap_or(after + time::Duration::DAY);
+        }
+        date = date.tomorrow().unwrap_or(date);
+    }
+    after + time::Duration::DAY
 }
 
 #[cfg(test)]

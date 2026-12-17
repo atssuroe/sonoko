@@ -89,7 +89,10 @@ duplicate, late or reordered events are harmless.
   re-sync (24 h, first at 04:00 UTC: the service's own daily timer is gone, and the job asks the connected service
   for a full mirror so it never races the event feed), Database backup (7 days, keep 4) and Housekeeping (24 h:
   finished jobs after 7 days, history after 180). `PUT /system/task/{id}` with `{interval, enabled}` changes one
-  (Sonarr has no such route; the bible says tasks are editable). The times are UTC: the bible's `TZ` is not read.
+  (Sonarr has no such route; the bible says tasks are editable). Daily tasks follow the time zone in `TZ` (else the
+  system's, else UTC; the zone data is built into the binary, so a minimal container needs no zoneinfo): the Shoko
+  re-sync runs at 04:00 local time, also across daylight-saving changes, while its interval stays a day. Changing a
+  daily task to another interval makes it run every interval from then on. `/system/status` shows the zone.
 - **Qualities** keep Sonarr's 22 IDs and default sizes (MB per minute), so Sonarr profiles and exports carry
   over, but are weighted in the bible's ladder order, which puts WEB-720p and BD-720p below HDTV-1080p (Sonarr ranks
   HDTV-1080p lower). Sonarr's extra qualities slot in beside their peers (WEB 480p and BD-480p/576p around DVD, Raw-HD

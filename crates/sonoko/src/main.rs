@@ -143,6 +143,8 @@ async fn main() -> Result<()> {
     state.shoko = shoko.clone();
     state.secrets = secrets;
     state.run_services = true;
+    state.jobs = sonoko_jobs::Jobs::new(store.clone(), sonoko_jobs::JobOptions::default());
+    info!(time_zone = %state.jobs.time_zone_name(), "scheduled tasks follow this time zone (set TZ to change it)");
     // For UI development: serve a front-end build from a folder instead of the one built in.
     if let Some(ui_dir) = std::env::var_os("SONOKO_UI_DIR") {
         info!(folder = %PathBuf::from(&ui_dir).display(), "serving the web UI from a folder");
