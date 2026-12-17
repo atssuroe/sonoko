@@ -86,7 +86,7 @@ if [ "$mode" = apt ]; then
   for candidate in python3 python3.12 python3.13; do
     if command -v "$candidate" >/dev/null && "$candidate" -c "import sabctools.sabctools" 2>/dev/null; then python=$candidate; break; fi
   done
-  (cd "$dir" && "$python" -OO "$(command -v sabnzbdplus)" -f "$dir/sab/sabnzbd.ini" -b 0 > "$dir/sab.log" 2>&1) &
+  (cd "$dir" && exec "$python" -OO "$(command -v sabnzbdplus)" -f "$dir/sab/sabnzbd.ini" -b 0 > "$dir/sab.log" 2>&1) &
   echo $! >> "$dir/pids"
 elif [ "$mode" = docker ]; then
   ids="-e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Etc/UTC"
