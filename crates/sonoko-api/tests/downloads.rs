@@ -590,6 +590,9 @@ async fn rss_sync_grabs_for_airing_entries_only_when_on() {
     assert!(off["message"].as_str().unwrap().contains("RSS sync is off"), "{off}");
     let on = api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "enableRss": true }))).await;
     assert_eq!(on.status, 200, "{}", on.body);
+    // Saving Prowlarr refreshes the indexers in the background: wait for that, so RSS sees them.
+    let refreshed = command(&state, json!({ "name": "RefreshIndexers" })).await;
+    assert_eq!(refreshed["status"], "completed", "{refreshed}");
 
     // Nothing of the show is airing (every episode aired in 2020): nothing grabbed.
     let quiet = command(&state, json!({ "name": "RssSync" })).await;
