@@ -12,13 +12,13 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 
 | Part | State |
 | --- | --- |
-| **Shoko companion plugin** (`plugin/`) | **v0.1.0: built and tested** (fake Shoko only; not yet tried on a live server) |
-| Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested; not yet run against a live Shoko) |
+| **Shoko companion plugin** (`plugin/`) | **v0.1.0: built and tested**, and run inside a real Shoko Server 6.0.1 (anime from Shoko's cache; no AniDB access) |
+| Sonoko app: M0, Shoko mirror (`crates/`) | **Done**: mirrors Shoko's AniDB data, files and folders into SQLite and follows Shoko's live events (fixture-tested, and run against a real Shoko Server 6.0.1) |
 | Sonoko app: M1, franchise engine and view | **Done**: groups the mirror into franchises, serves them as Sonarr-shaped series, and has a read-only view (fixture-tested) |
 | Sonoko app: Sonarr UI port (`ui/`) | **Done**: Sonarr's web UI for the franchise library, franchise pages, the layout editor and adding franchises ([milestones](docs/milestones.md)) |
 | Sonoko app: M2, settings, profiles and jobs | **Done**: Shoko, Prowlarr, download clients and path maps set in the app (secrets sealed), quality and release profiles, custom formats, the Sonarr import, and the job queue with scheduled tasks and backups (fixture-tested; no live services yet) |
 | Sonoko app: M3, search and decisions | **Done**: Sonarr's release parser ported (all of its applicable test cases pass) with an anime layer, mapping to AniDB episodes, the ten decision checks, and automatic and interactive search through Prowlarr |
-| Sonoko app: M4, downloads and the hand-off | **Done**: grabs to SABnzbd and qBittorrent, the queue with failure handling, the hand-off into a Shoko managed folder, verification as Shoko identifies the file, history, blocklist and duplicates (tested against real qBittorrent and SABnzbd; not yet against a live Shoko) |
+| Sonoko app: M4, downloads and the hand-off | **Done**: grabs to SABnzbd and qBittorrent, the queue with failure handling, the hand-off into a Shoko managed folder, verification as Shoko identifies the file, history, blocklist and duplicates (tested against real qBittorrent, SABnzbd and Shoko Server 6.0.1; AniDB identification itself not tried) |
 | Sonoko app: after M4 | **Done**: RSS sync and re-search on delete (both off by default), choosing files inside multi-file torrents, mapping unknown queue items by hand |
 | Sonoko app: Connect | **Done**: webhook (Sonarr's payload plus AniDB and Shoko IDs) and Discord notifications for grabs, verified and unrecognized files, failed downloads and health issues |
 

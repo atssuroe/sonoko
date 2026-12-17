@@ -453,4 +453,30 @@ files inside a multi-file torrent; mapping an unknown queue item by hand. The in
    drop source.
 3. In CI, the `live` workflow passes for Ubuntu's packages and for the current images (qBittorrent 5.3.1, SABnzbd
    5.2.0 when this was written).
-4. **Not yet done:** SABnzbd finishing a download (it needs a news server), and a live Shoko.
+4. **Not yet done:** SABnzbd finishing a download (it needs a news server).
+
+## A real Shoko Server
+
+Shoko Server 6.0.1, built from source (`dotnet build Shoko.CLI`) and run with its own `SHOKO_HOME`, checked by hand.
+AniDB cannot be reached from where this ran, so Shoko got its anime from its own AniDB cache: two made-up anime
+(990001, and its sequel 990002) written as `Anime_HTTP/AnimeDoc_<aid>.xml` and loaded with
+`POST /api/v3/Series/AniDB/990001/Refresh?cacheOnly=true&createSeriesEntry=true`. Files were linked to episodes by
+hand (`POST /api/v3/File/<id>/Link`), which saves a release exactly as AniDB identification does.
+
+**What worked**
+
+- **The plugin** loads and initialises in a real Shoko (`[Sonoko] Ready`). `status`, `franchise-graph`, `pending` and
+  `fetch` answer as documented, and refuse requests without an API key. When 990001 was imported it followed the
+  sequel, requested 990002, saw it arrive and continued the walk; the franchise graph had both, with the sequel edge.
+- **Sonoko's connection**: the version probe, the plugin probe, AniDB's ban state, the five event feeds, and a full
+  sync (both managed folders, both anime, five episodes, the relations). Sonoko built the two-entry franchise itself.
+- **Files**: a file dropped into the drop source was hashed by Shoko and reached Sonoko's mirror through the event
+  feed, with the same absolute path the hand-off writes.
+- **The whole loop**: a search grabbed a torrent to a real qBittorrent; it was hardlinked into Shoko's drop source;
+  Shoko hashed it (grab `hashing`, "Shoko is identifying it"); once the file was linked to the episode the grab was
+  verified, the episode became `have` and the queue emptied. Linked to the wrong episode instead, the grab was flagged
+  `verified_other` ("Shoko linked it to episodes the grab did not target"), the linked episode became `have` and the
+  targeted one stayed `missing`.
+
+**Not checked**: identification by AniDB itself (no AniDB access), Shoko moving files out of the drop source, and
+Shoko v5.
