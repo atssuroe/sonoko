@@ -296,3 +296,8 @@ duplicate, late or reordered events are harmless.
   an interpreter that can import it.
 - **qBittorrent's password** is written into its config as PBKDF2 (as qBittorrent stores it), so no temporary
   password has to be read from its log.
+- **A real Shoko:** `scripts/live-shoko.sh start /tmp/shoko` (clones and builds ShokoServer v6.0.1 the first time;
+  `SHOKO_SRC=<checkout>` builds from a local one), then `python3 scripts/live_shoko_check.py target/debug/sonoko
+  /tmp/sonoko-live /tmp/shoko/live-shoko.env`, and `scripts/live-shoko.sh stop /tmp/shoko`. It needs the .NET 10 SDK.
+  Shoko will not finish its setup without AniDB credentials, so placeholders are set; AniDB is never contacted, and
+  anime come from Shoko's AniDB cache (`Anime_HTTP/AnimeDoc_<aid>.xml`).

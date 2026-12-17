@@ -2,12 +2,13 @@ name: live
 
 # Contract tests against real qBittorrent and SABnzbd: Ubuntu's packages (qBittorrent 4.6, SABnzbd 4.2) and the
 # current linuxserver.io images. The adapters' own tests, then a torrent grab hardlinked into a Shoko drop source.
+# And a real Shoko Server 6.0.1, built from its tag, with the companion plugin: scripts/live_shoko_check.py.
 
 on:
   push:
-    paths: ["crates/**", "scripts/live-clients.sh", ".github/workflows/live.yml"]
+    paths: ["crates/**", "plugin/**", "fixtures/shoko-live/**", "scripts/live-*", "scripts/live_*", ".github/workflows/live.yml"]
   pull_request:
-    paths: ["crates/**", "scripts/live-clients.sh", ".github/workflows/live.yml"]
+    paths: ["crates/**", "plugin/**", "fixtures/shoko-live/**", "scripts/live-*", "scripts/live_*", ".github/workflows/live.yml"]
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -41,3 +42,22 @@ jobs:
           tail -50 "$RUNNER_TEMP"/live/*.log || true
           docker logs sonoko-live-qbit 2>&1 | tail -50 || true
           docker logs sonoko-live-sab 2>&1 | tail -50 || true
+
+  shoko:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: plugin/global.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Sonoko
+        run: cargo build --locked -p sonoko
+      - name: Start Shoko
+        run: scripts/live-shoko.sh start "$RUNNER_TEMP/shoko"
+      - name: Check
+        run: python3 scripts/live_shoko_check.py target/debug/sonoko "$RUNNER_TEMP/sonoko" "$RUNNER_TEMP/shoko/live-shoko.env"
+      - name: Shoko's log
+        if: failure()
+        run: tail -80 "$RUNNER_TEMP/shoko/shoko.log" "$RUNNER_TEMP/shoko/build.log" || true

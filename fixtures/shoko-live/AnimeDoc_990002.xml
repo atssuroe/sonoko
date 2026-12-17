@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for Sonoko's live Shoko tests, in the form of AniDB's HTTP API; not real AniDB data. -->
+<anime id="990002" restricted="false">
+  <type>TV Series</type>
+  <episodecount>2</episodecount>
+  <startdate>2025-01-05</startdate>
+  <enddate>2025-03-22</enddate>
+  <titles>
+    <title xml:lang="x-jat" type="main">Sonoko Shiken Ni</title>
+    <title xml:lang="en" type="official">Sonoko Test 2</title>
+  </titles>
+  <relatedanime>
+    <anime id="990001" type="Prequel">Sonoko Shiken</anime>
+    <anime id="990003" type="Sequel">Sonoko Shiken San</anime>
+  </relatedanime>
+  <description>A made-up anime for testing Sonoko.</description>
+  <episodes>
+    <episode id="990002001" update="2026-12-01"><epno type="1">1</epno><length>24</length><airdate>2025-01-10</airdate><title xml:lang="en">Episode 1</title><title xml:lang="x-jat">Dai 1 Wa</title></episode>
+    <episode id="990002002" update="2026-12-01"><epno type="1">2</epno><length>24</length><airdate>2025-01-11</airdate><title xml:lang="en">Episode 2</title><title xml:lang="x-jat">Dai 2 Wa</title></episode>
+  </episodes>
+</anime>
