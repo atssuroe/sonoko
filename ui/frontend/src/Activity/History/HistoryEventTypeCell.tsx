@@ -1,5 +1,5 @@
 import React from 'react';
-import Icon from 'Components/Icon';
+import Icon, { IconKind, IconName } from 'Components/Icon';
 import TableRowCell from 'Components/Table/Cells/TableRowCell';
 import { icons, kinds } from 'Helpers/Props';
 import {
@@ -10,6 +10,31 @@ import {
 } from 'typings/History';
 import translate from 'Utilities/String/translate';
 import styles from './HistoryEventTypeCell.module.css';
+
+// Sonoko: events of the hand-off to Shoko (M4), with Sonarr's look.
+const SONOKO_EVENTS: Record<string, [IconName, IconKind, string]> = {
+  downloading: [icons.DOWNLOADING, kinds.DEFAULT, 'HistoryDownloadingTooltip'],
+  placed: [icons.PENDING, kinds.INFO, 'HistoryPlacedTooltip'],
+  needsTarget: [icons.FOLDER, kinds.WARNING, 'HistoryNeedsTargetTooltip'],
+  importOtherEpisodes: [
+    icons.DOWNLOADED,
+    kinds.WARNING,
+    'HistoryImportOtherTooltip',
+  ],
+  unrecognized: [icons.UNKNOWN, kinds.DANGER, 'HistoryUnrecognizedTooltip'],
+  grabFailed: [icons.DOWNLOADING, kinds.DANGER, 'HistoryGrabFailedTooltip'],
+  shokoNotified: [icons.REFRESH, kinds.DEFAULT, 'HistoryShokoNotifiedTooltip'],
+  replacedFileRemoved: [
+    icons.DELETE,
+    kinds.DEFAULT,
+    'HistoryReplacedRemovedTooltip',
+  ],
+  duplicateRemoved: [
+    icons.DELETE,
+    kinds.DEFAULT,
+    'HistoryDuplicateRemovedTooltip',
+  ],
+};
 
 function getIconName(eventType: HistoryEventType, data: HistoryData) {
   switch (eventType) {
@@ -30,7 +55,7 @@ function getIconName(eventType: HistoryEventType, data: HistoryData) {
     case 'downloadIgnored':
       return icons.IGNORE;
     default:
-      return icons.UNKNOWN;
+      return SONOKO_EVENTS[eventType]?.[0] ?? icons.UNKNOWN;
   }
 }
 
@@ -39,7 +64,7 @@ function getIconKind(eventType: HistoryEventType) {
     case 'downloadFailed':
       return kinds.DANGER;
     default:
-      return kinds.DEFAULT;
+      return SONOKO_EVENTS[eventType]?.[1] ?? kinds.DEFAULT;
   }
 }
 
@@ -65,7 +90,7 @@ function getTooltip(eventType: HistoryEventType, data: HistoryData) {
     case 'downloadIgnored':
       return translate('DownloadIgnoredEpisodeTooltip');
     default:
-      return translate('UnknownEventTooltip');
+      return translate(SONOKO_EVENTS[eventType]?.[2] ?? 'UnknownEventTooltip');
   }
 }
 

@@ -17,7 +17,8 @@ The full design is in [docs/design-bible.md](docs/design-bible.md).
 | Sonoko app: M1, franchise engine and view | **Done**: groups the mirror into franchises, serves them as Sonarr-shaped series, and has a read-only view (fixture-tested) |
 | Sonoko app: Sonarr UI port (`ui/`) | **Done**: Sonarr's web UI for the franchise library, franchise pages, the layout editor and adding franchises ([milestones](docs/milestones.md)) |
 | Sonoko app: M2, settings, profiles and jobs | **Done**: Shoko, Prowlarr, download clients and path maps set in the app (secrets sealed), quality and release profiles, custom formats, the Sonarr import, and the job queue with scheduled tasks and backups (fixture-tested; no live services yet) |
-| Sonoko app: M3, search and decisions | **Done**: Sonarr's release parser ported (all of its applicable test cases pass) with an anime layer, mapping to AniDB episodes, the ten decision checks, and automatic and interactive search through Prowlarr. Grabbing arrives with M4 |
+| Sonoko app: M3, search and decisions | **Done**: Sonarr's release parser ported (all of its applicable test cases pass) with an anime layer, mapping to AniDB episodes, the ten decision checks, and automatic and interactive search through Prowlarr |
+| Sonoko app: M4, downloads and the hand-off | **Done**: grabs to SABnzbd and qBittorrent, the queue with failure handling, the hand-off into a Shoko managed folder, verification as Shoko identifies the file, history, blocklist and duplicates (fixture-tested; not yet run against live clients or Shoko) |
 
 ## Sonoko app
 

@@ -212,4 +212,29 @@ duplicate, late or reordered events are harmless.
   them** below `autoGrabConfidence` (Settings → Indexers → Options, default 85%).
 - **Categories:** one search asks the chosen indexers for 5070 plus every indexer's extra categories together, since
   Prowlarr takes one category list per request.
-- **Automatic searches record, not grab**, until M4: a `releaseApproved` history event per pick (`grabbed: false`).
+- **Automatic searches grab** (since M4) their picks best first; a release that cannot be grabbed gives way to the
+  next accepted one for the same episodes. A search that grabs nothing fails its command (no retry: a missing client
+  will not appear by retrying). Old `releaseApproved` history rows are from M3, when searches only recorded.
+
+## Downloads and the hand-off (M4)
+
+- **Grab states** are the bible's: `grabbed`, `downloading`, `needs_target`, `placed`, `hashing`, `verified`,
+  `verified_other`, `unrecognized`, `failed`, `removed`. The queue maps them onto Sonarr's tracked-download states
+  (`downloading`, `importPending`, `importing`, `importBlocked`, `imported`, `failed`) so Sonarr's Queue page draws
+  them, and carries `grabState` for Sonoko's own views.
+- **Polling:** the task runs every minute (task intervals are whole minutes; the bible's 30 s is not possible there),
+  and a grab asks for a poll at once. One poll runs at a time. Hand-offs are their own jobs (`HandOff`) in the
+  hand-off lane, so a long copy does not hold up polling.
+- **Paths:** a client's output path goes through that client's path map; Shoko's folder paths through the Shoko path
+  map; the path Shoko is told is the Shoko map read backwards. With no maps, paths are taken as they are.
+- **Verification without new events:** the mirror already re-reads a file on `file:hashed` and `release:saved`, so
+  the poll reads the mirror. A placed file is found by its placed path; if Shoko moved it before the poll saw it, by
+  its exact size among files first seen since it was placed (only when that finds one file).
+- **Removing from the queue:** Sonarr's dialog's "Change category" is not something Sonoko does; it leaves the item
+  in the client, as "Ignore" does. Removing a verified grab only takes it out of the client.
+- **Settings:** the hand-off options are the settings section `handoff` (`placeNextToExisting`,
+  `shokoIdentifyTimeout` and `stallTimeout` in minutes, `removeReplacedFiles`, `redownloadFailed`), on the Download
+  Clients page.
+- **History** rows carry Sonoko's event in `sonokoEvent`; `eventType` uses Sonarr's names where one fits
+  (`grabbed`, `downloadFolderImported` for verified, `downloadFailed`, `downloadIgnored` for removed), and Sonoko's
+  own otherwise, which the History page draws with their own icons.

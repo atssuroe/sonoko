@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -880,20 +880,39 @@ fn episode_type(ep_type: i64) -> &'static str {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EpisodeQuery {
-    pub series_id: i64,
-}
-
-pub async fn episodes(State(state): State<AppState>, Query(query): Query<EpisodeQuery>) -> Result<Json<Vec<EpisodeResource>>, ApiError> {
-    let entries = state.store.entries(query.series_id).await?;
-    let position: HashMap<i64, i64> = entries.iter().map(|entry| (entry.aid, entry.sort_order)).collect();
-    let episodes = state.store.franchise_episodes(query.series_id).await?;
-    Ok(Json(
-        episodes
-            .into_iter()
-            .map(|episode| EpisodeResource {
+/// `GET /episode?seriesId=`, or `?episodeIds=1&episodeIds=2` (also comma-separated), as Sonarr's pages ask.
+pub async fn episodes(State(state): State<AppState>, RawQuery(query): RawQuery) -> Result<Json<Vec<EpisodeResource>>, ApiError> {
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()).into_owned().collect();
+    let series_id = pairs.iter().find(|(key, _)| key == "seriesId").and_then(|(_, value)| value.parse::<i64>().ok());
+    let wanted: Vec<i64> = pairs
+        .iter()
+        .filter(|(key, _)| key == "episodeIds" || key == "episodeIds[]")
+        .flat_map(|(_, value)| value.split(',').filter_map(|id| id.trim().parse().ok()).collect::<Vec<i64>>())
+        .collect();
+    let franchises: Vec<i64> = match series_id {
+        Some(id) => vec![id],
+        None if !wanted.is_empty() => {
+            let mut ids = Vec::new();
+            for eid in &wanted {
+                if let Some(id) = state.store.franchise_of_episode(*eid).await?
+                    && !ids.contains(&id)
+                {
+                    ids.push(id);
+                }
+            }
+            ids
+        }
+        None => return Err(ApiError::bad_request("give seriesId or episodeIds")),
+    };
+    let mut out = Vec::new();
+    for franchise_id in franchises {
+        let entries = state.store.entries(franchise_id).await?;
+        let position: HashMap<i64, i64> = entries.iter().map(|entry| (entry.aid, entry.sort_order)).collect();
+        for episode in state.store.franchise_episodes(franchise_id).await? {
+            if !wanted.is_empty() && !wanted.contains(&episode.eid) {
+                continue;
+            }
+            out.push(EpisodeResource {
                 id: episode.eid,
                 series_id: episode.franchise_id,
                 season_number: position.get(&episode.aid).copied().unwrap_or(0),
@@ -909,9 +928,10 @@ pub async fn episodes(State(state): State<AppState>, Query(query): Query<Episode
                 status: episode.status,
                 file_count: episode.file_count,
                 shoko_episode_id: episode.shoko_episode_id,
-            })
-            .collect(),
-    ))
+            });
+        }
+    }
+    Ok(Json(out))
 }
 
 #[derive(Debug, Deserialize)]

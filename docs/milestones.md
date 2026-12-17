@@ -12,8 +12,8 @@ the intended plan differs.
 | **M1** | Franchise engine (pure, golden-file tests first), franchises in the database, the Sonarr-shaped series / episode API and a small read-only franchise view | **Done** |
 | **UI** | Port of Sonarr's React UI onto the series / episode API: library, franchise page, add flow with layout preview | **Done**, with the Layout editor |
 | **M2** | Settings in the app (Shoko, Prowlarr, clients, path maps; secrets encrypted), quality profiles and custom formats imported from Sonarr, the job table and worker lanes | **Done** |
-| **M3** | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | **Done** (grabbing waits for M4) |
-| M4 | SABnzbd and qBittorrent, hand-off into Shoko folders, verification via `release:saved`, queue, history, duplicates | |
+| **M3** | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | **Done** |
+| **M4** | SABnzbd and qBittorrent, hand-off into Shoko folders, verification via `release:saved`, queue, history, duplicates | **Done** |
 
 ## M0: Shoko mirror
 
@@ -258,3 +258,65 @@ polling and removing from download clients, and the hand-off (M4); the internal 
 re-search on delete (need grabbing); the language parser (languages are Japanese, plus English for dubs and dual
 audio); the existing files' custom-format scores (counted as 0 until M4 records them at import); placing decimal
 episodes (`05.5`) after their regular episode, which needs AniDB's special placement.
+
+## M4: Downloads, hand-off and verification
+
+**Scope**
+
+- **Clients** (`sonoko-clients`): one `DownloadClient` for SABnzbd and qBittorrent: add, list Sonoko's category,
+  remove, mark failed, with each client's states mapped as the bible says. SABnzbd gets the NZB's bytes
+  (`mode=addfile`) and answers its `nzo_id`; qBittorrent gets the `.torrent` bytes or the magnet link, tagged
+  `sonoko,grab-<id>`, and keeps a session cookie, signing in again on 403. A torrent's info hash is worked out
+  locally (`torrent.rs`: SHA-1 of the bencoded `info`, or the magnet's hex or base32 hash), so every grab's client ID
+  is stored before the add returns, including qBittorrent 5.2's asynchronous adds.
+- **Grabs** (`sonoko-api::grab`, migration `0010_grabs`): `POST /release` grabs any release from a search in the last
+  30 minutes (as Sonarr, a rejected one too), with an episode or client override. Prowlarr's download link is
+  fetched (a redirect to a magnet link included). Automatic searches grab their picks best first, falling through to
+  the next accepted release for the same episodes when one cannot be grabbed (no client for its protocol, Prowlarr
+  or the client down). Episodes become `grabbed`; history records the grab.
+- **Queue** (`sonoko-api::queue`): the "Download Client Poll" task runs every minute, and right after a grab; with
+  nothing downloading it asks the clients only every 5 minutes. It records progress, fails broken downloads and
+  torrents stalled with no seeds (default 6 h): blocklisted, removed from the client (usenet with its data, torrents
+  per the client's setting), episodes back to missing, and searched again (on by default). A download gone from its
+  client is `removed`, not blocklisted. Items in Sonoko's category with no grab are shown as unknown. "Remove
+  completed" takes verified downloads out of the client: usenet at once, torrents once their seeding limits stop
+  them.
+- **Hand-off** (`sonoko-api::handoff`, in the hand-off lane): the target is the folder picked for the grab, the
+  franchise's folder, the folder holding most of the anime's files (option), or Shoko's drop source, inside
+  `<grab id> <release title>/`; with none the grab waits in **needs target** until one is picked in the queue. Video
+  files are collected (no samples under 40 MB, no NCOP/NCED); a file plainly of another show fails, and so does one
+  whose name's CRC32 does not match its contents. Torrents are hardlinked (copied when that is impossible) so seeding
+  continues; usenet files move. Shoko is told (`POST /api/v3/ManagedFolder/NotifyChangeDetected`, the route confirmed
+  in Shoko's source).
+- **Verification**: placed grabs are followed through the mirror, which re-reads a file on Shoko's `file:hashed` and
+  `release:saved`: `hashing` once Shoko has the file (found by its placed path, or by size if Shoko already moved
+  it), `verified` once Shoko links it to the grab's episodes, `verified_other` (flagged in the queue) when it links
+  others, `unrecognized` after the identify timeout (default 2 h), with "notify Shoko again". The option "Remove
+  replaced files" deletes an upgraded episode's other files through Shoko (off by default).
+- **Activity**: Sonarr's Queue (with Sonarr's remove dialog), History and Blocklist pages, routed again on
+  Sonarr-shaped `/queue`, `/queue/status`, `/queue/details`, `/history` and `/blocklist`; a Duplicates page
+  (`/duplicates`) marking the file to keep by quality, version and size, deleting only on request, through Shoko.
+  Episode rows show the grab state (grabbed, downloading with %, placed, hashing, needs target, unrecognized,
+  other episodes). The Download Clients page has the hand-off options.
+
+**Gate** (all must pass)
+
+1. fmt, clippy and the workspace tests pass in CI, and the `ui` workflow passes.
+2. Both client adapters add, list (with state mapping) and remove against fixtures in each client's API shape;
+   qBittorrent signs in again on an expired session; the info hash is known up front for `.torrent` files and magnet
+   links (`crates/sonoko-clients/tests/clients.rs`, `torrent.rs` tests).
+3. A usenet grab goes from an automatic search through downloading, the hand-off into the drop source (samples left
+   behind), Shoko hashing and linking it, to verified, and leaves SABnzbd's history (`tests/downloads.rs`).
+4. A failed torrent is blocklisted, removed and searched again; the search falls through to the next release; the
+   new torrent is hardlinked and keeps seeding. With no managed folder the grab waits for a target and is placed in
+   the one picked. A file linked to other episodes is flagged, never silently accepted (`tests/downloads.rs`).
+5. In a browser against the binary with fake Prowlarr and SABnzbd (checked by hand with Playwright): an interactive
+   grab reaches the queue, downloads, and lands in the drop source; the episode row and History show it; a queue
+   item is removed through Sonarr's dialog; Blocklist, Duplicates and the hand-off options work. No script errors.
+6. **Not yet done:** the bible's contract tests against real SABnzbd 4/5 and qBittorrent 4.6/5 containers (the
+   adapters are tested against fixtures written from each API's documentation), and a live Shoko: the hand-off has
+   not met a real `release:saved`.
+
+**Not in M4** (deferred on purpose): RSS sync and re-search on delete (bible, "Automatic grabbing"); the internal
+event bus and `/api/v3/ws` (the UI's SignalR hub carries queue updates); choosing files inside a multi-file torrent
+(`torrents/files`); mapping an unknown queue item by hand; Connect notifications.

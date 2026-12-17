@@ -50,10 +50,33 @@ async fn client_names(state: &AppState) -> Result<HashMap<i64, String>, ApiError
     Ok(state.store.download_clients().await?.into_iter().map(|client| (client.id, client.name)).collect())
 }
 
+/// The UI's season (an entry's position) of each episode.
+async fn seasons_of(state: &AppState) -> Result<HashMap<i64, i64>, ApiError> {
+    let positions: HashMap<i64, i64> = state.store.all_entries().await?.into_iter().map(|entry| (entry.aid, entry.sort_order)).collect();
+    Ok(state
+        .store
+        .catalog_episodes()
+        .await?
+        .into_iter()
+        .map(|episode| (episode.eid, positions.get(&episode.aid).copied().unwrap_or(0)))
+        .collect())
+}
+
 /// A grab as a queue record.
-fn queue_record(grab: &GrabRow, clients: &HashMap<i64, String>) -> Value {
+fn queue_record(grab: &GrabRow, clients: &HashMap<i64, String>, seasons: &HashMap<i64, i64>) -> Value {
+    let mut by_season: BTreeMap<i64, i64> = BTreeMap::new();
+    for eid in &grab.eids {
+        *by_season.entry(seasons.get(eid).copied().unwrap_or(0)).or_default() += 1;
+    }
+    let season_list: Vec<Value> = by_season
+        .into_iter()
+        .map(|(season, count)| json!({ "seasonNumber": season, "episodeCount": count, "episodesWithFilesCount": 0 }))
+        .collect();
     let (tracked_state, tracked_status, messages) = tracked(grab);
-    let size_left = grab.size_left.unwrap_or(if grab.progress >= 1.0 { 0 } else { grab.size });
+    // From the client's own progress: its sizes can differ from the indexer's.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let size_left =
+        if grab.client_status.is_some() { (grab.size as f64 * (1.0 - grab.progress.clamp(0.0, 1.0))).round() as i64 } else { grab.size };
     json!({
         "id": grab.id,
         "seriesId": grab.franchise_id,
@@ -84,6 +107,7 @@ fn queue_record(grab: &GrabRow, clients: &HashMap<i64, String>) -> Value {
         "languages": [{ "id": 8, "name": "Japanese" }],
         "episodesWithFilesCount": 0,
         "isFullSeason": grab.eids.len() > 2,
+        "seasons": season_list,
         // Sonoko: the bible's grab state and the hand-off.
         "grabState": grab.state,
         "progress": grab.progress,
@@ -126,6 +150,7 @@ fn unknown_records(state: &AppState) -> Vec<Value> {
                 "downloadId": item.id,
                 "downloadClient": client,
                 "episodeIds": [],
+                "seasons": [],
                 "quality": quality_json(None, 1),
                 "customFormats": [],
                 "customFormatScore": 0,
@@ -180,7 +205,8 @@ fn paged(paging: &Paging, total: usize, records: Vec<Value>) -> Value {
 /// `GET /queue`.
 pub async fn queue(State(state): State<AppState>, Query(paging): Query<Paging>) -> Result<Json<Value>, ApiError> {
     let clients = client_names(&state).await?;
-    let mut records: Vec<Value> = queue_grabs(&state).await?.iter().map(|grab| queue_record(grab, &clients)).collect();
+    let seasons = seasons_of(&state).await?;
+    let mut records: Vec<Value> = queue_grabs(&state).await?.iter().map(|grab| queue_record(grab, &clients, &seasons)).collect();
     if paging.include_unknown_series_items {
         records.extend(unknown_records(&state));
     }
@@ -202,6 +228,7 @@ pub struct DetailsQuery {
 /// `GET /queue/details`: the queue for a franchise or some episodes (unpaged), for episode rows' status icons.
 pub async fn details(State(state): State<AppState>, Query(query): Query<DetailsQuery>) -> Result<Json<Vec<Value>>, ApiError> {
     let clients = client_names(&state).await?;
+    let seasons = seasons_of(&state).await?;
     let wanted: Vec<i64> = query.episode_ids.as_deref().unwrap_or("").split(',').filter_map(|id| id.trim().parse().ok()).collect();
     Ok(Json(
         queue_grabs(&state)
@@ -209,7 +236,7 @@ pub async fn details(State(state): State<AppState>, Query(query): Query<DetailsQ
             .iter()
             .filter(|grab| query.series_id.is_none_or(|id| grab.franchise_id == Some(id)))
             .filter(|grab| wanted.is_empty() || grab.eids.iter().any(|eid| wanted.contains(eid)))
-            .map(|grab| queue_record(grab, &clients))
+            .map(|grab| queue_record(grab, &clients, &seasons))
             .collect(),
     ))
 }
@@ -242,6 +269,10 @@ pub struct RemoveQuery {
     /// Sonarr's newer form: none | blocklistAndSearch | blocklistOnly | doNotBlocklist.
     #[serde(default)]
     blocklist_method: Option<String>,
+    /// Sonarr's newer form: removeFromClient | changeCategory | ignore. Sonoko does not change categories, so that
+    /// leaves the item in the client, as ignore does.
+    #[serde(default)]
+    removal_method: Option<String>,
 }
 
 fn yes() -> bool {
@@ -256,7 +287,11 @@ async fn remove_one(state: &AppState, id: i64, options: &RemoveQuery) -> Result<
         Some(_) => (false, false),
         None => (options.blocklist, options.blocklist && !options.skip_redownload),
     };
-    if options.remove_from_client
+    let remove_from_client = match options.removal_method.as_deref() {
+        Some(method) => method == "removeFromClient",
+        None => options.remove_from_client,
+    };
+    if remove_from_client
         && let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?)
         && !grab.client_removed
     {
@@ -343,7 +378,11 @@ pub async fn set_target(State(state): State<AppState>, Path(id): Path<i64>, Json
     }
     state.store.set_grab_target(id, body.managed_folder_id).await?;
     crate::queue::poll_soon(&state).await;
-    Ok(Json(queue_record(&state.store.grab(id).await?.ok_or_else(ApiError::not_found)?, &client_names(&state).await?)))
+    Ok(Json(queue_record(
+        &state.store.grab(id).await?.ok_or_else(ApiError::not_found)?,
+        &client_names(&state).await?,
+        &seasons_of(&state).await?,
+    )))
 }
 
 /// `POST /queue/{id}/notify`: tells Shoko about an unrecognized download's files again and waits once more.
@@ -372,13 +411,36 @@ fn event_type(event: &str) -> &str {
     }
 }
 
-fn history_record(row: &HistoryRow) -> Value {
-    let data: Value = serde_json::from_str(&row.data_json).unwrap_or(Value::Null);
+/// The grabs a page of history names, so each event shows its grab's quality and client.
+async fn grabs_named(state: &AppState, rows: &[HistoryRow]) -> Result<HashMap<i64, GrabRow>, ApiError> {
+    let mut grabs = HashMap::new();
+    for row in rows {
+        let id = serde_json::from_str::<Value>(&row.data_json).ok().and_then(|data| data["grabId"].as_i64());
+        if let Some(id) = id
+            && !grabs.contains_key(&id)
+            && let Some(grab) = state.store.grab(id).await?
+        {
+            grabs.insert(id, grab);
+        }
+    }
+    Ok(grabs)
+}
+
+fn history_record(row: &HistoryRow, grabs: &HashMap<i64, GrabRow>) -> Value {
+    let mut data: Value = serde_json::from_str(&row.data_json).unwrap_or(Value::Null);
+    let grab = data["grabId"].as_i64().and_then(|id| grabs.get(&id));
+    if let (Some(grab), Value::Object(fields)) = (grab, &mut data) {
+        fields.entry("downloadClientId").or_insert_with(|| json!(grab.client_item_id));
+        fields.entry("indexer").or_insert_with(|| json!(grab.indexer));
+        fields.entry("releaseGroup").or_insert_with(|| json!(grab.release_group));
+        fields.entry("protocol").or_insert_with(|| json!(grab.protocol));
+    }
     let eid = row.eid.or_else(|| data["eids"][0].as_i64());
     let quality_id = data["quality"]
         .as_str()
         .and_then(|name| sonoko_parser::Quality::ALL.into_iter().find(|quality| quality.name() == name))
-        .map(|quality| i64::from(quality.id()));
+        .map(|quality| i64::from(quality.id()))
+        .or_else(|| grab.and_then(|grab| grab.quality_id));
     // Sonarr's UI shows `data` as strings.
     let strings: serde_json::Map<String, Value> = data
         .as_object()
@@ -398,9 +460,9 @@ fn history_record(row: &HistoryRow) -> Value {
         "episodeId": eid,
         "sourceTitle": data["releaseTitle"].as_str().unwrap_or(&row.event),
         "downloadId": data["downloadClientId"],
-        "quality": quality_json(quality_id, 1),
+        "quality": quality_json(quality_id, grab.map_or(1, |grab| grab.version)),
         "customFormats": [],
-        "customFormatScore": data["customFormatScore"].as_i64().unwrap_or(0),
+        "customFormatScore": data["customFormatScore"].as_i64().or(grab.map(|grab| grab.custom_format_score)).unwrap_or(0),
         "languages": [],
         "qualityCutoffNotMet": false,
         "data": strings,
@@ -431,7 +493,8 @@ pub async fn history_page(State(state): State<AppState>, Query(paging): Query<Pa
             paging.episode_id,
         )
         .await?;
-    let records = rows.iter().map(history_record).collect();
+    let grabs = grabs_named(&state, &rows).await?;
+    let records = rows.iter().map(|row| history_record(row, &grabs)).collect();
     Ok(Json(paged(&paging, usize::try_from(total).unwrap_or(0), records)))
 }
 
@@ -439,7 +502,8 @@ pub async fn history_page(State(state): State<AppState>, Query(paging): Query<Pa
 pub async fn history_for(State(state): State<AppState>, Query(paging): Query<Paging>) -> Result<Json<Vec<Value>>, ApiError> {
     let (rows, _) =
         state.store.history_page(1, 500, &events_for(paging.event_type.as_deref()), paging.series_id, paging.episode_id).await?;
-    Ok(Json(rows.iter().map(history_record).collect()))
+    let grabs = grabs_named(&state, &rows).await?;
+    Ok(Json(rows.iter().map(|row| history_record(row, &grabs)).collect()))
 }
 
 // ── Blocklist ───────────────────────────────────────────────────────────────
