@@ -1,0 +1,13 @@
+{
+  "history": {
+    "noofslots": 2,
+    "slots": [
+      {"name": "Kaiju.Gakuen.S01E04.1080p.WEB.H264-VARYG", "nzo_id": "SABnzbd_nzo_done01", "category": "sonoko",
+       "bytes": 1395864371, "status": "Completed", "fail_message": "",
+       "storage": "/downloads/complete/sonoko/Kaiju.Gakuen.S01E04.1080p.WEB.H264-VARYG", "completed": 1765900000},
+      {"name": "Kaiju.Gakuen.S01E03.1080p.WEB.H264-VARYG", "nzo_id": "SABnzbd_nzo_fail01", "category": "sonoko",
+       "bytes": 1395864371, "status": "Failed", "fail_message": "Aborted, cannot be completed - https://sabnzbd.org/not-complete",
+       "storage": "", "completed": 1765800000}
+    ]
+  }
+}

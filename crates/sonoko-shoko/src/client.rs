@@ -104,11 +104,25 @@ impl ShokoClient {
     }
 
     async fn send(&self, method: Method, route: &str, query: &[(&str, String)]) -> Result<reqwest::Response, ShokoError> {
+        self.send_body(method, route, query, None).await
+    }
+
+    async fn send_body(
+        &self,
+        method: Method,
+        route: &str,
+        query: &[(&str, String)],
+        body: Option<&serde_json::Value>,
+    ) -> Result<reqwest::Response, ShokoError> {
         let url = self.base.join(route)?;
         let mut retried = false;
         loop {
             let key = self.api_key().await?;
-            let response = self.http.request(method.clone(), url.clone()).query(query).header("apikey", &key).send().await?;
+            let mut request = self.http.request(method.clone(), url.clone()).query(query).header("apikey", &key);
+            if let Some(body) = body {
+                request = request.json(body);
+            }
+            let response = request.send().await?;
             let status = response.status();
             if status == StatusCode::UNAUTHORIZED {
                 // A token made by signing in can expire or be revoked: sign in again once.
@@ -251,6 +265,24 @@ impl ShokoClient {
         let route = format!("api/v3/Series/AniDB/{aid}/Refresh");
         let query = [("downloadRelations", "False".to_string()), ("createSeriesEntry", "False".into()), ("immediate", "False".into())];
         let response = self.send(Method::POST, &route, &query).await?;
+        check(&route, response).await
+    }
+
+    /// `POST /api/v3/ManagedFolder/NotifyChangeDetected`: tells Shoko a file appeared at an absolute path (as Shoko
+    /// sees it), so it is hashed and identified straight away. Needs an admin key; Shoko refuses a path outside its
+    /// managed folders.
+    pub async fn notify_change_detected(&self, path: &str) -> Result<(), ShokoError> {
+        let route = "api/v3/ManagedFolder/NotifyChangeDetected";
+        let body = serde_json::json!({ "path": path, "updateMylist": true });
+        let response = self.send_body(Method::POST, route, &[], Some(&body)).await?;
+        check(route, response).await
+    }
+
+    /// `DELETE /api/v3/File/Location/{id}`: deletes a file location and the file on disk, through Shoko so its
+    /// database stays consistent. Needs an admin key.
+    pub async fn delete_file_location(&self, location_id: i64) -> Result<(), ShokoError> {
+        let route = format!("api/v3/File/Location/{location_id}");
+        let response = self.send(Method::DELETE, &route, &[("deleteFile", "true".into()), ("deleteFolder", "true".into())]).await?;
         check(&route, response).await
     }
 

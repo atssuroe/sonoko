@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import ReactDOM from 'react-dom';
 import { useLocation } from 'react-router';
+import QueueStatus from 'Activity/Queue/Status/QueueStatus';
 import {
   setIsSidebarVisible,
   useAppDimension,
@@ -51,8 +52,8 @@ interface SidebarGroup {
   items: SidebarItem[];
 }
 
-// Sonoko keeps the pages it has a job for: franchises, adding them, the settings M2 brought back, and System's status,
-// tasks and backups.
+// Sonoko keeps the pages it has a job for: franchises, adding them, Activity (M4), the settings M2 brought back, and
+// System's status, tasks and backups.
 const GROUPS: SidebarGroup[] = [
   {
     label: () => translate('Media'),
@@ -71,6 +72,25 @@ const GROUPS: SidebarGroup[] = [
           {
             title: () => translate('AddNew'),
             to: '/add/new',
+          },
+        ],
+      },
+      // Sonoko (M4): the queue, history, blocklist and duplicates.
+      {
+        iconName: icons.ACTIVITY,
+        title: () => translate('Activity'),
+        to: '/activity/queue',
+        children: [
+          {
+            title: () => translate('Queue'),
+            to: '/activity/queue',
+            statusComponent: QueueStatus,
+          },
+          { title: () => translate('History'), to: '/activity/history' },
+          { title: () => translate('Blocklist'), to: '/activity/blocklist' },
+          {
+            title: () => translate('Duplicates'),
+            to: '/activity/duplicates',
           },
         ],
       },

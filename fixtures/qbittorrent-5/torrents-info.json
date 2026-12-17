@@ -1,0 +1,14 @@
+[
+  {"hash": "0123456789abcdef0123456789abcdef01234567", "name": "[SubsPlease] Kaiju Gakuen - 05 (1080p) [8E3A3B2C].mkv",
+   "state": "downloading", "progress": 0.42, "eta": 120, "size": 1468006400, "amount_left": 851443712,
+   "content_path": "/downloads/sonoko/[SubsPlease] Kaiju Gakuen - 05 (1080p) [8E3A3B2C].mkv", "save_path": "/downloads/sonoko",
+   "ratio": 0.1, "seeding_time": 0, "num_seeds": 40, "category": "sonoko", "tags": "sonoko,grab-7"},
+  {"hash": "89abcdef0123456789abcdef0123456789abcdef", "name": "[Judas] Kaiju Gakuen (Season 1)",
+   "state": "stalledUP", "progress": 1, "eta": 8640000, "size": 15032385536, "amount_left": 0,
+   "content_path": "/downloads/sonoko/[Judas] Kaiju Gakuen (Season 1)", "save_path": "/downloads/sonoko",
+   "ratio": 1.4, "seeding_time": 86400, "num_seeds": 2, "category": "sonoko", "tags": "sonoko,grab-8"},
+  {"hash": "fedcba9876543210fedcba9876543210fedcba98", "name": "[Erai-raws] Kaiju Gakuen - 02 [720p]",
+   "state": "missingFiles", "progress": 0.3, "eta": 8640000, "size": 700000000, "amount_left": 490000000,
+   "content_path": "/downloads/sonoko/[Erai-raws] Kaiju Gakuen - 02 [720p].mkv", "save_path": "/downloads/sonoko",
+   "ratio": 0, "seeding_time": 0, "num_seeds": 0, "category": "sonoko", "tags": "sonoko,grab-9"}
+]

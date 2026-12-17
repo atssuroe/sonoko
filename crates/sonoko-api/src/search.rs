@@ -381,7 +381,7 @@ async fn indexers(state: &AppState, automatic: bool) -> Result<(Vec<i64>, HashMa
     Ok((ids, priorities, categories))
 }
 
-async fn prowlarr(state: &AppState) -> Result<ProwlarrClient, ApiError> {
+pub(crate) async fn prowlarr(state: &AppState) -> Result<ProwlarrClient, ApiError> {
     let row = state.store.prowlarr_config().await?.unwrap_or_default();
     crate::integrations::prowlarr_client(&row, state)?
         .ok_or_else(|| ApiError::bad_request("Prowlarr is not set up: add it in Settings > Indexers"))
@@ -479,6 +479,8 @@ pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<S
         }
     }
     sort_best(&loaded.context, &mut decisions);
+    // Any of them can be grabbed by guid for the next 30 minutes.
+    state.releases.remember(&decisions);
     Ok(Searched { decisions, wanted, queries, loaded })
 }
 
@@ -519,11 +521,6 @@ pub async fn list(State(state): State<AppState>, Query(query): Query<ReleaseQuer
     let searched = search(&state, scope, false).await?;
     let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
     Ok(Json(searched.decisions.iter().map(|decision| release_resource(&searched.loaded, decision, &wanted)).collect()))
-}
-
-/// `POST /release`: grabbing needs the download-client hand-off (M4).
-pub async fn grab(Json(_body): Json<Value>) -> Result<Json<Value>, ApiError> {
-    Err(ApiError::bad_request("Grabbing arrives with M4: Sonoko does not hand releases to download clients yet"))
 }
 
 fn source_name(source: sonoko_parser::QualitySource) -> &'static str {
@@ -649,22 +646,10 @@ fn release_resource(loaded: &Loaded, decision: &Decision, wanted: &HashSet<i64>)
 
 // ── Automatic search ────────────────────────────────────────────────────────
 
-/// The releases an automatic search would grab: best first, each covering episodes no better pick covers.
-fn picks(searched: &Searched) -> Vec<&Decision> {
-    let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
-    let mut covered: HashSet<i64> = HashSet::new();
-    let mut out = Vec::new();
-    for decision in searched.decisions.iter().filter(|decision| decision.approved()) {
-        let Some(mapping) = &decision.mapping else { continue };
-        let new: Vec<i64> = mapping.eids.iter().copied().filter(|eid| wanted.contains(eid) && !covered.contains(eid)).collect();
-        // A pick may not overlap one already taken; batches go first because they sort with their quality.
-        if new.is_empty() || mapping.eids.iter().any(|eid| covered.contains(eid)) {
-            continue;
-        }
-        covered.extend(mapping.eids.iter().copied());
-        out.push(decision);
-    }
-    out
+/// Whether a release may be taken now: it covers wanted episodes nothing taken covers, and overlaps nothing taken.
+fn takes(decision: &Decision, wanted: &HashSet<i64>, covered: &HashSet<i64>) -> bool {
+    let Some(mapping) = decision.mapping.as_ref().filter(|_| decision.approved()) else { return false };
+    mapping.eids.iter().any(|eid| wanted.contains(eid) && !covered.contains(eid)) && !mapping.eids.iter().any(|eid| covered.contains(eid))
 }
 
 /// Runs an automatic search job and records what it would grab.
@@ -674,44 +659,49 @@ pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
         return Ok("No monitored missing episodes to search for".into());
     }
     state.store.mark_searched(&searched.wanted).await.map_err(|error| JobError::Retry(error.to_string()))?;
-    let picks = picks(&searched);
-    for decision in &picks {
-        let mapping = decision.mapping.as_ref().expect("a pick is mapped");
-        let data = json!({
-            "releaseTitle": decision.release.title,
-            "guid": decision.release.guid,
-            "indexer": decision.release.indexer,
-            "protocol": decision.release.protocol.name(),
-            "quality": decision.quality.quality.name(),
-            "customFormatScore": decision.custom_format_score,
-            "eids": mapping.eids,
-            "confidence": mapping.confidence,
-            "grabbed": false,
-            "note": "Grabbing arrives with M4",
-        });
-        state
-            .store
-            .record_history("releaseApproved", Some(mapping.franchise_id), mapping.eids.first().copied(), &data.to_string())
-            .await
-            .map_err(|error| JobError::Retry(error.to_string()))?;
+    // Best first; a release that cannot be grabbed (no client for its protocol, Prowlarr or the client down) gives
+    // way to the next one for the same episodes. Batches sort with their quality, so they go first.
+    let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
+    let mut covered: HashSet<i64> = HashSet::new();
+    let mut grabbed = Vec::new();
+    let mut failures = Vec::new();
+    let mut accepted = 0;
+    for decision in &searched.decisions {
+        if !takes(decision, &wanted, &covered) {
+            continue;
+        }
+        accepted += 1;
+        match crate::grab::grab(state, decision, None, None, "automatic").await {
+            Ok(grab) => {
+                covered.extend(grab.eids.iter().copied());
+                grabbed.push(grab.release_title);
+            }
+            Err(error) => failures.push(format!("'{}': {}", decision.release.title, error.message())),
+        }
     }
     let rejected = searched.decisions.len() - searched.decisions.iter().filter(|decision| decision.approved()).count();
-    Ok(match picks.first() {
-        None => format!(
+    if accepted == 0 {
+        return Ok(format!(
             "Searched {} episode(s) with {} quer{}: {} release(s) found, none accepted",
             searched.wanted.len(),
             searched.queries.len(),
             if searched.queries.len() == 1 { "y" } else { "ies" },
             searched.decisions.len()
-        ),
-        Some(best) => format!(
-            "Searched {} episode(s): {} release(s) would be grabbed, best '{}' ({} rejected). Grabbing arrives with M4",
-            searched.wanted.len(),
-            picks.len(),
-            best.release.title,
-            rejected
-        ),
-    })
+        ));
+    }
+    if grabbed.is_empty() {
+        // Nothing reached a client. Retrying cannot fix a missing client; the next search (or a manual one) will.
+        return Err(JobError::Fail(format!("Could not grab: {}", failures.join("; "))));
+    }
+    let mut message = format!(
+        "Searched {} episode(s): grabbed {} ({rejected} rejected)",
+        searched.wanted.len(),
+        grabbed.iter().map(|title| format!("'{title}'")).collect::<Vec<_>>().join(", ")
+    );
+    if !failures.is_empty() {
+        message.push_str(&format!(". Not grabbed: {}", failures.join("; ")));
+    }
+    Ok(message)
 }
 
 /// The scope a search command names.

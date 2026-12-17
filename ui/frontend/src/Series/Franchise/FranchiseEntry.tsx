@@ -20,6 +20,7 @@ import Popover from 'Components/Tooltip/Popover';
 import Episode from 'Episode/Episode';
 import { getQueryKey, useToggleEpisodesMonitored } from 'Episode/useEpisode';
 import useEpisodes from 'Episode/useEpisodes';
+import useApiQuery from 'Helpers/Hooks/useApiQuery';
 import { icons, kinds, sizes, tooltipPositions } from 'Helpers/Props';
 import { SortDirection } from 'Helpers/Props/sortDirections';
 import SeasonInfo from 'Series/Details/SeasonInfo';
@@ -48,7 +49,7 @@ import {
   setFranchiseEpisodeSort,
   useFranchiseEpisodeOptions,
 } from './franchiseEpisodeOptionsStore';
-import FranchiseEpisodeRow from './FranchiseEpisodeRow';
+import FranchiseEpisodeRow, { EpisodeGrab } from './FranchiseEpisodeRow';
 import styles from './FranchiseEntry.module.css';
 
 interface FranchiseEntryProps {
@@ -82,6 +83,24 @@ function FranchiseEntry({
   const uiSettings = useUiSettingsValues();
   const { data: episodes } = useEpisodes({ seriesId });
   const { columns, sortKey, sortDirection } = useFranchiseEpisodeOptions();
+  // M4: this franchise's grabs, for the episode rows' state icons.
+  const { data: queue } = useApiQuery<
+    (EpisodeGrab & { episodeIds: number[] })[]
+  >({
+    path: '/queue/details',
+    queryParams: { seriesId },
+  });
+  const grabs = useMemo(() => {
+    const byEpisode = new Map<number, EpisodeGrab>();
+    (queue ?? []).forEach((record) => {
+      record.episodeIds.forEach((id) => {
+        if (!byEpisode.has(id)) {
+          byEpisode.set(id, record);
+        }
+      });
+    });
+    return byEpisode;
+  }, [queue]);
 
   const { regular, extras } = useMemo(() => {
     const { data: sorted } = clientSideFilterAndSort(
@@ -227,6 +246,7 @@ function FranchiseEntry({
             key={episode.id}
             episode={episode}
             seriesTitle={series.title}
+            grab={grabs.get(episode.id)}
             columns={columns}
             entryMonitored={monitored}
             isSaving={isToggling && togglingEpisodeIds.includes(episode.id)}

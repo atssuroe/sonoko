@@ -1,0 +1,437 @@
+//! The hand-off to Shoko (M4; bible, "Hand-off to Shoko and import verification"). A finished download is placed
+//! in a Shoko managed folder, Shoko is told to look, and the grab is followed until Shoko links the file to AniDB
+//! episodes. Sonoko never renames or organises files, and writes nothing outside a managed folder.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+use sonoko_store::{FolderRow, GrabRow, PathMapRow};
+
+use crate::grab::history;
+use crate::{ApiError, AppState};
+
+/// Video files Shoko imports.
+const VIDEO_EXTENSIONS: [&str; 5] = ["mkv", "mp4", "avi", "m2ts", "webm"];
+/// Smaller files are samples.
+const SAMPLE_BYTES: u64 = 40 * 1024 * 1024;
+
+/// Hand-off settings (Settings → Download Clients → Hand-off).
+#[derive(Debug, Clone)]
+pub struct HandoffSettings {
+    pub place_next_to_existing: bool,
+    pub identify_timeout_minutes: i64,
+    pub remove_replaced_files: bool,
+}
+
+pub async fn settings(state: &AppState) -> Result<HandoffSettings, ApiError> {
+    let section = crate::app::read_section(state, "handoff").await?;
+    Ok(HandoffSettings {
+        place_next_to_existing: section["placeNextToExisting"].as_bool().unwrap_or(false),
+        identify_timeout_minutes: section["shokoIdentifyTimeout"].as_i64().unwrap_or(120).max(1),
+        remove_replaced_files: section["removeReplacedFiles"].as_bool().unwrap_or(false),
+    })
+}
+
+// ── Paths ───────────────────────────────────────────────────────────────────
+
+/// A path as Sonoko sees it: through the longest matching path map for the service (and client).
+pub fn to_local(maps: &[PathMapRow], service: &str, client_id: Option<i64>, path: &str) -> PathBuf {
+    maps.iter()
+        .filter(|map| map.service == service && (service != "download_client" || map.download_client_id == client_id))
+        .filter_map(|map| {
+            crate::integrations::map_path(&map.remote_prefix, &map.local_prefix, path).map(|local| (map.remote_prefix.len(), local))
+        })
+        .max_by_key(|(length, _)| *length)
+        .map_or_else(|| PathBuf::from(path), |(_, local)| local)
+}
+
+/// A path Sonoko sees, as Shoko sees it: the Shoko path map read backwards.
+pub fn to_shoko(maps: &[PathMapRow], local: &Path) -> String {
+    let text = local.to_string_lossy().to_string();
+    maps.iter()
+        .filter(|map| map.service == "shoko")
+        .filter_map(|map| {
+            let prefix = map.local_prefix.trim_end_matches('/');
+            let rest = text.strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
+            Some((prefix.len(), format!("{}{}", map.remote_prefix.trim_end_matches(['/', '\\']), rest)))
+        })
+        .max_by_key(|(length, _)| *length)
+        .map_or(text, |(_, remote)| remote)
+}
+
+/// A folder name safe on every file system.
+fn safe_name(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c })
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    cleaned.chars().take(150).collect::<String>().trim_end_matches(['.', ' ']).to_string()
+}
+
+// ── Where the file goes ─────────────────────────────────────────────────────
+
+/// The managed folder and the directory (as Sonoko sees it) a grab goes to, or `None` (needs a target).
+async fn target(
+    state: &AppState,
+    grab: &GrabRow,
+    maps: &[PathMapRow],
+    settings: &HandoffSettings,
+) -> Result<Option<(FolderRow, PathBuf)>, ApiError> {
+    let folders = state.store.folders().await?;
+    let sub_folder =
+        |folder: &FolderRow| to_local(maps, "shoko", None, &folder.path).join(safe_name(&format!("{} {}", grab.id, grab.release_title)));
+    // A folder picked for this grab (from "needs target"), then the franchise's own.
+    let franchise_folder = match grab.franchise_id {
+        Some(id) => state.store.franchise(id).await?.and_then(|franchise| franchise.target_folder_id),
+        None => None,
+    };
+    for id in [grab.target_folder_id, franchise_folder].into_iter().flatten() {
+        if let Some(folder) = folders.iter().find(|folder| folder.id == id) {
+            return Ok(Some((folder.clone(), sub_folder(folder))));
+        }
+    }
+    // Next to the anime's existing files, when that option is on.
+    if settings.place_next_to_existing
+        && let Some(eid) = grab.eids.first()
+        && let Some(aid) = state.store.aid_of_episode(*eid).await?
+    {
+        let locations = state.store.anime_file_locations(aid).await?;
+        let mut counts: Vec<(i64, usize)> = Vec::new();
+        for (folder, _) in &locations {
+            if let Some(folder) = folder {
+                match counts.iter_mut().find(|(id, _)| id == folder) {
+                    Some((_, count)) => *count += 1,
+                    None => counts.push((*folder, 1)),
+                }
+            }
+        }
+        counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        if let Some((id, _)) = counts.first()
+            && let Some(folder) = folders.iter().find(|folder| folder.id == *id)
+            && let Some((_, path)) = locations.iter().find(|(folder, _)| *folder == Some(*id))
+        {
+            let directory = to_local(maps, "shoko", None, path)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| to_local(maps, "shoko", None, &folder.path));
+            return Ok(Some((folder.clone(), directory)));
+        }
+    }
+    // Shoko's drop source (the default).
+    if let Some(folder) = folders.iter().filter(|folder| folder.drop_source).min_by_key(|folder| folder.id) {
+        return Ok(Some((folder.clone(), sub_folder(folder))));
+    }
+    Ok(None)
+}
+
+// ── Collect and check ───────────────────────────────────────────────────────
+
+/// The video files of a finished download: one file, or every video file under a folder, without samples or
+/// opening and ending credits.
+pub fn collect(output: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut stack = vec![output.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        let meta = std::fs::metadata(&path)?;
+        if meta.is_dir() {
+            for entry in std::fs::read_dir(&path)? {
+                stack.push(entry?.path());
+            }
+            continue;
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let video =
+            path.extension().is_some_and(|extension| VIDEO_EXTENSIONS.contains(&extension.to_string_lossy().to_lowercase().as_str()));
+        let sample = meta.len() < SAMPLE_BYTES || name.contains("sample");
+        let credits = sonoko_parser::parse_release(&name).and_then(|parsed| parsed.special).is_some_and(|kind| kind.is_credits());
+        if video && !sample && !credits {
+            found.push(path);
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// CRC-32 (IEEE), as anime release names carry it.
+pub fn crc32(path: &Path) -> std::io::Result<u32> {
+    use std::io::Read;
+    let mut table = [0u32; 256];
+    for (index, entry) in table.iter_mut().enumerate() {
+        let mut value = u32::try_from(index).unwrap_or(0);
+        for _ in 0..8 {
+            value = if value & 1 == 1 { 0xEDB8_8320 ^ (value >> 1) } else { value >> 1 };
+        }
+        *entry = value;
+    }
+    let mut file = std::fs::File::open(path)?;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut crc = 0xFFFF_FFFFu32;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        for byte in &buffer[..read] {
+            crc = table[((crc ^ u32::from(*byte)) & 0xFF) as usize] ^ (crc >> 8);
+        }
+    }
+    Ok(!crc)
+}
+
+/// Words of a title, for the plain-wrong-download check.
+fn words(title: &str) -> BTreeSet<String> {
+    sonoko_decision::map::normalize_title(title).split(' ').filter(|word| word.len() > 1).map(str::to_string).collect()
+}
+
+/// The bible's sanity check: a file plainly of another show, or whose name's CRC does not match its contents.
+fn check_file(grab: &GrabRow, file: &Path) -> Result<(), String> {
+    let name = file.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+    if let (Some(release), Some(parsed)) = (sonoko_parser::parse_release(&grab.release_title), sonoko_parser::parse_release(&name)) {
+        let (expected, found) = (words(&release.title_raw), words(&parsed.title_raw));
+        if !expected.is_empty() && !found.is_empty() && expected.is_disjoint(&found) {
+            return Err(format!("{name} looks like another show ('{}', not '{}')", parsed.title_raw, release.title_raw));
+        }
+        if let Some(crc) = parsed.crc32 {
+            let actual = crc32(file).map_err(|error| format!("could not read {name}: {error}"))?;
+            if format!("{actual:08X}") != crc.to_uppercase() {
+                return Err(format!("CRC mismatch: {name} names {crc}, its contents are {actual:08X}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+// ── Transfer ────────────────────────────────────────────────────────────────
+
+/// Torrents keep seeding: hardlink, or copy when a hardlink is impossible. Usenet downloads move.
+fn transfer(source: &Path, destination: &Path, keep_source: bool) -> std::io::Result<&'static str> {
+    if keep_source {
+        if std::fs::hard_link(source, destination).is_ok() {
+            return Ok("hardlinked");
+        }
+        std::fs::copy(source, destination)?;
+        return Ok("copied");
+    }
+    if std::fs::rename(source, destination).is_ok() {
+        return Ok("moved");
+    }
+    std::fs::copy(source, destination)?;
+    std::fs::remove_file(source)?;
+    Ok("moved")
+}
+
+/// Hands a finished download to Shoko: picks the folder, collects and checks the files, transfers them, notifies
+/// Shoko. The grab ends `placed`, `needs_target` or `failed`.
+pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiError> {
+    let maps = state.store.path_maps().await?;
+    let settings = settings(state).await?;
+    let Some(output) = grab.output_path.as_deref() else {
+        return Err(ApiError::bad_request("The client did not say where the download is"));
+    };
+    let local_output = to_local(&maps, "download_client", Some(grab.client_id), output);
+    let Some((folder, directory)) = target(state, grab, &maps, &settings).await? else {
+        state.store.set_grab_state(grab.id, "needs_target", None).await?;
+        history(state, "needsTarget", grab.franchise_id, &grab.eids, json!({ "grabId": grab.id, "releaseTitle": grab.release_title }))
+            .await;
+        return Ok("No Shoko managed folder to place it in: pick one in the queue".into());
+    };
+    let files = {
+        let path = local_output.clone();
+        tokio::task::spawn_blocking(move || collect(&path)).await.map_err(|error| ApiError::internal(error.to_string()))?
+    };
+    let files = match files {
+        Ok(files) if !files.is_empty() => files,
+        Ok(_) => return fail(state, grab, &format!("No video files in {}", local_output.display())).await,
+        Err(error) => return fail(state, grab, &format!("Cannot read {} ({error}): check the path maps", local_output.display())).await,
+    };
+    for file in &files {
+        let (grab_copy, file_copy) = (grab.clone(), file.clone());
+        let checked = tokio::task::spawn_blocking(move || check_file(&grab_copy, &file_copy))
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        if let Err(reason) = checked {
+            return fail(state, grab, &reason).await;
+        }
+    }
+    let keep_source = grab.protocol == "torrent";
+    let mut placed = Vec::new();
+    let mut how = "moved";
+    for file in &files {
+        let destination = directory.join(file.file_name().unwrap_or_default());
+        let (source, target_path, folder_path) = (file.clone(), destination.clone(), directory.clone());
+        let done = tokio::task::spawn_blocking(move || -> std::io::Result<&'static str> {
+            std::fs::create_dir_all(&folder_path)?;
+            transfer(&source, &target_path, keep_source)
+        })
+        .await
+        .map_err(|error| ApiError::internal(error.to_string()))?;
+        match done {
+            Ok(done) => how = done,
+            Err(error) => {
+                return fail(state, grab, &format!("Could not place {} in {}: {error}", file.display(), directory.display())).await;
+            }
+        }
+        placed.push(to_shoko(&maps, &destination));
+    }
+    state.store.set_grab_placed(grab.id, folder.id, &placed).await?;
+    let mut notified = 0;
+    if let Some(shoko) = state.shoko.client() {
+        for path in &placed {
+            match shoko.notify_change_detected(path).await {
+                Ok(()) => notified += 1,
+                Err(error) => tracing::warn!(%error, path, "Shoko was not told about a placed file; its own folder watcher will find it"),
+            }
+        }
+    }
+    history(
+        state,
+        "placed",
+        grab.franchise_id,
+        &grab.eids,
+        json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "folder": folder.name, "paths": placed, "how": how, "shokoNotified": notified }),
+    )
+    .await;
+    Ok(format!("Placed {} file(s) in {} ({how}); Shoko notified of {notified}", placed.len(), folder.name))
+}
+
+async fn fail(state: &AppState, grab: &GrabRow, reason: &str) -> Result<String, ApiError> {
+    crate::queue::fail_grab(state, grab, reason).await?;
+    Ok(format!("Failed: {reason}"))
+}
+
+// ── Verification ────────────────────────────────────────────────────────────
+
+/// Follows placed grabs through Shoko: hashing once Shoko has the file, verified once it links it to the grab's
+/// episodes (or `verified_other` to others), unrecognized after the timeout.
+pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, ApiError> {
+    let settings = settings(state).await?;
+    let mut files: Vec<i64> = grab.shoko_file_ids.clone();
+    if files.is_empty() {
+        files = state.store.files_at_paths(&grab.placed_paths).await?.into_iter().map(|(file, _, _)| file).collect();
+    }
+    if files.is_empty() && grab.placed_paths.len() == 1 && grab.size > 0 {
+        // Shoko may already have moved it: a file of the grab's size seen since it was placed.
+        if let Some(placed_at) = &grab.placed_at {
+            let candidates = state.store.files_by_size_since(grab.size, placed_at).await?;
+            if candidates.len() == 1 {
+                files = candidates;
+            }
+        }
+    }
+    files.sort_unstable();
+    files.dedup();
+    if !files.is_empty() && files != grab.shoko_file_ids {
+        state.store.set_grab_shoko_files(grab.id, &files).await?;
+    }
+    let links = state.store.file_episode_links(&files).await?;
+    if links.is_empty() {
+        if !files.is_empty() && grab.state == "placed" {
+            state.store.set_grab_state(grab.id, "hashing", None).await?;
+            return Ok(Some("Shoko has the file and is identifying it".into()));
+        }
+        let since = grab.placed_at.as_deref().and_then(|at| at.parse::<jiff::Timestamp>().ok());
+        let waited = since.map_or(0, |since| (jiff::Timestamp::now().as_second() - since.as_second()) / 60);
+        if waited >= settings.identify_timeout_minutes {
+            let reason =
+                format!("Shoko did not identify it within {} min. AniDB may still be catching up", settings.identify_timeout_minutes);
+            state.store.set_grab_state(grab.id, "unrecognized", Some(&reason)).await?;
+            history(
+                state,
+                "unrecognized",
+                grab.franchise_id,
+                &grab.eids,
+                json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "reason": reason }),
+            )
+            .await;
+            return Ok(Some(reason));
+        }
+        return Ok(None);
+    }
+    let linked: BTreeSet<i64> = links.iter().map(|(_, eid)| *eid).collect();
+    let expected: BTreeSet<i64> = grab.eids.iter().copied().collect();
+    let other: Vec<i64> = linked.difference(&expected).copied().collect();
+    let state_name = if other.is_empty() { "verified" } else { "verified_other" };
+    state.store.set_grab_state(grab.id, state_name, None).await?;
+    // Episodes the grab targeted but Shoko did not link go back to missing; the linked ones are `have` once the
+    // mirror's status refresh runs.
+    let unlinked: Vec<i64> = expected.difference(&linked).copied().collect();
+    if !unlinked.is_empty() {
+        state.store.set_episodes_status(&unlinked, "missing").await?;
+    }
+    let _ = state.library.refresh_status().await;
+    history(
+        state,
+        if other.is_empty() { "importVerified" } else { "importOtherEpisodes" },
+        grab.franchise_id,
+        &grab.eids,
+        json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "shokoFileIds": files, "linkedEids": linked, "otherEids": other }),
+    )
+    .await;
+    if settings.remove_replaced_files && other.is_empty() {
+        remove_replaced(state, grab, &files).await;
+    }
+    Ok(Some(if other.is_empty() {
+        format!("Verified: Shoko linked it to {} episode(s)", linked.len())
+    } else {
+        format!("Shoko linked it to episodes the grab did not target: {other:?}. Check it in Review")
+    }))
+}
+
+/// "Remove replaced file after verification": other files of the same episodes go, through Shoko.
+async fn remove_replaced(state: &AppState, grab: &GrabRow, keep: &[i64]) {
+    let Some(shoko) = state.shoko.client() else { return };
+    let Ok(locations) = state.store.locations_for_episodes(&grab.eids).await else { return };
+    for (file, location) in locations.into_iter().filter(|(file, _)| !keep.contains(file)) {
+        match shoko.delete_file_location(location).await {
+            Ok(()) => {
+                history(
+                    state,
+                    "replacedFileRemoved",
+                    grab.franchise_id,
+                    &grab.eids,
+                    json!({ "grabId": grab.id, "shokoFileId": file, "locationId": location }),
+                )
+                .await
+            }
+            Err(error) => tracing::warn!(%error, location, "could not remove a replaced file"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(service: &str, client: Option<i64>, remote: &str, local: &str) -> PathMapRow {
+        PathMapRow {
+            id: 0,
+            service: service.into(),
+            download_client_id: client,
+            remote_prefix: remote.into(),
+            local_prefix: local.into(),
+            checked_at: None,
+        }
+    }
+
+    #[test]
+    fn paths_map_both_ways() {
+        let maps =
+            vec![map("shoko", None, "/mnt/anime/", "/data/anime/"), map("download_client", Some(2), "/downloads/", "/data/downloads/")];
+        assert_eq!(to_local(&maps, "download_client", Some(2), "/downloads/sonoko/x.mkv"), PathBuf::from("/data/downloads/sonoko/x.mkv"));
+        assert_eq!(to_local(&maps, "download_client", Some(3), "/downloads/x.mkv"), PathBuf::from("/downloads/x.mkv"));
+        assert_eq!(to_shoko(&maps, Path::new("/data/anime/drop/7 Show/x.mkv")), "/mnt/anime/drop/7 Show/x.mkv");
+        assert_eq!(safe_name("12 [Grp] Show: Part 2? - 05"), "12 [Grp] Show Part 2 - 05");
+    }
+
+    #[test]
+    fn crc_matches_the_standard() {
+        let dir = std::env::temp_dir().join(format!("sonoko-crc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.bin");
+        std::fs::write(&file, b"123456789").unwrap();
+        assert_eq!(crc32(&file).unwrap(), 0xCBF4_3926);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

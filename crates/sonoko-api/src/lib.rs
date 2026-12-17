@@ -5,13 +5,17 @@
 //! open, for container health checks. The UI's pages need a session cookie, set by signing in with the API key
 //! (see [`ui`]); its scripts and images are open, as in Sonarr.
 
+mod activity;
 mod app;
 pub mod auth;
+mod grab;
+mod handoff;
 mod hub;
 mod import;
 mod integrations;
 mod jobs;
 mod profiles;
+mod queue;
 mod search;
 mod series;
 mod settings;
@@ -114,6 +118,10 @@ pub struct AppState {
     pub control: Control,
     /// Prowlarr results, reused for 15 minutes.
     pub search_cache: search::SearchCache,
+    /// Decided releases from recent searches, for grabbing by guid.
+    pub releases: grab::ReleaseCache,
+    /// The queue's in-memory part: unknown client items, the poll lock.
+    pub queue: queue::QueueState,
 }
 
 impl AppState {
@@ -138,6 +146,8 @@ impl AppState {
             control: Control::default(),
             health: integrations::HealthBoard::default(),
             search_cache: search::SearchCache::default(),
+            releases: grab::ReleaseCache::default(),
+            queue: queue::QueueState::default(),
         }
     }
 }
@@ -182,7 +192,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/override", get(series::overrides).post(series::add_override))
         .route("/api/v3/override/{id}", delete(series::delete_override))
         .route("/api/v3/episode", get(series::episodes))
-        .route("/api/v3/release", get(search::list).post(search::grab))
+        .route("/api/v3/release", get(search::list).post(grab::post_release))
         .route("/api/v3/series/{id}/searchalias", get(search::get_aliases).put(search::put_aliases))
         .route("/api/v3/episode/monitor", put(series::monitor_episodes))
         .route("/api/v3/command", get(jobs::list_commands).post(jobs::start_command))
@@ -227,14 +237,27 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v3/indexerFlag", get(app::empty_list))
         .route("/api/v3/diskspace", get(app::empty_list))
-        // Sonarr's UI asks for these to show tag use and the queue; Sonoko has none of them.
-        .route("/api/v3/queue/details", get(app::empty_list))
+        // Sonarr's UI asks for these to show tag use; Sonoko has none of them.
         .route("/api/v3/episodeFile", get(app::empty_list))
         .route("/api/v3/importlist", get(app::empty_list))
         .route("/api/v3/connection", get(app::empty_list))
         .route("/api/v3/notification", get(app::empty_list))
         .route("/api/v3/autoTagging", get(app::empty_list))
-        .route("/api/v3/queue/status", get(app::queue_status))
+        .route("/api/v3/queue", get(activity::queue))
+        .route("/api/v3/queue/status", get(activity::status))
+        .route("/api/v3/queue/details", get(activity::details))
+        .route("/api/v3/queue/bulk", delete(activity::remove_bulk))
+        .route("/api/v3/queue/{id}", delete(activity::remove))
+        .route("/api/v3/queue/{id}/target", put(activity::set_target))
+        .route("/api/v3/queue/{id}/notify", post(activity::notify_again))
+        .route("/api/v3/history", get(activity::history_page))
+        .route("/api/v3/history/series", get(activity::history_for))
+        .route("/api/v3/history/episode", get(activity::history_for))
+        .route("/api/v3/blocklist", get(activity::blocklist))
+        .route("/api/v3/blocklist/bulk", delete(activity::unblock_bulk))
+        .route("/api/v3/blocklist/{id}", delete(activity::unblock))
+        .route("/api/v3/duplicates", get(activity::duplicates))
+        .route("/api/v3/duplicates/location/{id}", delete(activity::delete_location))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key));
     let app = Router::new()
         .route("/ping", get(ping))
@@ -427,6 +450,10 @@ impl ApiError {
 
     fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "NotFound")
+    }
+
+    fn not_found_message(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
     }
 
     fn bad_request(message: impl Into<String>) -> Self {

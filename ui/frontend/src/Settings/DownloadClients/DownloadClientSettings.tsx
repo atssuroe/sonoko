@@ -14,6 +14,7 @@ import translate from 'Utilities/String/translate';
 import DownloadClients from './DownloadClients/DownloadClients';
 import ManageDownloadClientsModal from './DownloadClients/Manage/ManageDownloadClientsModal';
 import { useTestAllDownloadClients } from './DownloadClients/useDownloadClients';
+import HandoffOptions from './Handoff/HandoffOptions';
 
 function DownloadClientSettings() {
   const {
@@ -110,6 +111,8 @@ function DownloadClientSettings() {
           {/* Sonoko: Sonarr's download handling options do not apply (the hand-off to Shoko replaces imports),
               and its remote path mappings are Sonoko's path maps. */}
           <PathMaps service="downloadClient" />
+
+          <HandoffOptions />
 
           <ManageDownloadClientsModal
             isOpen={isManageDownloadClientsModalOpen}

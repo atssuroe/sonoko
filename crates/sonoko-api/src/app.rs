@@ -67,6 +67,14 @@ fn default_section(section: &str) -> Option<Value> {
         "metadata" => Some(json!({ "preferredMetadataLanguage": 1 })),
         // Sonarr's indexer options, plus Sonoko's search and decision settings (bible, "Search actions" and
         // "Decision specifications").
+        // Sonoko: the hand-off to Shoko and failed downloads (bible, "Hand-off to Shoko", "Queue polling").
+        "handoff" => Some(json!({
+            "placeNextToExisting": false,
+            "shokoIdentifyTimeout": 120,
+            "removeReplacedFiles": false,
+            "stallTimeout": 360,
+            "redownloadFailed": true,
+        })),
         "indexer" => Some(json!({
             "minimumAge": 0,
             "retention": 0,
@@ -228,11 +236,4 @@ pub async fn delete_custom_filter(State(state): State<AppState>, Path(id): Path<
 
 pub async fn empty_list() -> Json<Value> {
     Json(json!([]))
-}
-
-pub async fn queue_status() -> Json<Value> {
-    Json(json!({
-        "totalCount": 0, "count": 0, "unknownCount": 0, "errors": false, "warnings": false,
-        "unknownErrors": false, "unknownWarnings": false,
-    }))
 }

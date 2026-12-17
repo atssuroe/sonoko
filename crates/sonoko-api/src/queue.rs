@@ -1,0 +1,325 @@
+//! The download queue (M4; bible, "Queue polling and failure handling"): each poll reconciles the clients' items
+//! with the grabs, records progress, hands finished downloads to Shoko, follows placed ones through Shoko, and
+//! handles failures, stalls and items removed by hand.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use sonoko_clients::{ClientItem, ItemStatus};
+use sonoko_jobs::{JobContext, JobError, JobResult, Lane, NewJob};
+use sonoko_store::{GrabProgress, GrabRow};
+
+use crate::grab::history;
+use crate::{ApiError, AppState};
+
+/// With nothing to follow, the clients are asked only this often (bible: 5 min when idle).
+const IDLE_POLL: Duration = Duration::from_secs(5 * 60);
+/// A grab missing from its client this soon after the add is not yet removed (adds can be asynchronous).
+const GRACE: i64 = 120;
+
+/// What the queue shows beside grabs: the clients' items in Sonoko's category with no grab (added by hand).
+#[derive(Clone, Default)]
+pub struct QueueState {
+    pub unknown: Arc<Mutex<Vec<(i64, String, ClientItem)>>>,
+    last_full_poll: Arc<Mutex<Option<Instant>>>,
+    /// One poll at a time.
+    pub(crate) running: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// Download settings (Settings → Download Clients → Hand-off).
+struct Settings {
+    stall_minutes: i64,
+    redownload_failed: bool,
+}
+
+async fn settings(state: &AppState) -> Result<Settings, ApiError> {
+    let section = crate::app::read_section(state, "handoff").await?;
+    Ok(Settings {
+        stall_minutes: section["stallTimeout"].as_i64().unwrap_or(360).max(1),
+        redownload_failed: section["redownloadFailed"].as_bool().unwrap_or(true),
+    })
+}
+
+fn minutes_since(at: Option<&str>) -> i64 {
+    at.and_then(|at| at.parse::<jiff::Timestamp>().ok()).map_or(0, |at| (jiff::Timestamp::now().as_second() - at.as_second()) / 60)
+}
+
+fn seconds_since(at: Option<&str>) -> i64 {
+    at.and_then(|at| at.parse::<jiff::Timestamp>().ok()).map_or(i64::MAX, |at| jiff::Timestamp::now().as_second() - at.as_second())
+}
+
+/// Tells the browsers the queue changed: the queue page, episode rows' queue icons, the sidebar count, and
+/// episode statuses.
+pub async fn notify(state: &AppState) {
+    state.hub.send("queue", "updated", json!({}));
+    state.hub.send("queue/details", "updated", json!({}));
+    if let Ok(status) = crate::activity::status_value(state).await {
+        state.hub.send("queue/status", "updated", status);
+    }
+    state.hub.send("series", "sync", json!({}));
+}
+
+/// Asks for a poll now (after a grab, or when a target was picked).
+pub async fn poll_soon(state: &AppState) {
+    if let Err(error) = state.jobs.enqueue(NewJob::new("ClientPoll").dedupe("ClientPoll")).await {
+        tracing::warn!(%error, "could not queue a download client poll");
+    }
+}
+
+fn status_name(status: ItemStatus) -> &'static str {
+    match status {
+        ItemStatus::Queued => "queued",
+        ItemStatus::Paused => "paused",
+        ItemStatus::Downloading => "downloading",
+        ItemStatus::PostProcessing => "postProcessing",
+        ItemStatus::Completed => "completed",
+        ItemStatus::Failed => "failed",
+        ItemStatus::Warning => "warning",
+    }
+}
+
+/// One poll of every client.
+pub async fn poll(state: &AppState, manual: bool) -> JobResult {
+    let _one_at_a_time = state.queue.running.lock().await;
+    let retry = |error: &dyn std::fmt::Display| JobError::Retry(error.to_string());
+    let grabs = state.store.active_grabs().await.map_err(|error| retry(&error))?;
+    let downloading: Vec<&GrabRow> = grabs.iter().filter(|grab| matches!(grab.state.as_str(), "grabbed" | "downloading")).collect();
+    let mut notes: Vec<String> = Vec::new();
+
+    // Ask the clients only when something is downloading, or every few minutes for items added by hand.
+    let full = {
+        let last = *state.queue.last_full_poll.lock().expect("poll lock");
+        manual || !downloading.is_empty() || last.is_none_or(|at| at.elapsed() >= IDLE_POLL)
+    };
+    if full {
+        *state.queue.last_full_poll.lock().expect("poll lock") = Some(Instant::now());
+        let settings = settings(state).await.map_err(|error| JobError::Retry(error.message()))?;
+        let clients = state.store.download_clients().await.map_err(|error| retry(&error))?;
+        let known_ids: HashSet<(i64, String)> = state
+            .store
+            .recent_grabs(5000)
+            .await
+            .map_err(|error| retry(&error))?
+            .into_iter()
+            .filter_map(|grab| Some((grab.client_id, grab.client_item_id?.to_lowercase())))
+            .collect();
+        let mut unknown = Vec::new();
+        for row in &clients {
+            let mine: Vec<&&GrabRow> = downloading.iter().filter(|grab| grab.client_id == row.id).collect();
+            if !row.enable && mine.is_empty() {
+                continue;
+            }
+            let client = match crate::grab::client_for(state, row).await {
+                Ok(client) => client,
+                Err(error) => {
+                    notes.push(format!("{}: {}", row.name, error.message()));
+                    continue;
+                }
+            };
+            let items = match client.list().await {
+                Ok(items) => items,
+                Err(error) => {
+                    notes.push(format!("{} did not answer: {error}", row.name));
+                    continue;
+                }
+            };
+            for grab in mine {
+                let item = grab.client_item_id.as_deref().and_then(|id| items.iter().find(|item| item.id.eq_ignore_ascii_case(id)));
+                follow(state, grab, item, &settings).await.map_err(|error| JobError::Retry(error.message()))?;
+            }
+            for item in &items {
+                if !known_ids.contains(&(row.id, item.id.to_lowercase())) {
+                    unknown.push((row.id, row.name.clone(), item.clone()));
+                }
+            }
+            if row.remove_completed_downloads {
+                clean_up(state, row.id, &client, &items).await;
+            }
+        }
+        *state.queue.unknown.lock().expect("queue lock") = unknown;
+    }
+
+    // Placed grabs: follow them through Shoko. Grabs whose target was picked: hand them off.
+    for grab in state.store.active_grabs().await.map_err(|error| retry(&error))? {
+        match grab.state.as_str() {
+            "placed" | "hashing" => {
+                if let Some(note) = crate::handoff::verify(state, &grab).await.map_err(|error| JobError::Retry(error.message()))? {
+                    notes.push(format!("{}: {note}", grab.release_title));
+                }
+            }
+            "needs_target" if grab.target_folder_id.is_some() => queue_hand_off(state, grab.id).await,
+            _ => {}
+        }
+    }
+    notify(state).await;
+    Ok(if notes.is_empty() {
+        format!("{} download(s) followed", downloading.len())
+    } else {
+        format!("{} download(s) followed. {}", downloading.len(), notes.join(". "))
+    })
+}
+
+/// Reconciles one grab with its client item.
+async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, settings: &Settings) -> Result<(), ApiError> {
+    let Some(item) = item else {
+        if seconds_since(grab.grabbed_at.as_deref()) >= GRACE {
+            mark_removed(state, grab).await?;
+        }
+        return Ok(());
+    };
+    state
+        .store
+        .set_grab_progress(
+            grab.id,
+            &GrabProgress {
+                client_status: status_name(item.status).into(),
+                progress: item.progress,
+                size_left: Some(item.left),
+                eta_seconds: item.eta_seconds,
+                output_path: item.output_path.clone(),
+                seeding: item.seeding,
+            },
+        )
+        .await?;
+    match item.status {
+        ItemStatus::Failed => {
+            fail_grab(state, grab, item.error.as_deref().unwrap_or("The download client reports a failure")).await?;
+        }
+        ItemStatus::Completed => {
+            if grab.state != "downloading" {
+                state.store.set_grab_state(grab.id, "downloading", None).await?;
+            }
+            queue_hand_off(state, grab.id).await;
+        }
+        _ => {
+            if grab.state == "grabbed" {
+                state.store.set_grab_state(grab.id, "downloading", None).await?;
+                history(
+                    state,
+                    "downloading",
+                    grab.franchise_id,
+                    &grab.eids,
+                    json!({ "grabId": grab.id, "releaseTitle": grab.release_title }),
+                )
+                .await;
+            }
+            // A torrent with no seeds that has not moved for the stall timeout.
+            let stalled = grab.protocol == "torrent"
+                && item.seeds == Some(0)
+                && item.progress < 1.0
+                && minutes_since(grab.last_progress_at.as_deref().or(grab.grabbed_at.as_deref())) >= settings.stall_minutes;
+            if stalled {
+                fail_grab(state, grab, &format!("Stalled: no seeds and no progress for {} min", settings.stall_minutes)).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn queue_hand_off(state: &AppState, grab_id: i64) {
+    let job = NewJob::new("HandOff").payload(json!({ "grabId": grab_id })).dedupe(format!("handoff:{grab_id}"));
+    if let Err(error) = state.jobs.enqueue(job).await {
+        tracing::warn!(%error, grab_id, "could not queue a hand-off");
+    }
+}
+
+/// The client no longer has it and it did not finish: removed by hand. No blocklist.
+async fn mark_removed(state: &AppState, grab: &GrabRow) -> Result<(), ApiError> {
+    state.store.set_grab_state(grab.id, "removed", Some("Removed from the download client")).await?;
+    state.store.set_episodes_status(&grab.eids, "missing").await?;
+    history(state, "downloadRemoved", grab.franchise_id, &grab.eids, json!({ "grabId": grab.id, "releaseTitle": grab.release_title }))
+        .await;
+    Ok(())
+}
+
+/// A failed grab: blocklisted, removed from the client, recorded, and searched again when that is on.
+pub async fn fail_grab(state: &AppState, grab: &GrabRow, reason: &str) -> Result<(), ApiError> {
+    state.store.set_grab_state(grab.id, "failed", Some(reason)).await?;
+    state.store.add_blocklist(grab.franchise_id, &grab.release_title, grab.guid.as_deref(), grab.info_hash.as_deref(), reason).await?;
+    if let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?) {
+        // Usenet data goes; torrents keep theirs unless the client says to remove failed downloads.
+        let remove = grab.protocol == "usenet" || row.remove_failed_downloads;
+        if remove && let Ok(client) = crate::grab::client_for(state, &row).await {
+            match client.mark_failed(item).await {
+                Ok(()) => state.store.set_grab_client_removed(grab.id).await?,
+                Err(error) => tracing::warn!(%error, grab = grab.id, "could not remove a failed download from its client"),
+            }
+        }
+    }
+    state.store.set_episodes_status(&grab.eids, "missing").await?;
+    history(
+        state,
+        "downloadFailed",
+        grab.franchise_id,
+        &grab.eids,
+        json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "reason": reason }),
+    )
+    .await;
+    let settings = settings(state).await?;
+    if settings.redownload_failed && !grab.eids.is_empty() {
+        let job = NewJob::new("EpisodeSearch").payload(json!({ "episodeIds": grab.eids, "trigger": "redownload" }));
+        if let Err(error) = state.jobs.enqueue(job).await {
+            tracing::warn!(%error, "could not queue the search again");
+        }
+    }
+    Ok(())
+}
+
+/// "Remove completed": verified downloads leave the client; torrents once their seeding limits are met (the client
+/// stops them), usenet at once (its files were moved).
+async fn clean_up(state: &AppState, client_id: i64, client: &sonoko_clients::DownloadClient, items: &[ClientItem]) {
+    let Ok(grabs) = state.store.finished_grabs_on_client(client_id).await else { return };
+    for grab in grabs {
+        let Some(id) = grab.client_item_id.as_deref() else { continue };
+        let item = items.iter().find(|item| item.id.eq_ignore_ascii_case(id));
+        let done_seeding = match item {
+            None => true,
+            Some(item) => grab.protocol == "usenet" || !item.seeding,
+        };
+        if !done_seeding {
+            continue;
+        }
+        if item.is_some() && client.remove(id, false).await.is_err() {
+            continue;
+        }
+        let _ = state.store.set_grab_client_removed(grab.id).await;
+    }
+}
+
+/// Registers the poll, the hand-off and their scheduled task.
+pub fn register(state: &AppState) {
+    let poll_state = state.clone();
+    state.jobs.register("ClientPoll", Lane::Client, move |context: JobContext| {
+        let state = poll_state.clone();
+        async move { poll(&state, context.trigger == "manual").await }
+    });
+    let handoff_state = state.clone();
+    state.jobs.register("HandOff", Lane::Handoff, move |context: JobContext| {
+        let state = handoff_state.clone();
+        async move {
+            let id = context.payload["grabId"].as_i64().ok_or_else(|| JobError::Fail("HandOff needs grabId".into()))?;
+            let Some(grab) = state.store.grab(id).await.map_err(|error| JobError::Retry(error.to_string()))? else {
+                return Ok("The grab is gone".into());
+            };
+            if !matches!(grab.state.as_str(), "downloading" | "needs_target") {
+                return Ok(format!("Already handed off ({})", grab.state));
+            }
+            let message = crate::handoff::hand_off(&state, &grab).await.map_err(|error| JobError::Retry(error.message()))?;
+            notify(&state).await;
+            Ok(message)
+        }
+    });
+}
+
+/// The poll's scheduled task.
+pub fn task() -> sonoko_jobs::TaskDef {
+    sonoko_jobs::TaskDef {
+        name: "ClientPoll".into(),
+        title: "Download Client Poll".into(),
+        interval: Duration::from_secs(60),
+        first_run: sonoko_jobs::FirstRun::After(Duration::from_secs(20)),
+        enabled: true,
+    }
+}

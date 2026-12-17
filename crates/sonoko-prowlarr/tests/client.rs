@@ -80,3 +80,31 @@ async fn searches_and_normalises_results() {
         requested.url.query_pairs().filter(|(name, _)| name == "indexerIds").map(|(_, value)| value.into_owned()).collect();
     assert_eq!(ids, ["1", "2"]);
 }
+
+#[tokio::test]
+async fn downloads_files_and_follows_redirects_to_magnets() {
+    use sonoko_prowlarr::Download;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/1/download"))
+        .and(header("X-Api-Key", "pk"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"<nzb/>".to_vec()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/2/download"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", "/2/file"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/2/file"))
+        .respond_with(ResponseTemplate::new(301).insert_header("location", "magnet:?xt=urn:btih:abc"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET")).and(path("/3/download")).respond_with(ResponseTemplate::new(404)).mount(&server).await;
+    let client = ProwlarrClient::new(server.uri().parse().unwrap(), "pk").unwrap();
+    assert_eq!(client.download(&format!("{}/1/download?link=x", server.uri())).await.unwrap(), Download::File(b"<nzb/>".to_vec()));
+    assert_eq!(client.download(&format!("{}/2/download", server.uri())).await.unwrap(), Download::Magnet("magnet:?xt=urn:btih:abc".into()));
+    assert!(client.download(&format!("{}/3/download", server.uri())).await.is_err());
+    assert_eq!(client.download("magnet:?xt=urn:btih:def").await.unwrap(), Download::Magnet("magnet:?xt=urn:btih:def".into()));
+}

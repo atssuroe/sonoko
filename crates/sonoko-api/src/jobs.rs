@@ -37,6 +37,8 @@ fn title(kind: &str) -> String {
         "SeasonSearch" => "Season Search".into(),
         "SeriesSearch" => "Series Search".into(),
         "MissingEpisodeSearch" => "Missing Episode Search".into(),
+        "ClientPoll" => "Download Client Poll".into(),
+        "HandOff" => "Hand-off to Shoko".into(),
         other => other.into(),
     }
 }
@@ -80,6 +82,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     });
 
     crate::search::register(state);
+    crate::queue::register(state);
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
     jobs.schedule(TaskDef {
@@ -126,6 +129,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
         first_run: FirstRun::AfterInterval,
         enabled: false,
     });
+    jobs.schedule(crate::queue::task());
 
     let runner = jobs.start().await?;
     let mut updates = jobs.subscribe();

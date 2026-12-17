@@ -158,6 +158,15 @@ impl RawRelease {
     }
 }
 
+/// A release file fetched from Prowlarr's download link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Download {
+    /// The file's bytes (an NZB or a `.torrent`).
+    File(Vec<u8>),
+    /// Prowlarr redirected to a magnet link.
+    Magnet(String),
+}
+
 /// What to search: a text query over some indexers and categories.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SearchQuery {
@@ -169,6 +178,8 @@ pub struct SearchQuery {
 
 pub struct ProwlarrClient {
     http: reqwest::Client,
+    /// For downloads: redirects are followed by hand, since one may be a magnet link.
+    no_redirects: reqwest::Client,
     base: Url,
     api_key: String,
 }
@@ -180,12 +191,18 @@ impl ProwlarrClient {
             .timeout(Duration::from_secs(60))
             .user_agent(concat!("Sonoko/", env!("CARGO_PKG_VERSION")))
             .build()?;
+        let no_redirects = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("Sonoko/", env!("CARGO_PKG_VERSION")))
+            .build()?;
         let mut base = base_url;
         if !base.path().ends_with('/') {
             let path = format!("{}/", base.path());
             base.set_path(&path);
         }
-        Ok(Self { http, base, api_key: api_key.to_string() })
+        Ok(Self { http, no_redirects, base, api_key: api_key.to_string() })
     }
 
     async fn get<T: DeserializeOwned>(&self, route: &str) -> Result<T, ProwlarrError> {
@@ -212,6 +229,40 @@ impl ProwlarrClient {
 
     pub async fn indexer_statuses(&self) -> Result<Vec<IndexerStatus>, ProwlarrError> {
         self.get("api/v1/indexerstatus").await
+    }
+
+    /// Fetches a release from its `downloadUrl` (which points at Prowlarr): the file, or the magnet link Prowlarr
+    /// redirects to. Other redirects are followed (up to five).
+    pub async fn download(&self, url: &str) -> Result<Download, ProwlarrError> {
+        if url.starts_with("magnet:") {
+            return Ok(Download::Magnet(url.to_string()));
+        }
+        let mut current: Url = url.parse()?;
+        for _ in 0..6 {
+            let response = self.no_redirects.get(current.clone()).header("X-Api-Key", &self.api_key).send().await?;
+            let status = response.status();
+            if status.is_redirection() {
+                let location =
+                    response.headers().get(reqwest::header::LOCATION).and_then(|value| value.to_str().ok()).unwrap_or_default().to_string();
+                if location.starts_with("magnet:") {
+                    return Ok(Download::Magnet(location));
+                }
+                current = current.join(&location)?;
+                continue;
+            }
+            if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+                return Err(ProwlarrError::Unauthorized { status: status.as_u16() });
+            }
+            if !status.is_success() {
+                return Err(ProwlarrError::Status { status: status.as_u16(), route: "download".into() });
+            }
+            let bytes = response.bytes().await?.to_vec();
+            if bytes.is_empty() {
+                return Err(ProwlarrError::Status { status: status.as_u16(), route: "download (empty file)".into() });
+            }
+            return Ok(Download::File(bytes));
+        }
+        Err(ProwlarrError::Status { status: 310, route: "download (too many redirects)".into() })
     }
 
     /// `GET /api/v1/search`: a text search, results normalised. Results without a title or an identity are dropped.

@@ -1,5 +1,5 @@
 //! Searching through Prowlarr (M3): interactive search in Sonarr's release shape, the query cache, and automatic
-//! search commands that record what they would grab.
+//! search commands that try to grab the best releases.
 
 mod common;
 
@@ -164,10 +164,16 @@ async fn interactive_search_decides_on_every_result() {
     assert_eq!(batch["decision"]["approved"], true, "{batch}");
     assert_eq!(batch["mappedEpisodeInfo"].as_array().unwrap().len(), 12);
 
-    // Grabbing waits for M4.
+    // Grabbing a release no search returned.
     let grab = api(&state, "POST", "/api/v3/release", Some(json!({ "guid": "x", "indexerId": 2 }))).await;
+    assert_eq!(grab.status, 404);
+    assert!(grab.body["message"].as_str().unwrap().contains("search again"));
+    // A known one, with no download client set up.
+    let guid = releases[0]["guid"].clone();
+    let indexer = releases[0]["release"]["indexerId"].clone();
+    let grab = api(&state, "POST", "/api/v3/release", Some(json!({ "guid": guid, "indexerId": indexer }))).await;
     assert_eq!(grab.status, 400);
-    assert!(grab.body["message"].as_str().unwrap().contains("M4"));
+    assert!(grab.body["message"].as_str().unwrap().contains("No enabled download client"), "{}", grab.body);
 }
 
 #[tokio::test]
@@ -182,24 +188,20 @@ async fn automatic_search_records_the_best_release() {
     let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "EpisodeSearch", "episodeIds": [105] }))).await;
     assert_eq!(started.status, 201, "{}", started.body);
     let done = finished_command(&state, started.body["id"].as_i64().unwrap()).await;
-    assert_eq!(done["status"], "completed", "{done}");
-    let message = done["message"].as_str().unwrap();
-    // Two WEB-1080p releases tie on quality and score; the delay profile's preferred protocol (usenet) breaks it.
-    assert!(message.contains("1 release(s) would be grabbed") && message.contains("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG"), "{message}");
-    assert_eq!(done["commandName"], "Episode Search");
-
-    let history = state.store.recent_history(5).await.unwrap();
-    let approved: Vec<&(String, String)> = history.iter().filter(|(event, _)| event == "releaseApproved").collect();
-    assert_eq!(approved.len(), 1, "{history:?}");
-    let data: Value = serde_json::from_str(&approved[0].1).unwrap();
-    assert_eq!(
-        (data["releaseTitle"].as_str().unwrap(), data["eids"].clone(), data["grabbed"].clone()),
-        ("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG", json!([105]), json!(false))
+    // Accepted releases are tried best first: usenet is preferred, then the torrent; with no client for either, the
+    // command fails and says why. (Grabbing itself is tested in tests/downloads.rs.)
+    assert_eq!(done["status"], "failed", "{done}");
+    let text = done.to_string();
+    assert!(
+        text.contains("No enabled download client takes usenet releases")
+            && text.contains("No enabled download client takes torrent releases"),
+        "{text}"
     );
+    assert!(text.find("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG") < text.find("[SubsPlease] Kaiju Gakuen - 05"), "{text}");
+    assert_eq!(done["commandName"], "Episode Search");
 
     // A whole-series search covers season 1's missing episodes with the batch.
     let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "SeriesSearch", "seriesId": series_id }))).await;
     let done = finished_command(&state, started.body["id"].as_i64().unwrap()).await;
-    assert_eq!(done["status"], "completed", "{done}");
-    assert!(done["message"].as_str().unwrap().contains("[Judas] Kaiju Gakuen (Season 1)"), "{done}");
+    assert!(done.to_string().contains("[Judas] Kaiju Gakuen (Season 1)"), "{done}");
 }

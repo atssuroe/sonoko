@@ -221,6 +221,11 @@ impl Store {
         Ok(())
     }
 
+    /// The franchise an episode is in.
+    pub async fn franchise_of_episode(&self, eid: i64) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar("SELECT franchise_id FROM episode_state WHERE eid = ?").bind(eid).fetch_optional(self.pool()).await?)
+    }
+
     /// The newest history events: (event, data).
     pub async fn recent_history(&self, limit: i64) -> Result<Vec<(String, String)>> {
         let rows = sqlx::query("SELECT event, COALESCE(data_json, '') FROM history ORDER BY id DESC LIMIT ?")

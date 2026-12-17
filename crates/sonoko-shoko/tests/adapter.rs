@@ -338,3 +338,32 @@ async fn plugin_fetch_without_the_plugin_is_false() {
     let client = client(&server, ShokoAuth::ApiKey("key".into()));
     assert!(!client.plugin_fetch(1).await.unwrap());
 }
+
+#[tokio::test]
+async fn notifies_shoko_of_placed_files_and_deletes_locations() {
+    use wiremock::matchers::body_json;
+    let server = MockServer::start().await;
+    // Shoko's ManagedFolderController: 204, or a validation problem for a path outside every managed folder.
+    Mock::given(method("POST"))
+        .and(path("/api/v3/ManagedFolder/NotifyChangeDetected"))
+        .and(header("apikey", "key"))
+        .and(body_json(serde_json::json!({ "path": "/anime/drop/7 Show/x.mkv", "updateMylist": true })))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/ManagedFolder/NotifyChangeDetected"))
+        .respond_with(ResponseTemplate::new(400).set_body_string(r#"{"errors":{"Path":["The path is outside of every managed folder."]}}"#))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v3/File/Location/78"))
+        .and(query_param("deleteFile", "true"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+    client.notify_change_detected("/anime/drop/7 Show/x.mkv").await.unwrap();
+    assert!(client.notify_change_detected("/elsewhere/x.mkv").await.is_err());
+    client.delete_file_location(78).await.unwrap();
+}

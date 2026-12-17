@@ -1,5 +1,9 @@
 import React from 'react';
 import { Navigate, Route } from 'react-router-dom';
+import Blocklist from 'Activity/Blocklist/Blocklist';
+import Duplicates from 'Activity/Duplicates/Duplicates';
+import History from 'Activity/History/History';
+import Queue from 'Activity/Queue/Queue';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
 import NotFound from 'Components/NotFound';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
@@ -18,9 +22,10 @@ import Backups from 'System/Backup/Backups';
 import Status from 'System/Status/Status';
 import Tasks from 'System/Tasks/Tasks';
 
-// Sonoko serves the pages it has a job for. Sonarr's other pages (calendar, activity, wanted, library import,
+// Sonoko serves the pages it has a job for. Sonarr's other pages (calendar, wanted, library import,
 // media management, import lists, connect, updates, logs) stay in the tree, unrouted, to keep merges from upstream
-// simple. Sonoko: Profiles, Quality, Custom Formats, Download Clients, Tasks and Backups came back with M2.
+// simple. Sonoko: Profiles, Quality, Custom Formats, Download Clients, Tasks and Backups came back with M2; Activity
+// with M4.
 export function appRouteElements() {
   return (
     <>
@@ -45,6 +50,18 @@ export function appRouteElements() {
       />
 
       <Route path="/series/:titleSlug" element={<SeriesDetailsPage />} />
+
+      {/*
+        Activity (M4). Duplicates is Sonoko's own page.
+      */}
+
+      <Route path="/activity/queue" element={<Queue />} />
+
+      <Route path="/activity/history" element={<History />} />
+
+      <Route path="/activity/blocklist" element={<Blocklist />} />
+
+      <Route path="/activity/duplicates" element={<Duplicates />} />
 
       {/*
         Settings

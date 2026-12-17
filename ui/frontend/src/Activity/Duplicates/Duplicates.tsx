@@ -1,0 +1,142 @@
+// Sonoko: the Duplicates page. Each episode Shoko holds in two or more files, with the file to keep by quality,
+// version and size marked. Deleting goes through Shoko, one file at a time, and is never automatic.
+import React, { useCallback, useState } from 'react';
+import Alert from 'Components/Alert';
+import Label from 'Components/Label';
+import SpinnerIconButton from 'Components/Link/SpinnerIconButton';
+import LoadingIndicator from 'Components/Loading/LoadingIndicator';
+import ConfirmModal from 'Components/Modal/ConfirmModal';
+import PageContent from 'Components/Page/PageContent';
+import PageContentBody from 'Components/Page/PageContentBody';
+import PageHeading from 'Components/Page/PageHeading';
+import TableRowCell from 'Components/Table/Cells/TableRowCell';
+import Column from 'Components/Table/Column';
+import Table from 'Components/Table/Table';
+import TableBody from 'Components/Table/TableBody';
+import TableRow from 'Components/Table/TableRow';
+import { icons, kinds } from 'Helpers/Props';
+import formatBytes from 'Utilities/Number/formatBytes';
+import translate from 'Utilities/String/translate';
+import {
+  DuplicateEpisode,
+  DuplicateFile,
+  useDeleteLocation,
+  useDuplicates,
+} from './useDuplicates';
+
+const COLUMNS: Column[] = [
+  { name: 'episode', label: () => translate('Episode'), isVisible: true },
+  { name: 'path', label: () => translate('Path'), isVisible: true },
+  { name: 'group', label: () => translate('ReleaseGroup'), isVisible: true },
+  { name: 'quality', label: () => translate('Quality'), isVisible: true },
+  { name: 'size', label: () => translate('Size'), isVisible: true },
+  { name: 'actions', label: '', isVisible: true },
+];
+
+function FileRow({
+  episode,
+  file,
+}: {
+  episode: DuplicateEpisode;
+  file: DuplicateFile;
+}) {
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const { mutate, isPending, error } = useDeleteLocation(file.locationId ?? 0);
+
+  const handleDeletePress = useCallback(() => setIsConfirmOpen(true), []);
+  const handleCancel = useCallback(() => setIsConfirmOpen(false), []);
+  const handleConfirm = useCallback(() => {
+    setIsConfirmOpen(false);
+    mutate();
+  }, [mutate]);
+
+  return (
+    <TableRow>
+      <TableRowCell>
+        {episode.episodeNumber ?? ''} ({translate('AniDbEpisodeId')}{' '}
+        {episode.eid})
+      </TableRowCell>
+      <TableRowCell>
+        {file.path}
+        {error ? (
+          <Alert kind={kinds.DANGER}>
+            {error.statusBody?.message ?? translate('DuplicateDeleteError')}
+          </Alert>
+        ) : null}
+      </TableRowCell>
+      <TableRowCell>{file.releaseGroup ?? ''}</TableRowCell>
+      <TableRowCell>
+        {file.quality}
+        {file.version > 1 ? ` v${file.version}` : ''}{' '}
+        {file.keep ? (
+          <Label kind={kinds.SUCCESS}>{translate('KeepBest')}</Label>
+        ) : null}
+      </TableRowCell>
+      <TableRowCell>{formatBytes(file.size)}</TableRowCell>
+      <TableRowCell>
+        <SpinnerIconButton
+          name={icons.DELETE}
+          title={translate('DeleteThroughShoko')}
+          isSpinning={isPending}
+          isDisabled={!file.locationId}
+          onPress={handleDeletePress}
+        />
+        <ConfirmModal
+          isOpen={isConfirmOpen}
+          kind={kinds.DANGER}
+          title={translate('DeleteThroughShoko')}
+          message={translate('DeleteDuplicateMessage', { path: file.path })}
+          confirmLabel={translate('Delete')}
+          onConfirm={handleConfirm}
+          onCancel={handleCancel}
+        />
+      </TableRowCell>
+    </TableRow>
+  );
+}
+
+function Duplicates() {
+  const { data, isFetching, isFetched, error } = useDuplicates();
+
+  return (
+    <PageContent title={translate('Duplicates')}>
+      <PageContentBody>
+        <PageHeading
+          scope={translate('Activity')}
+          title={translate('Duplicates')}
+        />
+
+        {isFetching && !isFetched ? <LoadingIndicator /> : null}
+
+        {error ? (
+          <Alert kind={kinds.DANGER}>{translate('DuplicatesLoadError')}</Alert>
+        ) : null}
+
+        {isFetched && !error && !data?.length ? (
+          <Alert kind={kinds.INFO}>{translate('NoDuplicates')}</Alert>
+        ) : null}
+
+        {data?.length ? (
+          <>
+            <Alert kind={kinds.INFO}>{translate('DuplicatesHelpText')}</Alert>
+            <Table columns={COLUMNS}>
+              <TableBody>
+                {data.flatMap((episode) =>
+                  episode.files.map((file) => (
+                    <FileRow
+                      key={`${episode.eid}-${file.shokoFileId}`}
+                      episode={episode}
+                      file={file}
+                    />
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </>
+        ) : null}
+      </PageContentBody>
+    </PageContent>
+  );
+}
+
+export default Duplicates;

@@ -522,7 +522,7 @@ pub(crate) fn client_row(
 }
 
 /// How the adapter reaches a stored client.
-fn client_settings(state: &AppState, row: &DownloadClientRow) -> Result<ClientSettings, String> {
+pub(crate) fn client_settings(state: &AppState, row: &DownloadClientRow) -> Result<ClientSettings, String> {
     let values: Map<String, Value> = serde_json::from_str(&row.settings_json).map_err(|error| error.to_string())?;
     let secrets: Map<String, Value> = match &row.secrets_enc {
         Some(sealed) => {

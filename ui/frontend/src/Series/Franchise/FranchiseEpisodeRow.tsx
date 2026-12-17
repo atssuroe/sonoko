@@ -1,6 +1,6 @@
 // Sonoko: one AniDB episode of a franchise entry, with Shoko's file state.
 import React, { useCallback } from 'react';
-import Icon from 'Components/Icon';
+import Icon, { IconKind, IconName } from 'Components/Icon';
 import Label from 'Components/Label';
 import Link from 'Components/Link/Link';
 import MonitorToggleButton from 'Components/MonitorToggleButton';
@@ -33,15 +33,96 @@ export function anidbNumber(
   return `${prefix}${episode.episodeNumber}`;
 }
 
+/** M4: a grab of the episode, from the queue (bible, "Grab states"). */
+export interface EpisodeGrab {
+  grabState: string;
+  progress: number;
+  title: string;
+  errorMessage?: string;
+}
+
+/** The bible's grab state icons on episode rows. */
+function grabIcon(grab: EpisodeGrab): [IconName, IconKind, string, boolean] {
+  const percent = Math.round(grab.progress * 100);
+
+  switch (grab.grabState) {
+    case 'grabbed':
+      return [
+        icons.PENDING,
+        kinds.DEFAULT,
+        translate('GrabStateGrabbed'),
+        false,
+      ];
+    case 'downloading':
+      return [
+        icons.DOWNLOADING,
+        kinds.PURPLE,
+        translate('GrabStateDownloading', { percent }),
+        false,
+      ];
+    case 'needs_target':
+      return [
+        icons.FOLDER,
+        kinds.WARNING,
+        translate('GrabStateNeedsTarget'),
+        false,
+      ];
+    case 'placed':
+      return [icons.PENDING, kinds.INFO, translate('GrabStatePlaced'), false];
+    case 'hashing':
+      return [icons.SPINNER, kinds.INFO, translate('GrabStateHashing'), true];
+    case 'verified_other':
+      return [
+        icons.CHECK,
+        kinds.WARNING,
+        translate('GrabStateVerifiedOther'),
+        false,
+      ];
+    case 'unrecognized':
+      return [
+        icons.UNKNOWN,
+        kinds.DANGER,
+        grab.errorMessage ?? translate('GrabStateUnrecognized'),
+        false,
+      ];
+    default:
+      return [
+        icons.FATAL,
+        kinds.DANGER,
+        grab.errorMessage ?? grab.grabState,
+        false,
+      ];
+  }
+}
+
 function EpisodeState({
   status,
   fileCount,
   monitored,
+  grab,
 }: {
   status?: string;
   fileCount?: number;
   monitored: boolean;
+  grab?: EpisodeGrab;
 }) {
+  if (grab && status !== 'have') {
+    const [name, grabKind, label, isSpinning] = grabIcon(grab);
+    const percent = Math.round(grab.progress * 100);
+
+    return (
+      <span className={styles.state}>
+        <Icon
+          name={name}
+          kind={grabKind}
+          title={`${label}: ${grab.title}`}
+          isSpinning={isSpinning}
+        />
+        {grab.grabState === 'downloading' ? ` ${percent}%` : null}
+      </span>
+    );
+  }
+
   let icon = icons.MISSING;
   let kind: Kind = kinds.DANGER;
   let text = translate('Missing');
@@ -83,6 +164,7 @@ function EpisodeState({
 interface FranchiseEpisodeRowProps {
   episode: Episode;
   seriesTitle: string;
+  grab?: EpisodeGrab;
   columns: Column[];
   entryMonitored: boolean;
   isSaving?: boolean;
@@ -96,6 +178,7 @@ interface FranchiseEpisodeRowProps {
 function FranchiseEpisodeRow({
   episode,
   seriesTitle,
+  grab,
   columns,
   entryMonitored,
   isSaving,
@@ -186,6 +269,7 @@ function FranchiseEpisodeRow({
                 status={status}
                 fileCount={fileCount}
                 monitored={monitored}
+                grab={grab}
               />
             </TableRowCell>
           );
