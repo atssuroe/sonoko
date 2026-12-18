@@ -87,6 +87,12 @@ fn default_section(section: &str) -> Option<Value> {
             "autoGrabConfidence": 85,
             "batchMinCoverage": 50,
             "maxQueriesPerSearch": 6,
+            // Sonoko: Anime Tosho, looked up by AniDB IDs (off until turned on).
+            "animeToshoEnabled": false,
+            "animeToshoUrl": sonoko_tosho::DEFAULT_URL,
+            "animeToshoTorrent": true,
+            "animeToshoUsenet": false,
+            "animeToshoPriority": 25,
         })),
         _ => None,
     }

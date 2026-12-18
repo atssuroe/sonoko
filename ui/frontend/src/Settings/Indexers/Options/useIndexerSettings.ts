@@ -11,6 +11,12 @@ export interface IndexerSettingsModel {
   batchMinCoverage: number;
   maxQueriesPerSearch: number;
   enableRss: boolean;
+  // Sonoko: Anime Tosho, looked up by AniDB IDs.
+  animeToshoEnabled: boolean;
+  animeToshoUrl: string;
+  animeToshoTorrent: boolean;
+  animeToshoUsenet: boolean;
+  animeToshoPriority: number;
   researchOnDelete: boolean;
 }
 

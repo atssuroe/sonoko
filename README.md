@@ -26,8 +26,9 @@ Docker · Rust
   series as seasons, with movies, OVAs and side stories alongside. You can change a layout when you disagree with it.
 - 🔎 **Shows what is missing.** Which episodes you have, are downloading or still lack, per franchise, from what Shoko
   already knows. Nothing is scanned twice: Shoko stays in charge of your files.
-- ⬇️ **Finds and downloads.** Search by hand, or let Sonoko search for you through Prowlarr's indexers. A release
-  parser built for anime names, quality profiles and custom formats pick the best release, as in Sonarr.
+- ⬇️ **Finds and downloads.** Search by hand, or let Sonoko search for you through Prowlarr's indexers, and Anime
+  Tosho by AniDB episode ID if you turn it on. A release parser built for anime names, quality profiles and custom
+  formats pick the best release, as in Sonarr.
 - 🤝 **Hands off to Shoko.** Finished downloads go into Shoko's drop folder (torrents are hardlinked, so they keep
   seeding), and an episode only counts as done once Shoko has recognised the file.
 - 🔔 **Keeps you posted.** Queue, history and health pages, plus webhook and Discord notifications.
@@ -101,7 +102,8 @@ Sonoko without Docker (static binaries for x86_64 and aarch64 are on each releas
 1. Open `http://<your-server>:8995` and create your account.
 2. **Settings > Shoko:** your Shoko address and an API key (or a user and password). Sonoko copies what Shoko knows
    and builds your franchises, which takes a minute on a large collection.
-3. **Settings > Indexers:** your Prowlarr address and API key.
+3. **Settings > Indexers:** your Prowlarr address and API key. Optionally, under Options, turn on **Search Anime
+   Tosho by AniDB ID** (no account or key needed; it works without Prowlarr too).
 4. **Settings > Download Clients:** add qBittorrent or SABnzbd, with a category just for Sonoko (`sonoko`).
 5. Optional: **Settings > General > Import from Sonarr** brings over your profiles and custom formats.
 

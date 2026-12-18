@@ -3,7 +3,7 @@ name: live
 # Contract tests against real qBittorrent and SABnzbd: Ubuntu's packages (qBittorrent 4.6, SABnzbd 4.2) and the
 # current linuxserver.io images. The adapters' own tests, then a torrent grab hardlinked into a Shoko drop source.
 # And a real Shoko Server 6.0.1, built from its tag, with the companion plugin: scripts/live_shoko_check.py; and
-# real Prowlarr and Sonarr v4 (scripts/live-arr.sh).
+# real Prowlarr and Sonarr v4 (scripts/live-arr.sh). And Anime Tosho's real feed, looked up by AniDB IDs.
 
 on:
   push:
@@ -18,6 +18,17 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  tosho:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test against Anime Tosho
+        env:
+          SONOKO_LIVE_TOSHO: "1"
+        run: cargo test -p sonoko-tosho --locked --test live -- --nocapture
+
   clients:
     runs-on: ubuntu-24.04
     strategy:

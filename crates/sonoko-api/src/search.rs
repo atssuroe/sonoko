@@ -35,27 +35,47 @@ const CACHE_FOR: Duration = Duration::from_secs(15 * 60);
 const ANIME_CATEGORY: i64 = 5070;
 /// How many missing episodes the daily sweep searches (bible `missing_sweep_batch`).
 const MISSING_SWEEP_BATCH: usize = 25;
+/// The indexer ID Anime Tosho's releases carry: it is not one of Prowlarr's.
+pub const TOSHO_INDEXER_ID: i64 = -1;
+/// Its name in results and history.
+pub const TOSHO_NAME: &str = "Anime Tosho";
+/// Pages of 75 read per Anime Tosho lookup.
+const TOSHO_PAGES: usize = 2;
 
 /// When a query was asked, and what came back.
-type Cached = (Instant, Vec<ReleaseCandidate>);
+type Cached<T> = (Instant, Vec<T>);
 
-/// Prowlarr results by query, kept for 15 minutes.
-#[derive(Clone, Default)]
-pub struct SearchCache {
-    inner: Arc<Mutex<HashMap<SearchQuery, Cached>>>,
+/// Results by query, kept for 15 minutes: Prowlarr's, and Anime Tosho's.
+pub struct SearchCache<T = ReleaseCandidate> {
+    inner: Arc<Mutex<HashMap<SearchQuery, Cached<T>>>>,
 }
 
-impl SearchCache {
-    fn get(&self, query: &SearchQuery) -> Option<Vec<ReleaseCandidate>> {
+impl<T> Clone for SearchCache<T> {
+    fn clone(&self) -> Self {
+        Self { inner: Arc::clone(&self.inner) }
+    }
+}
+
+impl<T> Default for SearchCache<T> {
+    fn default() -> Self {
+        Self { inner: Arc::default() }
+    }
+}
+
+impl<T: Clone> SearchCache<T> {
+    fn get(&self, query: &SearchQuery) -> Option<Vec<T>> {
         let mut inner = self.inner.lock().expect("search cache lock");
         inner.retain(|_, (at, _)| at.elapsed() < CACHE_FOR);
         inner.get(query).map(|(_, results)| results.clone())
     }
 
-    fn put(&self, query: SearchQuery, results: Vec<ReleaseCandidate>) {
+    fn put(&self, query: SearchQuery, results: Vec<T>) {
         self.inner.lock().expect("search cache lock").insert(query, (Instant::now(), results));
     }
 }
+
+/// Anime Tosho's results by lookup.
+pub type ToshoCache = SearchCache<sonoko_tosho::ToshoEntry>;
 
 /// Search and decision settings (Settings → Indexers → Options).
 #[derive(Debug, Clone)]
@@ -67,6 +87,16 @@ struct Settings {
     auto_grab_confidence: f64,
     batch_min_coverage: f64,
     max_queries: usize,
+    tosho: Option<ToshoSettings>,
+}
+
+/// Anime Tosho, when turned on.
+#[derive(Debug, Clone)]
+struct ToshoSettings {
+    url: String,
+    torrent: bool,
+    usenet: bool,
+    priority: i64,
 }
 
 async fn settings(state: &AppState) -> Result<Settings, ApiError> {
@@ -81,6 +111,17 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
         auto_grab_confidence: (number("autoGrabConfidence", 85.0) / 100.0).clamp(0.0, 1.0),
         batch_min_coverage: (number("batchMinCoverage", 50.0) / 100.0).clamp(0.0, 1.0),
         max_queries: number("maxQueriesPerSearch", 6.0).clamp(1.0, 20.0) as usize,
+        tosho: section["animeToshoEnabled"].as_bool().unwrap_or(false).then(|| ToshoSettings {
+            url: section["animeToshoUrl"]
+                .as_str()
+                .filter(|url| !url.trim().is_empty())
+                .unwrap_or(sonoko_tosho::DEFAULT_URL)
+                .trim()
+                .to_string(),
+            torrent: section["animeToshoTorrent"].as_bool().unwrap_or(true),
+            usenet: section["animeToshoUsenet"].as_bool().unwrap_or(false),
+            priority: number("animeToshoPriority", 25.0) as i64,
+        }),
     })
 }
 
@@ -418,7 +459,112 @@ pub(crate) fn release_info(candidate: ReleaseCandidate, priorities: &HashMap<i64
         publish_date: candidate.publish_date,
         categories: candidate.categories,
         indexer_flags: 0,
+        anidb_aid: None,
+        anidb_eid: None,
     }
+}
+
+/// One Anime Tosho lookup by AniDB IDs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ToshoLookup(sonoko_tosho::ToshoQuery);
+
+impl ToshoLookup {
+    /// For the search job's message.
+    fn describe(&self) -> String {
+        let (what, ids) = match &self.0 {
+            sonoko_tosho::ToshoQuery::Episodes(ids) => ("episode", ids),
+            sonoko_tosho::ToshoQuery::Anime(ids) => ("anime", ids),
+        };
+        let ids = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        format!("{TOSHO_NAME}: AniDB {what} {ids}")
+    }
+
+    /// The key it is cached under, beside Prowlarr's queries.
+    fn cache_key(&self, url: &str) -> SearchQuery {
+        SearchQuery { query: format!("{url} {}", self.describe()), indexer_ids: vec![TOSHO_INDEXER_ID], categories: Vec::new() }
+    }
+}
+
+/// What to ask Anime Tosho: the wanted episodes by ID, and for a whole entry or several episodes their anime too,
+/// since batches are tagged with the anime alone.
+fn tosho_lookups(loaded: &Loaded, eids: &[i64], whole_entry: bool) -> Vec<ToshoLookup> {
+    let mut out = Vec::new();
+    if eids.is_empty() {
+        return out;
+    }
+    out.push(ToshoLookup(sonoko_tosho::ToshoQuery::Episodes(eids.to_vec())));
+    if whole_entry || eids.len() > 1 {
+        let mut aids: Vec<i64> = eids.iter().filter_map(|eid| loaded.episodes.get(eid)).map(|episode| episode.aid).collect();
+        aids.sort_unstable();
+        aids.dedup();
+        out.push(ToshoLookup(sonoko_tosho::ToshoQuery::Anime(aids)));
+    }
+    out
+}
+
+pub(crate) fn tosho_client(url: &str) -> Result<sonoko_tosho::ToshoClient, String> {
+    let url: url::Url = url.parse().map_err(|_| format!("{TOSHO_NAME}'s URL {url} is not a URL"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("{TOSHO_NAME}'s URL must start with http:// or https://"));
+    }
+    sonoko_tosho::ToshoClient::new(url).map_err(|error| error.to_string())
+}
+
+/// Anime Tosho's releases for a lookup, as decision-engine releases (a torrent and, once mirrored, an NZB each).
+async fn tosho_search(state: &AppState, settings: &ToshoSettings, lookup: &ToshoLookup) -> Result<Vec<ReleaseInfo>, String> {
+    let key = lookup.cache_key(&settings.url);
+    let entries = match state.tosho_cache.get(&key) {
+        Some(entries) => entries,
+        None => {
+            let entries = tosho_client(&settings.url)?.search(&lookup.0, TOSHO_PAGES).await.map_err(|error| error.to_string())?;
+            state.tosho_cache.put(key, entries.clone());
+            entries
+        }
+    };
+    let now = jiff::Timestamp::now().as_second();
+    Ok(entries.iter().flat_map(|entry| tosho_releases(entry, settings, now)).collect())
+}
+
+fn tosho_releases(entry: &sonoko_tosho::ToshoEntry, settings: &ToshoSettings, now: i64) -> Vec<ReleaseInfo> {
+    #[allow(clippy::cast_precision_loss)]
+    let age_minutes = entry.timestamp.map_or(0.0, |at| ((now - at).max(0) as f64) / 60.0);
+    let publish_date = entry.timestamp.and_then(|at| jiff::Timestamp::from_second(at).ok()).map(|at| at.to_string());
+    let base = |protocol: Protocol, kind: &str| ReleaseInfo {
+        guid: format!("animetosho:{}:{kind}", entry.id),
+        title: entry.title.clone(),
+        size: entry.total_size.unwrap_or(0).max(0),
+        protocol,
+        indexer_id: TOSHO_INDEXER_ID,
+        indexer: TOSHO_NAME.into(),
+        indexer_priority: settings.priority,
+        age_minutes,
+        seeders: None,
+        leechers: None,
+        download_url: None,
+        magnet_url: None,
+        info_hash: None,
+        info_url: entry.link.clone(),
+        publish_date: publish_date.clone(),
+        categories: vec![ANIME_CATEGORY],
+        indexer_flags: 0,
+        anidb_aid: entry.anidb_aid,
+        anidb_eid: entry.anidb_eid,
+    };
+    let mut out = Vec::new();
+    if settings.torrent && (entry.torrent_url.is_some() || entry.magnet_uri.is_some()) {
+        out.push(ReleaseInfo {
+            seeders: entry.seeders,
+            leechers: entry.leechers,
+            download_url: entry.torrent_url.clone(),
+            magnet_url: entry.magnet_uri.clone(),
+            info_hash: entry.info_hash.as_ref().map(|hash| hash.to_uppercase()),
+            ..base(Protocol::Torrent, "torrent")
+        });
+    }
+    if settings.usenet && entry.complete() && entry.nzb_url.is_some() {
+        out.push(ReleaseInfo { download_url: entry.nzb_url.clone(), ..base(Protocol::Usenet, "nzb") });
+    }
+    out
 }
 
 /// The outcome of a search.
@@ -429,46 +575,74 @@ pub struct Searched {
     loaded: Loaded,
 }
 
-/// Runs a search: queries Prowlarr (or the cache) and decides on every result.
+/// Runs a search: queries Prowlarr and Anime Tosho (or the cache) and decides on every result.
 pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<Searched, ApiError> {
     let loaded = load(state, automatic).await?;
     let wanted = wanted(&loaded, &scope, automatic);
     let whole_entry = matches!(scope, Scope::Entry { .. });
     let episodes_only = matches!(scope, Scope::Episodes(_));
-    let queries = queries_for(&loaded, &wanted, whole_entry);
+    let mut queries = queries_for(&loaded, &wanted, whole_entry);
     if queries.is_empty() {
         return Ok(Searched { decisions: Vec::new(), wanted, queries, loaded });
     }
-    let client = prowlarr(state).await?;
-    let purpose = if automatic { Purpose::Automatic } else { Purpose::Interactive };
-    let (indexer_ids, priorities, categories) = indexers(state, purpose).await?;
-    let mut candidates: Vec<ReleaseCandidate> = Vec::new();
+    let tosho = loaded.settings.tosho.clone();
+    let prowlarr_row = state.store.prowlarr_config().await?.unwrap_or_default();
+    let client = crate::integrations::prowlarr_client(&prowlarr_row, state)?;
+    if client.is_none() && tosho.is_none() {
+        return Err(ApiError::bad_request("Prowlarr is not set up: add it in Settings > Indexers"));
+    }
+    let mut releases: Vec<ReleaseInfo> = Vec::new();
     let mut failures = Vec::new();
-    for text in &queries {
-        let query = SearchQuery { query: text.clone(), indexer_ids: indexer_ids.clone(), categories: categories.clone() };
-        let results = match state.search_cache.get(&query) {
-            Some(results) => results,
-            None => match client.search(&query).await {
-                Ok(results) => {
-                    state.search_cache.put(query, results.clone());
-                    results
+    let mut asked = 0;
+    if let Some(client) = client {
+        let purpose = if automatic { Purpose::Automatic } else { Purpose::Interactive };
+        let (indexer_ids, priorities, categories) = indexers(state, purpose).await?;
+        let mut candidates: Vec<ReleaseCandidate> = Vec::new();
+        for text in &queries {
+            asked += 1;
+            let query = SearchQuery { query: text.clone(), indexer_ids: indexer_ids.clone(), categories: categories.clone() };
+            let results = match state.search_cache.get(&query) {
+                Some(results) => results,
+                None => match client.search(&query).await {
+                    Ok(results) => {
+                        state.search_cache.put(query, results.clone());
+                        results
+                    }
+                    Err(error) => {
+                        failures.push(error.to_string());
+                        continue;
+                    }
+                },
+            };
+            for result in results {
+                if !candidates.iter().any(|have| have.guid == result.guid && have.indexer_id == result.indexer_id) {
+                    candidates.push(result);
                 }
-                Err(error) => {
-                    failures.push(error.to_string());
-                    continue;
+            }
+        }
+        releases.extend(candidates.into_iter().map(|candidate| release_info(candidate, &priorities)));
+    } else {
+        queries.clear();
+    }
+    if let Some(tosho) = &tosho {
+        for lookup in tosho_lookups(&loaded, &wanted, whole_entry) {
+            asked += 1;
+            queries.push(lookup.describe());
+            match tosho_search(state, tosho, &lookup).await {
+                Ok(found) => {
+                    for release in found {
+                        if !releases.iter().any(|have| have.guid == release.guid && have.indexer_id == release.indexer_id) {
+                            releases.push(release);
+                        }
+                    }
                 }
-            },
-        };
-        for result in results {
-            if !candidates.iter().any(|have| have.guid == result.guid && have.indexer_id == result.indexer_id) {
-                candidates.push(result);
+                Err(error) => failures.push(error),
             }
         }
     }
-    if candidates.is_empty() && failures.len() == queries.len() {
-        return Err(ApiError::bad_request(format!("Prowlarr search failed: {}", failures.join("; "))));
+    if releases.is_empty() && failures.len() == asked {
+        return Err(ApiError::bad_request(format!("Search failed: {}", failures.join("; "))));
     }
-    let releases = candidates.into_iter().map(|candidate| release_info(candidate, &priorities)).collect();
     let mut decisions = decide_all(&loaded.context, releases);
     // Releases for other episodes are shown, as in Sonarr, but not chosen.
     let wanted_set: HashSet<i64> = wanted.iter().copied().collect();

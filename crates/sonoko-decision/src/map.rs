@@ -118,6 +118,8 @@ fn fold_accent(c: char) -> char {
 pub enum Resolved {
     /// Group and CRC match a file Shoko has.
     KnownFile,
+    /// The indexer tagged it with AniDB IDs (Anime Tosho).
+    AniDbId,
     /// The title named the entry, the number fits it.
     Native,
     /// The franchise title plus a season token or season words.
@@ -135,7 +137,7 @@ pub enum Resolved {
 impl Resolved {
     fn weight(self) -> f64 {
         match self {
-            Resolved::KnownFile | Resolved::Native => 1.0,
+            Resolved::KnownFile | Resolved::AniDbId | Resolved::Native => 1.0,
             Resolved::SeasonHint => 0.95,
             Resolved::Absolute | Resolved::Batch => 0.9,
             Resolved::Special => 0.85,
@@ -189,6 +191,40 @@ pub fn map_release(catalog: &Catalog, release: &AnimeRelease) -> Vec<Mapping> {
     }
     out.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
     out
+}
+
+/// How sure a mapping from AniDB tags is when the title's own numbers cannot be read inside the tagged entry.
+const TAG_ONLY: f64 = 0.9;
+/// How sure it is when the title points elsewhere: shown, never grabbed automatically.
+const TAG_DISAGREES: f64 = 0.6;
+
+/// Where a release belongs by the AniDB IDs its indexer tagged it with (Anime Tosho's `anidb_aid` and `anidb_eid`).
+/// The tags are guessed by the indexer, so the title's numbers are read inside the tagged entry as a check: agreeing,
+/// the mapping is certain; with no numbers to read (or none that fit), the tagged episode is taken a little less
+/// surely; disagreeing, the tag wins but the release is marked uncertain. `None` when the tagged anime is not in the
+/// library, or nothing places it.
+pub fn map_by_ids(catalog: &Catalog, release: &AnimeRelease, aid: i64, eid: Option<i64>) -> Option<Mapping> {
+    let (f, e) = catalog
+        .franchises
+        .iter()
+        .enumerate()
+        .find_map(|(f, franchise)| franchise.entries.iter().position(|entry| entry.aid == aid).map(|e| (f, e)))?;
+    let franchise = &catalog.franchises[f];
+    let entry = &franchise.entries[e];
+    let tagged = eid.filter(|eid| entry.episodes.iter().any(|episode| episode.eid == *eid));
+    let by_title = resolve(franchise, Some(e), release).filter(|mapping| mapping.aid == aid && !mapping.eids.is_empty());
+    let (eids, confidence, note) = match (tagged, by_title) {
+        (None, Some(by_title)) => (by_title.eids, 1.0, None),
+        (Some(eid), Some(by_title)) if by_title.eids.contains(&eid) => (by_title.eids, 1.0, None),
+        (Some(eid), Some(by_title)) => (
+            vec![eid],
+            TAG_DISAGREES,
+            Some(format!("tagged as AniDB episode {eid}, but the title reads as {} other episode(s)", by_title.eids.len())),
+        ),
+        (Some(eid), None) => (vec![eid], TAG_ONLY, None),
+        (None, None) => return None,
+    };
+    Some(Mapping { franchise_id: franchise.franchise_id, aid, eids, resolved: Resolved::AniDbId, title_score: 1.0, confidence, note })
 }
 
 /// Title matches: (franchise index, entry index when an entry's own title matched, score).

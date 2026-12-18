@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Anime Tosho by AniDB ID.** Settings > Indexers > Options can turn on Anime Tosho, which Sonoko asks for wanted
+  episodes by their AniDB anime and episode IDs rather than by title. Its releases are placed by those IDs, checked
+  against the title (a disagreement is shown as uncertain and not grabbed automatically). Torrents by default, NZBs
+  optionally; it works without Prowlarr. No account or API key is needed.
+
 ### Fixed
 
 - **Searching an entry with its own name.** An entry such as "Dragon Ball Super: Beerus" in the Dragon Ball franchise

@@ -58,6 +58,12 @@ pub struct ReleaseInfo {
     pub publish_date: Option<String>,
     pub categories: Vec<i64>,
     pub indexer_flags: i64,
+    /// AniDB anime the indexer tagged it with (Anime Tosho), placing it by ID before its title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anidb_aid: Option<i64>,
+    /// AniDB episode the indexer tagged it with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anidb_eid: Option<i64>,
 }
 
 /// A size range in MB per minute of runtime.
@@ -236,7 +242,18 @@ pub fn decide(context: &Context, release: ReleaseInfo) -> Decision {
     };
 
     // Mapping first: the franchise decides which rules apply. Prefer a franchise Sonoko has rules for.
-    let mappings = map_release(&context.catalog, &parsed);
+    let mut mappings = map_release(&context.catalog, &parsed);
+    // Tagged with AniDB IDs: placed by them, unless the title points firmly at another entry.
+    if let Some(aid) = decision.release.anidb_aid
+        && let Some(mut by_id) = crate::map::map_by_ids(&context.catalog, &parsed, aid, decision.release.anidb_eid)
+    {
+        if let Some(other) = mappings.first().filter(|other| other.aid != aid && other.confidence >= 0.9) {
+            by_id.confidence = by_id.confidence.min(0.6);
+            by_id.note = Some(format!("tagged as AniDB anime {aid}, but the title reads as AniDB anime {}", other.aid));
+        }
+        mappings.retain(|mapping| mapping.aid != aid);
+        mappings.insert(0, by_id);
+    }
     let mapping = mappings.iter().find(|mapping| context.rules.contains_key(&mapping.franchise_id)).or(mappings.first()).cloned();
     decision.mapping = mapping.clone();
     let Some(mapping) = mapping else {

@@ -844,6 +844,88 @@ async fn an_unknown_queue_item_can_be_mapped_by_hand() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Anime Tosho, looked up by AniDB episode ID with no Prowlarr at all: a release whose title names no known show is
+/// placed by its tags, and grabbing it fetches the `.torrent` from Anime Tosho without any credentials (falling back to
+/// the magnet link when the file cannot be fetched).
+#[tokio::test]
+async fn anime_tosho_finds_and_grabs_by_anidb_id() {
+    let dir = scratch("tosho");
+    let state = state().await;
+    let _series = seed(&state, &dir).await;
+    let tosho = MockServer::start().await;
+    let payload = dir.join("downloads/[NewGroup] Odd Title Nobody Knows - 05 [1080p].mkv");
+    video(&payload, 1);
+    let torrent = torrent_of(&payload);
+    let entries = json!([
+        { "id": 901, "title": "[NewGroup] Odd Title Nobody Knows - 05 [1080p]", "link": "https://animetosho.org/view/901",
+          "timestamp": 1_797_366_638, "status": "complete", "torrent_url": format!("{}/storage/901.torrent", tosho.uri()),
+          "magnet_uri": "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "nzb_url": format!("{}/nzb/901", tosho.uri()),
+          "total_size": 1_400_000_000, "seeders": 40, "leechers": 1, "anidb_aid": 1, "anidb_eid": 105, "anidb_fid": null },
+        { "id": 902, "title": "[OtherGroup] Kaiju Gakuen - 05 [1080p]", "link": "https://animetosho.org/view/902",
+          "timestamp": 1_797_366_000, "status": "complete", "torrent_url": format!("{}/storage/gone.torrent", tosho.uri()),
+          "magnet_uri": "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "total_size": 1_300_000_000, "seeders": 30,
+          "anidb_aid": 1, "anidb_eid": 105 }
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/json"))
+        .and(query_param("eids", "105"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(entries))
+        .mount(&tosho)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/storage/901.torrent"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(torrent))
+        .mount(&tosho)
+        .await;
+    Mock::given(method("GET")).and(path("/storage/gone.torrent")).respond_with(ResponseTemplate::new(404)).mount(&tosho).await;
+
+    // Off by default: without Prowlarr, nothing to search.
+    assert_eq!(api(&state, "GET", "/api/v3/release?episodeId=105", None).await.status, 400);
+    let saved =
+        api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "animeToshoEnabled": true, "animeToshoUrl": tosho.uri() }))).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(found.status, 200, "{}", found.body);
+    let releases = found.body.as_array().unwrap();
+    assert_eq!(releases.len(), 2, "torrents only by default: {}", found.body);
+    let odd = releases.iter().find(|release| release["release"]["title"].as_str().unwrap().contains("Odd Title")).unwrap();
+    assert_eq!(odd["release"]["indexer"], "Anime Tosho");
+    assert_eq!(odd["release"]["indexerId"], -1);
+    assert_eq!(odd["mappedEpisodeInfo"][0]["id"], 105, "{odd}");
+    assert_eq!(odd["mappingConfidence"], 1.0);
+    assert_eq!(odd["decision"]["approved"], true, "{odd}");
+
+    let qbit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/torrents/add"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    add_client(&state, "QBittorrent", &qbit, json!({ "password": "pw" }), json!({ "username": "admin" })).await;
+
+    let grabbed = api(&state, "POST", "/api/v3/release", Some(json!({ "guid": odd["guid"], "indexerId": -1 }))).await;
+    assert_eq!(grabbed.status, 200, "{}", grabbed.body);
+    let fetched = tosho.received_requests().await.unwrap();
+    let file =
+        fetched.iter().find(|request| request.url.path() == "/storage/901.torrent").expect("the torrent was fetched from Anime Tosho");
+    assert!(!file.headers.contains_key("x-api-key"), "no credentials go to Anime Tosho");
+    let added = qbit.received_requests().await.unwrap().into_iter().find(|request| request.url.path() == "/api/v2/torrents/add").unwrap();
+    assert!(String::from_utf8_lossy(&added.body).contains("Odd Title Nobody Knows"), "the .torrent went to qBittorrent");
+
+    // The torrent file is gone: the magnet link is used.
+    let other = releases.iter().find(|release| release["release"]["title"].as_str().unwrap().contains("OtherGroup")).unwrap();
+    let grabbed = api(&state, "POST", "/api/v3/release", Some(json!({ "guid": other["guid"], "indexerId": -1 }))).await;
+    assert_eq!(grabbed.status, 200, "{}", grabbed.body);
+    assert_eq!(grabbed.body["downloadClientId"], "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ── Against a real qBittorrent ──────────────────────────────────────────────
 
 /// A trackerless single-file torrent of `file` (bencoded by hand: info's keys in sorted order).

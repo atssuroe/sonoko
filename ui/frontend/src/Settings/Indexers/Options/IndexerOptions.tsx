@@ -212,6 +212,70 @@ function IndexerOptions({
               {...settings.maxQueriesPerSearch}
             />
           </FormRow>
+
+          {/* Sonoko: Anime Tosho, the one indexer looked up directly, by AniDB anime and episode IDs. */}
+          <FormRow>
+            <FormLabel>{translate('AnimeToshoEnabled')}</FormLabel>
+            <FormInput
+              type={inputTypes.CHECK}
+              name="animeToshoEnabled"
+              helpText={translate('AnimeToshoEnabledHelpText')}
+              onChange={handleInputChange}
+              {...settings.animeToshoEnabled}
+            />
+          </FormRow>
+
+          {settings.animeToshoEnabled.value ? (
+            <>
+              <FormRow>
+                <FormLabel>{translate('AnimeToshoUrl')}</FormLabel>
+                <FormInputHelpText text={translate('AnimeToshoUrlHelpText')} />
+                <FormInput
+                  type={inputTypes.TEXT}
+                  name="animeToshoUrl"
+                  onChange={handleInputChange}
+                  {...settings.animeToshoUrl}
+                />
+              </FormRow>
+
+              <FormRow>
+                <FormLabel>{translate('AnimeToshoTorrent')}</FormLabel>
+                <FormInput
+                  type={inputTypes.CHECK}
+                  name="animeToshoTorrent"
+                  helpText={translate('AnimeToshoTorrentHelpText')}
+                  onChange={handleInputChange}
+                  {...settings.animeToshoTorrent}
+                />
+              </FormRow>
+
+              <FormRow>
+                <FormLabel>{translate('AnimeToshoUsenet')}</FormLabel>
+                <FormInput
+                  type={inputTypes.CHECK}
+                  name="animeToshoUsenet"
+                  helpText={translate('AnimeToshoUsenetHelpText')}
+                  onChange={handleInputChange}
+                  {...settings.animeToshoUsenet}
+                />
+              </FormRow>
+
+              <FormRow>
+                <FormLabel>{translate('AnimeToshoPriority')}</FormLabel>
+                <FormInputHelpText
+                  text={translate('AnimeToshoPriorityHelpText')}
+                />
+                <FormInput
+                  type={inputTypes.NUMBER}
+                  name="animeToshoPriority"
+                  min={1}
+                  max={50}
+                  onChange={handleInputChange}
+                  {...settings.animeToshoPriority}
+                />
+              </FormRow>
+            </>
+          ) : null}
         </Form>
       ) : null}
     </FieldSet>

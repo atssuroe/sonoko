@@ -102,6 +102,8 @@ fn release(title: &str, protocol: Protocol, megabytes: i64) -> ReleaseInfo {
         publish_date: None,
         categories: vec![5070],
         indexer_flags: 0,
+        anidb_aid: None,
+        anidb_eid: None,
     }
 }
 
@@ -234,4 +236,36 @@ fn the_raw_format_spares_groups_named_raws() {
         assert_eq!(regex.is_match(title).unwrap(), raw, "{title}");
     }
     assert!(default_formats().iter().any(|(format, _)| format.specifications[0].fields["value"] == RAW_HARDSUB));
+}
+
+fn tagged(title: &str, aid: i64, eid: Option<i64>) -> ReleaseInfo {
+    ReleaseInfo { anidb_aid: Some(aid), anidb_eid: eid, indexer: "Anime Tosho".into(), ..release(title, Protocol::Torrent, 1400) }
+}
+
+#[test]
+fn anidb_tags_place_a_release_its_title_cannot() {
+    let c = context();
+    // The title names no known show: by title alone it is unknown; tagged, it is S2 ep 4.
+    let decision = decide(&c, tagged("[GoodSubs] Star Song Second Verse - 04 (1080p)", 20, Some(2004)));
+    let mapping = decision.mapping.as_ref().expect("mapped by its tags");
+    assert_eq!((mapping.aid, mapping.eids.clone(), mapping.resolved), (20, vec![2004], sonoko_decision::map::Resolved::AniDbId));
+    assert!(decision.approved(), "{}", reasons(&decision));
+    assert!(!decision.uncertain);
+    // Agreeing with the title, a batch keeps the title's range.
+    let batch = decide(&c, tagged("[GoodSubs] Star Song Second Verse - 01-12 (1080p) [Batch]", 20, None));
+    assert_eq!(batch.mapping.as_ref().unwrap().eids, (2001..=2012).collect::<Vec<_>>());
+}
+
+#[test]
+fn anidb_tags_that_disagree_are_uncertain() {
+    let c = context();
+    // Tagged ep 4, the title says 5: the tag wins, but nothing is grabbed automatically.
+    let decision = decide(&c, tagged("[GoodSubs] Hoshi no Uta S2 - 05 (1080p)", 20, Some(2004)));
+    let mapping = decision.mapping.as_ref().unwrap();
+    assert_eq!(mapping.eids, vec![2004]);
+    assert!(decision.uncertain);
+    assert!(mapping.note.as_deref().unwrap_or_default().contains("2004"));
+    // Tagged as an anime not in the library: the title decides.
+    let elsewhere = decide(&c, tagged("[GoodSubs] Hoshi no Uta - 05 (1080p)", 999, Some(99_999)));
+    assert_eq!(elsewhere.mapping.as_ref().unwrap().eids, vec![1005]);
 }

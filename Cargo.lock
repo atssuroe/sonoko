@@ -2230,6 +2230,7 @@ dependencies = [
  "sonoko-shoko",
  "sonoko-sonarr",
  "sonoko-store",
+ "sonoko-tosho",
  "sqlx",
  "time",
  "tokio",
@@ -2406,6 +2407,19 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "sonoko-tosho"
+version = "0.1.2"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

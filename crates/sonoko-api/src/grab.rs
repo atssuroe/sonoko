@@ -108,16 +108,21 @@ pub async fn grab(
     };
     let client_row = choose_client(state, release.protocol, client_id).await?;
     let client = client_for(state, &client_row).await?;
-    let prowlarr = crate::search::prowlarr(state).await?;
     let link = release
         .download_url
         .clone()
         .or_else(|| release.magnet_url.clone())
         .ok_or_else(|| ApiError::bad_request("The release has no download link"))?;
-    let download = prowlarr
-        .download(&link)
-        .await
-        .map_err(|error| ApiError::bad_request(format!("Could not fetch the release from Prowlarr: {error}")))?;
+    let download = if release.indexer_id == crate::search::TOSHO_INDEXER_ID {
+        // Straight from Anime Tosho, with no credentials: never through Prowlarr, whose API key must not leave it.
+        tosho_download(state, release, &link).await?
+    } else {
+        let prowlarr = crate::search::prowlarr(state).await?;
+        prowlarr
+            .download(&link)
+            .await
+            .map_err(|error| ApiError::bad_request(format!("Could not fetch the release from Prowlarr: {error}")))?
+    };
     let payload = match (release.protocol, download) {
         (Protocol::Usenet, Download::File(bytes)) => Payload::Nzb(bytes),
         (Protocol::Usenet, Download::Magnet(_)) => {
@@ -206,6 +211,27 @@ pub async fn grab(
     crate::queue::poll_soon(state).await;
     crate::queue::notify(state).await;
     Ok(state.store.grab(id).await?.unwrap_or(row))
+}
+
+/// Fetches an Anime Tosho release: its `.torrent` or NZB, falling back to the magnet link when the torrent cannot be
+/// fetched.
+async fn tosho_download(state: &AppState, release: &sonoko_decision::decide::ReleaseInfo, link: &str) -> Result<Download, ApiError> {
+    if link.starts_with("magnet:") {
+        return Ok(Download::Magnet(link.to_string()));
+    }
+    let section = crate::app::read_section(state, "indexer").await?;
+    let url = section["animeToshoUrl"].as_str().unwrap_or(sonoko_tosho::DEFAULT_URL).trim().to_string();
+    let tosho = crate::search::tosho_client(&url).map_err(ApiError::bad_request)?;
+    match tosho.download(link).await {
+        Ok(bytes) => Ok(Download::File(bytes)),
+        Err(error) => match (&release.protocol, &release.magnet_url) {
+            (Protocol::Torrent, Some(magnet)) => {
+                tracing::warn!(%error, "could not fetch the torrent from Anime Tosho; using its magnet link");
+                Ok(Download::Magnet(magnet.clone()))
+            }
+            _ => Err(ApiError::bad_request(format!("Could not fetch the release from Anime Tosho: {error}"))),
+        },
+    }
 }
 
 /// Records a history event, logging (not failing) when it cannot be written.

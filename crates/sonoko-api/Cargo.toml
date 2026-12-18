@@ -27,6 +27,7 @@ sonoko-mirror.workspace = true
 sonoko-notify.workspace = true
 sonoko-parser.workspace = true
 sonoko-prowlarr.workspace = true
+sonoko-tosho.workspace = true
 sonoko-sonarr.workspace = true
 sonoko-shoko.workspace = true
 sonoko-store.workspace = true

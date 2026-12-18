@@ -319,7 +319,8 @@ Against the bible's "Security" list:
 - **Path safety:** the hand-off resolves each target folder (links followed) and refuses one that is not inside the
   Shoko managed folder it was meant for (tested with a symlink). Backups are only read or deleted by names listed
   from the backup folder.
-- **Outbound calls** go only to the configured Shoko, Prowlarr, clients and Connect targets; no AniDB, no telemetry.
+- **Outbound calls** go only to the configured Shoko, Prowlarr, clients and Connect targets, and Anime Tosho when it
+  is turned on; no AniDB, no telemetry.
 
 ## Movies listed whole and in parts
 
@@ -329,3 +330,32 @@ movie or OVA, regular episodes are grouped by their English title with any "Part
 stand-in such as "Complete Movie" names the work itself), and when a group's complete episode has a file, or all the
 parts of one split do, every episode of the group counts as had (`crate::layouts` in `sonoko-store`). So the other
 layout is neither shown as missing nor searched for. TV series are never grouped this way.
+
+## Anime Tosho by AniDB ID
+
+The bible routes every indexer through Prowlarr. Anime Tosho is the one exception, at the user's request: Prowlarr
+passes text only, while Anime Tosho tags most releases with the AniDB anime, episode and file they hold and can be
+asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also in its Torznab `t=caps`).
+
+- **Off by default.** Settings → Indexers → Options: `animeToshoEnabled`, `animeToshoUrl`, `animeToshoTorrent` (on),
+  `animeToshoUsenet` (off) and `animeToshoPriority` (25) in the `indexer` settings section. It works with or without
+  Prowlarr.
+- **Lookups.** A search asks for the wanted episodes by `eids`, and for an entry search or several episodes also by
+  the anime's `aids` (batches are usually tagged with the anime only). Two pages of 75 per lookup, cached for 15
+  minutes like Prowlarr's queries. The job's message lists them (`Anime Tosho: AniDB episode 972`).
+- **Results** become releases from the indexer "Anime Tosho" (indexer ID `-1`): a torrent each, and an NZB once Anime
+  Tosho has mirrored it to Usenet (when turned on). Their guids are `animetosho:{id}:torrent` and `…:nzb`.
+- **Mapping by ID** (`map_by_ids` in `sonoko-decision`, `Resolved::AniDbId`): Anime Tosho's tags are guessed by its
+  own script, so the title's numbers are read inside the tagged entry as a check. Agreeing, or with no tagged
+  episode, the title's episodes are taken with confidence 1.0; with only the tag to go on, the tagged episode at 0.9;
+  when the title reads as other episodes of the entry, or as another anime with confidence 0.9 or more, the tag still
+  wins but at 0.6, so it is shown as uncertain and never grabbed automatically. A tag for an anime not in the library
+  is ignored and the title decides.
+- **Grabs** fetch the `.torrent` or NZB from Anime Tosho's own links with no credentials (Prowlarr's API key is only
+  ever sent to Prowlarr), and fall back to the magnet link when the torrent cannot be fetched. Torrent files are
+  served from `storage.animetosho.net`.
+- **Not yet:** RSS sync stays with Prowlarr (Anime Tosho can be added there as an ordinary indexer for that).
+- **Tests:** `crates/sonoko-tosho/tests/client.rs` (paging, nothing found, errors), `tests/decide.rs` in
+  `sonoko-decision` (placing by tags, disagreement), `anime_tosho_finds_and_grabs_by_anidb_id` in
+  `sonoko-api/tests/downloads.rs` (no Prowlarr, no credentials sent, magnet fallback), and
+  `SONOKO_LIVE_TOSHO=1 cargo test -p sonoko-tosho --test live` against the real feed.
