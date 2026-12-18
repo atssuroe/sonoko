@@ -1,6 +1,27 @@
-<svg height="216" viewBox="0 0 216 216" width="216" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>Sonoko</title>
-  <circle cx="108" cy="108" r="108" fill="#2b3150"/>
-  <path d="M108 34c7 46 24 63 70 74-46 11-63 28-70 74-7-46-24-63-70-74 46-11 63-28 70-74z" fill="#f4c34f"/>
-  <circle cx="160" cy="56" r="13" fill="#79cdf2"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="62%">
+      <stop offset="0" stop-color="#3a4270"/>
+      <stop offset="1" stop-color="#232946"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe08a"/>
+      <stop offset="0.55" stop-color="#f4c34f"/>
+      <stop offset="1" stop-color="#e79b2e"/>
+    </linearGradient>
+    <clipPath id="badge"><circle cx="256" cy="256" r="244"/></clipPath>
+  </defs>
+  <circle cx="256" cy="256" r="244" fill="url(#bg)"/>
+  <g clip-path="url(#badge)">
+    <polygon points="405.8,263.9 505.8,265.2 505.4,273.0" fill="#ffffff" opacity="0.06"/><polygon points="402.2,289.7 501.1,305.4 497.9,319.0" fill="#ffffff" opacity="0.1"/><polygon points="394.1,314.6 487.6,350.1 484.6,357.3" fill="#ffffff" opacity="0.06"/><polygon points="381.8,337.7 469.4,386.3 461.8,398.0" fill="#ffffff" opacity="0.1"/><polygon points="365.7,358.3 441.5,423.6 436.1,429.4" fill="#ffffff" opacity="0.06"/><polygon points="346.3,375.8 412.0,451.4 400.8,459.8" fill="#ffffff" opacity="0.1"/><polygon points="324.1,389.7 373.0,476.9 366.0,480.5" fill="#ffffff" opacity="0.06"/><polygon points="299.9,399.4 335.7,492.9 322.4,497.0" fill="#ffffff" opacity="0.1"/><polygon points="274.3,404.9 290.4,503.6 282.6,504.6" fill="#ffffff" opacity="0.06"/><polygon points="248.1,405.8 249.9,505.9 236.0,505.2" fill="#ffffff" opacity="0.1"/><polygon points="222.3,402.2 203.6,500.4 195.9,498.7" fill="#ffffff" opacity="0.06"/><polygon points="197.4,394.1 164.8,488.8 151.9,483.3" fill="#ffffff" opacity="0.1"/><polygon points="174.3,381.8 123.2,467.8 116.6,463.5" fill="#ffffff" opacity="0.06"/><polygon points="153.7,365.7 90.7,443.5 80.5,434.0" fill="#ffffff" opacity="0.1"/><polygon points="136.2,346.3 58.7,409.6 54.0,403.3" fill="#ffffff" opacity="0.06"/><polygon points="122.3,324.1 36.5,375.7 30.2,363.2" fill="#ffffff" opacity="0.1"/><polygon points="112.6,299.9 18.1,332.8 15.8,325.3" fill="#ffffff" opacity="0.06"/><polygon points="107.1,274.3 8.8,293.4 7.1,279.5" fill="#ffffff" opacity="0.1"/><polygon points="106.2,248.1 6.2,246.8 6.6,239.0" fill="#ffffff" opacity="0.06"/><polygon points="109.8,222.3 10.9,206.6 14.1,193.0" fill="#ffffff" opacity="0.1"/><polygon points="117.9,197.4 24.4,161.9 27.4,154.7" fill="#ffffff" opacity="0.06"/><polygon points="130.2,174.3 42.6,125.7 50.2,114.0" fill="#ffffff" opacity="0.1"/><polygon points="146.3,153.7 70.5,88.4 75.9,82.6" fill="#ffffff" opacity="0.06"/><polygon points="165.7,136.2 100.0,60.6 111.2,52.2" fill="#ffffff" opacity="0.1"/><polygon points="187.9,122.3 139.0,35.1 146.0,31.5" fill="#ffffff" opacity="0.06"/><polygon points="212.1,112.6 176.3,19.1 189.6,15.0" fill="#ffffff" opacity="0.1"/><polygon points="237.7,107.1 221.6,8.4 229.4,7.4" fill="#ffffff" opacity="0.06"/><polygon points="263.9,106.2 262.1,6.1 276.0,6.8" fill="#ffffff" opacity="0.1"/><polygon points="289.7,109.8 308.4,11.6 316.1,13.3" fill="#ffffff" opacity="0.06"/><polygon points="314.6,117.9 347.2,23.2 360.1,28.7" fill="#ffffff" opacity="0.1"/><polygon points="337.7,130.2 388.8,44.2 395.4,48.5" fill="#ffffff" opacity="0.06"/><polygon points="358.3,146.3 421.3,68.5 431.5,78.0" fill="#ffffff" opacity="0.1"/><polygon points="375.8,165.7 453.3,102.4 458.0,108.7" fill="#ffffff" opacity="0.06"/><polygon points="389.7,187.9 475.5,136.3 481.8,148.8" fill="#ffffff" opacity="0.1"/><polygon points="399.4,212.1 493.9,179.2 496.2,186.7" fill="#ffffff" opacity="0.06"/><polygon points="404.9,237.7 503.2,218.6 504.9,232.5" fill="#ffffff" opacity="0.1"/>
+  </g>
+  <circle cx="256" cy="256" r="244" fill="none" stroke="#f7a8c4" stroke-width="10" opacity="0.9"/>
+  <path d="M256 94 C282.88 235.12 282.88 235.12 424 262 C282.88 288.88 282.88 288.88 256 430 C229.12 288.88 229.12 288.88 88 262 C229.12 235.12 229.12 235.12 256 94Z" fill="url(#gold)"/>
+  <path d="M256 170 C270.72 247.28 270.72 247.28 348 262 C270.72 276.72 270.72 276.72 256 354 C241.28 276.72 241.28 276.72 164 262 C241.28 247.28 241.28 247.28 256 170Z" fill="#fff6d6" opacity="0.55"/>
+  <path d="M372 98 C380.0 130.0 380.0 130.0 412 138 C380.0 146.0 380.0 146.0 372 178 C364.0 146.0 364.0 146.0 332 138 C364.0 130.0 364.0 130.0 372 98Z" fill="#ffffff"/>
+  <circle cx="150" cy="128" r="14" fill="#79cdf2"/>
+  <path transform="translate(132 370) rotate(-28) scale(2.6)" d="M0 12 C-8 6 -9 -4 -4 -10 L0 -6 L4 -10 C9 -4 8 6 0 12Z" fill="#f7a8c4"/>
+  <path transform="translate(392 352) rotate(34) scale(2.0)" d="M0 12 C-8 6 -9 -4 -4 -10 L0 -6 L4 -10 C9 -4 8 6 0 12Z" fill="#f7a8c4"/>
+  <path transform="translate(334 420) rotate(8) scale(1.5)" d="M0 12 C-8 6 -9 -4 -4 -10 L0 -6 L4 -10 C9 -4 8 6 0 12Z" fill="#fbc9dc"/>
 </svg>

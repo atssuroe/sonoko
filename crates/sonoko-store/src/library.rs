@@ -268,7 +268,8 @@ pub async fn aids_with_files(conn: &mut SqliteConnection, aids: &[i64]) -> Resul
     let mut found = HashSet::new();
     for aid in aids {
         let has: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM local_file_episode WHERE aid = ? AND shoko_file_id IN (SELECT shoko_file_id FROM local_file))",
+            "SELECT EXISTS (SELECT 1 FROM local_file_episode lfe JOIN local_file lf ON lf.shoko_file_id = lfe.shoko_file_id
+                            WHERE lfe.aid = ?)",
         )
         .bind(aid)
         .fetch_one(&mut *conn)
@@ -514,31 +515,40 @@ pub struct EpisodeStatusChange {
     pub status: String,
 }
 
-/// The status an episode should have, from the files Shoko has and its air date (`?1` is today).
-const STATUS_EXPRESSION: &str = "CASE
-           WHEN COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe
-                          WHERE lfe.eid = episode_state.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)), 0) >= 100 THEN 'have'
-           WHEN status IN ('grabbed', 'ignored') THEN status
-           WHEN (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) IS NULL
-             OR (SELECT air_date FROM anidb_episode e WHERE e.eid = episode_state.eid) > ?1 THEN 'unaired'
-           ELSE 'missing' END";
+/// How much of each episode the files Shoko has cover (percent), computed once for the whole library. A file counts
+/// while it has a location (`local_file`).
+const COVER: &str = "cover AS MATERIALIZED (
+       SELECT lfe.eid, SUM(lfe.percent) AS percent FROM local_file_episode lfe
+       WHERE EXISTS (SELECT 1 FROM local_file lf WHERE lf.shoko_file_id = lfe.shoko_file_id)
+       GROUP BY lfe.eid)";
 
-/// Recomputes every episode's status, and answers the episodes whose status changed.
+/// Recomputes every episode's status from the files Shoko has and its air date, and answers the episodes whose status
+/// changed. One pass over the library: an earlier form, a subquery per episode, took seconds on a large one and held
+/// the database's write lock meanwhile.
 pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<Vec<EpisodeStatusChange>> {
     // Episodes about to lose their last file, for "re-search on delete".
-    sqlx::query(
-        "INSERT INTO episode_lost (eid, lost_at)
-         SELECT eid, ?1 FROM episode_state
-         WHERE status = 'have'
-           AND COALESCE((SELECT SUM(lfe.percent) FROM local_file_episode lfe
-                         WHERE lfe.eid = episode_state.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)), 0) < 100
-         ON CONFLICT (eid) DO NOTHING",
-    )
+    sqlx::query(&format!(
+        "WITH {COVER}
+         INSERT INTO episode_lost (eid, lost_at)
+         SELECT es.eid, ?1 FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid
+         WHERE es.status = 'have' AND COALESCE(c.percent, 0) < 100
+         ON CONFLICT (eid) DO NOTHING"
+    ))
     .bind(crate::now())
     .execute(&mut *conn)
     .await?;
     let sql = format!(
-        "UPDATE episode_state SET status = {STATUS_EXPRESSION} WHERE status <> {STATUS_EXPRESSION} RETURNING eid, franchise_id, status"
+        "WITH {COVER},
+         wanted AS MATERIALIZED (
+           SELECT es.eid, CASE
+               WHEN COALESCE(c.percent, 0) >= 100 THEN 'have'
+               WHEN es.status IN ('grabbed', 'ignored') THEN es.status
+               WHEN e.air_date IS NULL OR e.air_date > ?1 THEN 'unaired'
+               ELSE 'missing' END AS status
+           FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid LEFT JOIN anidb_episode e ON e.eid = es.eid)
+         UPDATE episode_state SET status = wanted.status FROM wanted
+         WHERE wanted.eid = episode_state.eid AND episode_state.status <> wanted.status
+         RETURNING episode_state.eid, episode_state.franchise_id, episode_state.status"
     );
     let rows = sqlx::query(&sql).bind(today).fetch_all(&mut *conn).await?;
     Ok(rows.iter().map(|row| EpisodeStatusChange { eid: row.get(0), franchise_id: row.get(1), status: row.get(2) }).collect())
@@ -718,8 +728,8 @@ impl Store {
         let rows = sqlx::query(
             "SELECT e.eid, e.aid, es.franchise_id, e.ep_type, e.ep_number, e.title_en, e.title_romaji, e.air_date,
                     es.absolute_number, es.monitored, es.status,
-                    (SELECT COUNT(DISTINCT lfe.shoko_file_id) FROM local_file_episode lfe
-                     WHERE lfe.eid = e.eid AND lfe.shoko_file_id IN (SELECT shoko_file_id FROM local_file)),
+                    (SELECT COUNT(*) FROM local_file_episode lfe
+                     WHERE lfe.eid = e.eid AND EXISTS (SELECT 1 FROM local_file lf WHERE lf.shoko_file_id = lfe.shoko_file_id)),
                     e.shoko_episode_id
              FROM episode_state es JOIN anidb_episode e ON e.eid = es.eid JOIN franchise_entry fe ON fe.aid = e.aid AND fe.franchise_id = es.franchise_id
              WHERE es.franchise_id = ? ORDER BY fe.sort_order, e.ep_type, e.ep_number",
@@ -872,5 +882,95 @@ impl Store {
             .iter()
             .map(|row| (row.get(0), AnimeMedia { description: row.get(1), poster_url: row.get(2), shoko_series_id: row.get(3) }))
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+
+    /// A real library's size: the status refresh is one pass, not a query per episode (which took seconds and held
+    /// the write lock, so the job lanes hit "database is locked").
+    #[tokio::test]
+    async fn refreshing_a_large_library_is_quick_and_right() {
+        let store = Store::open_in_memory().await.unwrap();
+        sqlx::query("INSERT INTO franchise (id, anchor_aid, title, quality_profile_id, added_at) VALUES (1, 1, 'x', 1, 'now')")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let (anime, per) = (1000_i64, 20_i64);
+        let mut tx = store.begin().await.unwrap();
+        for aid in 1..=anime {
+            sqlx::query("INSERT INTO anidb_anime (aid, type, main_title, synced_at) VALUES (?, 'tv_series', 'x', 'now')")
+                .bind(aid)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            for n in 1..=per {
+                let eid = aid * 100 + n;
+                // Half aired long ago, half not yet.
+                let aired = if n % 2 == 0 { "2020-01-01" } else { "2999-01-01" };
+                sqlx::query("INSERT INTO anidb_episode (eid, aid, ep_type, ep_number, air_date, synced_at) VALUES (?, ?, 1, ?, ?, 'now')")
+                    .bind(eid)
+                    .bind(aid)
+                    .bind(n)
+                    .bind(aired)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO episode_state (eid, franchise_id, monitored, status) VALUES (?, 1, 1, 'missing')")
+                    .bind(eid)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                // Every third episode has a whole file; every fifth half of one.
+                let percent = if n % 3 == 0 {
+                    Some(100)
+                } else if n % 5 == 0 {
+                    Some(50)
+                } else {
+                    None
+                };
+                if let Some(percent) = percent {
+                    sqlx::query(
+                        "INSERT INTO local_file (shoko_file_id, shoko_location_id, path, size, synced_at) VALUES (?, ?, 'p', 1, 'now')",
+                    )
+                    .bind(eid)
+                    .bind(eid)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                    sqlx::query("INSERT INTO local_file_episode (shoko_file_id, eid, aid, percent, synced_at) VALUES (?, ?, ?, ?, 'now')")
+                        .bind(eid)
+                        .bind(eid)
+                        .bind(aid)
+                        .bind(percent)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+        tx.commit().await.unwrap();
+
+        let mut conn = store.pool().acquire().await.unwrap();
+        let started = std::time::Instant::now();
+        let changes = refresh_episode_status(&mut conn, "2026-12-18").await.unwrap();
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(3), "the refresh took {took:?}");
+        let count = |status: &'static str| changes.iter().filter(|change| change.status == status).count() as i64;
+        // Per anime: n = 3, 6, …, 18 have a file (6); the rest that are odd have not aired (9 - 3 odd haves = 7).
+        assert_eq!(count("have"), anime * 6);
+        assert_eq!(count("unaired"), anime * 7);
+        assert_eq!(changes.len() as i64, anime * 13, "the 7 aired ones without a whole file stay missing");
+        // Nothing changes the second time.
+        assert!(refresh_episode_status(&mut conn, "2026-12-18").await.unwrap().is_empty());
+
+        // A file goes: its episode is noted as lost and becomes missing (n = 6 aired long ago).
+        sqlx::query("DELETE FROM local_file WHERE shoko_file_id = 106").execute(&mut *conn).await.unwrap();
+        let changes = refresh_episode_status(&mut conn, "2026-12-18").await.unwrap();
+        assert_eq!(changes.iter().map(|change| (change.eid, change.status.as_str())).collect::<Vec<_>>(), [(106, "missing")]);
+        let lost: Vec<i64> = sqlx::query_scalar("SELECT eid FROM episode_lost").fetch_all(&mut *conn).await.unwrap();
+        assert_eq!(lost, [106]);
     }
 }

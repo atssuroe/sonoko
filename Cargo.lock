@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "bcrypt",
@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-clients"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -2258,7 +2258,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-decision"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fancy-regex",
  "serde",
@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-franchise"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-jobs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "serde",
@@ -2290,7 +2290,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-library"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2305,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-mirror"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -2325,7 +2325,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-notify"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -2338,7 +2338,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-parser"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fancy-regex",
  "regex",
@@ -2348,7 +2348,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-prowlarr"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -2361,7 +2361,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-shoko"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -2377,7 +2377,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-sonarr"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reqwest",
  "serde",
@@ -2392,7 +2392,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.1] - 2026-12-18
+
+### Fixed
+
+- **"Database is locked" on large libraries.** Recomputing episode statuses ran a subquery per episode against every
+  file, which took up to 18 seconds on a real library and held SQLite's write lock meanwhile, so scheduled tasks and
+  job lanes timed out. It is now one pass (0.15 s for 60,000 episodes), and two missing indexes are added.
+
+### Changed
+
+- The new anime-themed logo in the app: the header, the sign-in page and the browser icons.
+- The plugin is versioned with the app (0.1.1, no changes of its own).
+
 ## [0.1.0] - 2026-12-17
 
 The first release: Sonoko, and its Shoko companion plugin, as the design bible describes them.
