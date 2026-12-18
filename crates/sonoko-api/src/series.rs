@@ -856,8 +856,10 @@ pub async fn delete_override(State(state): State<AppState>, Path(id): Path<i64>)
 pub struct EpisodeResource {
     pub id: i64,
     pub series_id: i64,
-    /// The entry's position, as in the series' seasons.
+    /// The entry's position, as in the series' seasons. Sonoko never shows it: see `season_title`.
     pub season_number: i64,
+    /// Sonoko: the entry's title, which the UI shows where Sonarr shows a season number.
+    pub season_title: Option<String>,
     pub episode_number: i64,
     pub absolute_episode_number: Option<i64>,
     pub title: Option<String>,
@@ -909,6 +911,7 @@ pub async fn episodes(State(state): State<AppState>, RawQuery(query): RawQuery) 
         }
         None => return Err(ApiError::bad_request("give seriesId or episodeIds")),
     };
+    let facts = state.store.anime_facts().await?;
     let mut out = Vec::new();
     for franchise_id in franchises {
         let entries = state.store.entries(franchise_id).await?;
@@ -921,6 +924,7 @@ pub async fn episodes(State(state): State<AppState>, RawQuery(query): RawQuery) 
                 id: episode.eid,
                 series_id: episode.franchise_id,
                 season_number: position.get(&episode.aid).copied().unwrap_or(0),
+                season_title: facts.get(&episode.aid).map(|anime| anime.title.clone()),
                 episode_number: episode.ep_number,
                 absolute_episode_number: episode.absolute_number,
                 title: episode.title_en.or(episode.title_romaji),

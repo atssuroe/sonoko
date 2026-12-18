@@ -20,11 +20,10 @@ import SelectSeriesModal from 'InteractiveImport/Series/SelectSeriesModal';
 import { ReleaseEpisode, useGrabRelease } from 'InteractiveSearch/useReleases';
 import Language from 'Language/Language';
 import { QualityModel } from 'Quality/Quality';
-import formatSeasonNumbers from 'Season/formatSeasonNumbers';
 import Series from 'Series/Series';
 import { useSingleSeries } from 'Series/useSeries';
 import { useEnabledDownloadClients } from 'Settings/DownloadClients/DownloadClients/useDownloadClients';
-import padNumber from 'Utilities/Number/padNumber';
+import formatEntryEpisode from 'Utilities/Sonoko/formatEntryEpisode';
 import translate from 'Utilities/String/translate';
 import SelectDownloadClientModal from './DownloadClient/SelectDownloadClientModal';
 import OverrideMatchData from './OverrideMatchData';
@@ -90,7 +89,8 @@ function OverrideMatchModalContent(props: OverrideMatchModalContentProps) {
     return episodes.map((episode) => {
       return (
         <div key={episode.id}>
-          {episode.seasonNumber}x{padNumber(episode.episodeNumber, 2)}
+          {/* Sonoko: the entry's title, never its position in the franchise. */}
+          {formatEntryEpisode(episode.seasonTitle, episode.episodeNumber)}
           {series?.seriesType === 'anime' &&
           episode.absoluteEpisodeNumber != null
             ? ` (${episode.absoluteEpisodeNumber})`
@@ -245,13 +245,20 @@ function OverrideMatchModalContent(props: OverrideMatchModalContentProps) {
 
           <DescriptionListItem
             className={styles.item}
-            title={translate('SeasonNumber')}
+            title={translate('Season')}
             data={
               <OverrideMatchData
                 value={
-                  seasonNumbers.length > 1
-                    ? formatSeasonNumbers(seasonNumbers)
-                    : seasonNumbers[0]
+                  // Sonoko: the entries' titles, never their positions in the franchise.
+                  seasonNumbers
+                    .map(
+                      (seasonNumber) =>
+                        series?.seasons.find(
+                          (season) => season.seasonNumber === seasonNumber
+                        )?.title ?? ''
+                    )
+                    .filter(Boolean)
+                    .join(', ')
                 }
                 isDisabled={!series}
                 onPress={onSelectSeasonPress}

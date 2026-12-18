@@ -136,6 +136,11 @@ async fn interactive_search_decides_on_every_result() {
     let subsplease = releases.iter().find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]")).unwrap();
     assert_eq!(subsplease["decision"]["approved"], true, "{subsplease}");
     assert_eq!(subsplease["mappedEpisodeInfo"][0]["id"], 105);
+    // Entries are named, never numbered by their position in the franchise.
+    assert_eq!(subsplease["mappedEpisodeInfo"][0]["seasonTitle"], "Kaiju Gakuen");
+    assert_eq!(subsplease["mappedSeasonTitle"], "Kaiju Gakuen");
+    let episode = api(&state, "GET", "/api/v3/episode?episodeIds=205", None).await.body;
+    assert_eq!(episode[0]["seasonTitle"], "Kaiju Gakuen Ni", "{episode}");
     assert_eq!(subsplease["parsedInfo"]["releaseGroup"], "SubsPlease");
     assert_eq!(subsplease["parsedInfo"]["releaseHash"], "8E3A3B2C");
     assert_eq!(subsplease["parsedInfo"]["quality"]["quality"]["name"], "WEBDL-1080p");

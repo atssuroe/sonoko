@@ -26,6 +26,8 @@ interface Episode extends ModelBase {
   finaleType?: string;
   // Sonoko: AniDB's episode and Shoko's view of its files.
   aid?: number;
+  // Sonoko: the entry's title, shown where Sonarr shows a season number.
+  seasonTitle?: string;
   eid?: number;
   episodeType?: string;
   status?: string;

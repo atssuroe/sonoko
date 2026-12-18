@@ -160,10 +160,7 @@ function MapUnknownContent({
                     onChange={handleCheck}
                   />
                   <span className={styles.name}>
-                    {translate('SeasonNumberToken', {
-                      seasonNumber: episode.seasonNumber,
-                    })}{' '}
-                    · {anidbNumber(episode)}{' '}
+                    {episode.seasonTitle ?? ''} · {anidbNumber(episode)}{' '}
                     {episode.title ? `· ${episode.title}` : ''}
                   </span>
                 </label>

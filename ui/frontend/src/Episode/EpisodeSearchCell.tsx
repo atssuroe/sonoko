@@ -27,7 +27,6 @@ function EpisodeSearchCell({
   episodeEntity,
   seriesId,
   seriesTitle,
-  seasonNumber,
   episodeNumber,
   episodeTitle,
 }: EpisodeSearchCellProps) {
@@ -40,7 +39,8 @@ function EpisodeSearchCell({
   const [isDetailsModalOpen, setDetailsModalOpen, setDetailsModalClosed] =
     useModalOpenState(false);
 
-  const episode = `${seasonNumber}x${padNumber(episodeNumber, 2)}`;
+  // Sonoko: the episode's number alone; the franchise position (seasonNumber) is never shown.
+  const episode = padNumber(episodeNumber, 2);
   const automaticSearchLabel = translate('AutomaticSearchForEpisode', {
     seriesTitle,
     episode,

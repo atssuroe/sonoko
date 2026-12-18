@@ -111,6 +111,7 @@
   "LayoutHelpText": "Entries are listed in their franchise order, hidden ones included. Every change is saved as an override and kept when Shoko or AniDB data changes. Remove an override to undo it.",
   "LayoutModalHeader": "Layout - {title}",
   "LibraryData": "Library data",
+  "MainLine": "Main line",
   "MapSuggestion": "Sonoko's guess from the name ({confidence}% sure) is selected. Check it before mapping.",
   "MapToEpisodes": "Map to episodes",
   "MapToEpisodesFor": "Map to episodes - {title}",

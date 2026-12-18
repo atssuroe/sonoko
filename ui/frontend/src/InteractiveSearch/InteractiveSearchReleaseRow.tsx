@@ -96,6 +96,7 @@ function InteractiveSearchReleaseRow(props: InteractiveSearchReleaseRowProps) {
             sceneMapping={sceneMapping}
             episodeRequested={episodeRequested}
             isDaily={isDaily}
+            mappedEntryTitle={mappedEpisodeInfo[0]?.seasonTitle}
           />
         </div>
 

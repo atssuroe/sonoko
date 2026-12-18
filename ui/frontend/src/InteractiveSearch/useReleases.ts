@@ -37,6 +37,8 @@ export interface ReleaseEpisode {
   episodeNumber: number;
   absoluteEpisodeNumber?: number;
   title: string;
+  // Sonoko: the entry's title, shown in place of the season number.
+  seasonTitle?: string;
 }
 
 export interface Release extends ModelBase {

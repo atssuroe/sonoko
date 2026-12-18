@@ -742,6 +742,8 @@ fn release_resource(loaded: &Loaded, decision: &Decision, wanted: &HashSet<i64>)
                         "id": episode.eid,
                         "episodeFileId": 0,
                         "seasonNumber": entries.get(&episode.aid).map_or(0, |entry| entry.sort_order),
+                        // Sonoko: the entry's title, shown in place of the season number.
+                        "seasonTitle": loaded.titles.get(&episode.aid).and_then(|titles| titles.first()),
                         "episodeNumber": episode.ep_number,
                         "absoluteEpisodeNumber": episode.absolute_number,
                         "title": "",
@@ -817,6 +819,7 @@ fn release_resource(loaded: &Loaded, decision: &Decision, wanted: &HashSet<i64>)
         "languages": languages,
         "mappedSeriesId": mapping.map(|mapping| mapping.franchise_id),
         "mappedSeasonNumber": mapped_season,
+        "mappedSeasonTitle": mapping.and_then(|mapping| loaded.titles.get(&mapping.aid)).and_then(|titles| titles.first()),
         "mappedEpisodeNumbers": mapped_episodes.iter().map(|episode| episode["episodeNumber"].clone()).collect::<Vec<_>>(),
         "mappedAbsoluteEpisodeNumbers": mapped_episodes.iter().filter_map(|episode| episode["absoluteEpisodeNumber"].as_i64()).collect::<Vec<_>>(),
         "mappedEpisodeInfo": mapped_episodes,

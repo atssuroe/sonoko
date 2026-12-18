@@ -67,11 +67,8 @@ function LayoutPreview({ preview }: { preview: FranchisePreview }) {
               }
             >
               <span className={styles.layoutPosition}>
-                {entry.mainLineSeason
-                  ? translate('SeasonNumberToken', {
-                      seasonNumber: entry.mainLineSeason,
-                    })
-                  : '·'}
+                {/* Sonoko: main-line entries are marked, never numbered. */}
+                {entry.mainLineSeason ? '●' : '·'}
               </span>
               <span className={styles.layoutTitle}>
                 {entry.title || `a${entry.aid}`}

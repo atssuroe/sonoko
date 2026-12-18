@@ -22,8 +22,11 @@
   entries that are a season of the franchise's own show (`Overlord III`, `Title 2nd Season`).
 - **Punctuation in search queries.** Titles are searched without punctuation (`Super: Beerus` becomes
   `Super Beerus`, `Re:Zero` becomes `Re Zero`), since indexers match words.
-- **Entry names instead of positions.** The episode window's header reads "Dragon Ball / Dragon Ball Super: Beerus /
-  04" rather than "33x04", and queued season searches name the entry. Search jobs list the queries they sent.
+- **No season numbers.** A franchise's entries are not seasons, so no page shows a season number any more: the
+  franchise page's entries drop "Season N", the episode window reads "Dragon Ball / Dragon Ball Super: Beerus / 04"
+  rather than "33x04", and the queue, history, interactive search, manual grab, unknown-item mapping and queued
+  searches name the entry ("Dragon Ball Super: Beerus · 04"). The layout editor marks main-line entries "Main line".
+  Episodes and releases from the API carry `seasonTitle` for this. Search jobs list the queries they sent.
 
 ## [0.1.2] - 2026-12-18
 

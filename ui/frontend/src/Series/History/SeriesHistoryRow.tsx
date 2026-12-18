@@ -113,6 +113,7 @@ function SeriesHistoryRow({
       <TableRowCell>
         <EpisodeComponent
           seasonNumber={episode.seasonNumber}
+          seasonTitle={episode.seasonTitle}
           episodeNumber={episode.episodeNumber}
           absoluteEpisodeNumber={episode.absoluteEpisodeNumber}
           seriesType={series.seriesType}

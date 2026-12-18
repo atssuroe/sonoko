@@ -168,6 +168,7 @@ function EpisodeDetailsModalContent({
             <span className={styles.scopeEpisode}>
               <SeasonEpisodeNumber
                 seasonNumber={seasonNumber}
+                seasonTitle={episode.seasonTitle}
                 episodeNumber={episodeNumber}
                 absoluteEpisodeNumber={absoluteEpisodeNumber}
                 airDate={airDate}

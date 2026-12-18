@@ -72,7 +72,6 @@ function FranchiseEntry({
     aid,
     kind,
     relationBadge,
-    mainLineSeason,
     airRange,
     anidbEpisodeCount,
     shokoSeriesId,
@@ -293,14 +292,6 @@ function FranchiseEntry({
             </div>
 
             <div className={styles.subtitle}>
-              {mainLineSeason ? (
-                <span>
-                  {translate('SeasonNumberToken', {
-                    seasonNumber: mainLineSeason,
-                  })}
-                </span>
-              ) : null}
-
               {airRangeText ? <span>{airRangeText}</span> : null}
 
               {anidbEpisodeCount ? (

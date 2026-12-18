@@ -1,8 +1,8 @@
 import React from 'react';
 import Episode from 'Episode/Episode';
 import SeasonEpisodeNumber from 'Episode/SeasonEpisodeNumber';
-import formatSeasonNumbers from 'Season/formatSeasonNumbers';
 import Series from 'Series/Series';
+import formatEntryEpisode from 'Utilities/Sonoko/formatEntryEpisode';
 
 interface EpisodeCellContentProps {
   episodes: Episode[];
@@ -21,8 +21,15 @@ export default function EpisodeCellContent({
     return '-';
   }
 
+  // Sonoko: a whole entry is named by its title, never by its position in the franchise.
   if (isFullSeason && seasonNumbers.length) {
-    return formatSeasonNumbers(seasonNumbers);
+    const titles = [
+      ...new Set(
+        episodes.map((episode) => episode.seasonTitle).filter(Boolean)
+      ),
+    ];
+
+    return titles.length ? titles.join(', ') : '-';
   }
 
   if (episodes.length === 1) {
@@ -31,6 +38,7 @@ export default function EpisodeCellContent({
     return (
       <SeasonEpisodeNumber
         seasonNumber={episode.seasonNumber}
+        seasonTitle={episode.seasonTitle}
         episodeNumber={episode.episodeNumber}
         absoluteEpisodeNumber={episode.absoluteEpisodeNumber}
         seriesType={series?.seriesType}
@@ -46,31 +54,20 @@ export default function EpisodeCellContent({
   const firstEpisode = episodes[0];
   const lastEpisode = episodes[episodes.length - 1];
 
-  return (
-    <>
-      <SeasonEpisodeNumber
-        seasonNumber={firstEpisode.seasonNumber}
-        episodeNumber={firstEpisode.episodeNumber}
-        absoluteEpisodeNumber={firstEpisode.absoluteEpisodeNumber}
-        seriesType={series?.seriesType}
-        alternateTitles={series?.alternateTitles}
-        sceneSeasonNumber={firstEpisode.sceneSeasonNumber}
-        sceneEpisodeNumber={firstEpisode.sceneEpisodeNumber}
-        sceneAbsoluteEpisodeNumber={firstEpisode.sceneAbsoluteEpisodeNumber}
-        unverifiedSceneNumbering={firstEpisode.unverifiedSceneNumbering}
-      />
-      {' - '}
-      <SeasonEpisodeNumber
-        seasonNumber={lastEpisode.seasonNumber}
-        episodeNumber={lastEpisode.episodeNumber}
-        absoluteEpisodeNumber={lastEpisode.absoluteEpisodeNumber}
-        seriesType={series?.seriesType}
-        alternateTitles={series?.alternateTitles}
-        sceneSeasonNumber={lastEpisode.sceneSeasonNumber}
-        sceneEpisodeNumber={lastEpisode.sceneEpisodeNumber}
-        sceneAbsoluteEpisodeNumber={lastEpisode.sceneAbsoluteEpisodeNumber}
-        unverifiedSceneNumbering={lastEpisode.unverifiedSceneNumbering}
-      />
-    </>
-  );
+  // Sonoko: one entry's range ("Title · 01-12"), or each end named when they differ.
+  if (firstEpisode.seasonTitle === lastEpisode.seasonTitle) {
+    return formatEntryEpisode(
+      firstEpisode.seasonTitle,
+      firstEpisode.episodeNumber,
+      lastEpisode.episodeNumber
+    );
+  }
+
+  return `${formatEntryEpisode(
+    firstEpisode.seasonTitle,
+    firstEpisode.episodeNumber
+  )} - ${formatEntryEpisode(
+    lastEpisode.seasonTitle,
+    lastEpisode.episodeNumber
+  )}`;
 }

@@ -7,6 +7,7 @@ import Icon from 'Components/Icon';
 import Popover from 'Components/Tooltip/Popover';
 import { icons, tooltipPositions } from 'Helpers/Props';
 import formatSeasonNumbers from 'Season/formatSeasonNumbers';
+import formatEntryEpisode from 'Utilities/Sonoko/formatEntryEpisode';
 import translate from 'Utilities/String/translate';
 import styles from './ReleaseSceneIndicator.module.css';
 
@@ -61,6 +62,9 @@ interface ReleaseSceneIndicatorProps {
   };
   episodeRequested: boolean;
   isDaily: boolean;
+  // Sonoko: the mapped entry's title. Its position in the franchise is not a season the release could name, so the
+  // two are not compared and the mapping is shown by title.
+  mappedEntryTitle?: string;
 }
 
 function ReleaseSceneIndicator(props: ReleaseSceneIndicatorProps) {
@@ -75,6 +79,7 @@ function ReleaseSceneIndicator(props: ReleaseSceneIndicatorProps) {
     sceneMapping = {},
     episodeRequested,
     isDaily,
+    mappedEntryTitle,
   } = props;
 
   const { sceneOrigin, title, comment } = sceneMapping;
@@ -83,7 +88,9 @@ function ReleaseSceneIndicator(props: ReleaseSceneIndicatorProps) {
     return null;
   }
 
-  let mappingDifferent = !_.isEqual(sceneSeasonNumbers, seasonNumbers);
+  let mappingDifferent =
+    mappedEntryTitle === undefined &&
+    !_.isEqual(sceneSeasonNumbers, seasonNumbers);
 
   if (sceneEpisodeNumbers !== undefined) {
     mappingDifferent =
@@ -103,11 +110,22 @@ function ReleaseSceneIndicator(props: ReleaseSceneIndicatorProps) {
     sceneEpisodeNumbers,
     sceneAbsoluteEpisodeNumbers
   );
-  const mappedNumber = formatReleaseNumber(
-    seasonNumbers,
-    episodeNumbers,
-    absoluteEpisodeNumbers
-  );
+  let mappedNumber: string | number | null | undefined = mappedEntryTitle;
+
+  if (mappedEntryTitle === undefined) {
+    mappedNumber = formatReleaseNumber(
+      seasonNumbers,
+      episodeNumbers,
+      absoluteEpisodeNumbers
+    );
+  } else if (episodeNumbers && episodeNumbers.length) {
+    mappedNumber = formatEntryEpisode(
+      mappedEntryTitle,
+      episodeNumbers[0],
+      episodeNumbers[episodeNumbers.length - 1]
+    );
+  }
+
   const messages = [];
 
   const isMixed = sceneOrigin === 'mixed';

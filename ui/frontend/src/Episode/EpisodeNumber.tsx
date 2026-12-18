@@ -39,6 +39,8 @@ export interface EpisodeNumberProps {
   alternateTitles?: AlternateTitle[];
   seriesType?: SeriesType;
   showSeasonNumber?: boolean;
+  // Sonoko: the entry's title, shown in place of the season number.
+  seasonTitle?: string;
 }
 
 function EpisodeNumber(props: EpisodeNumberProps) {
@@ -54,6 +56,7 @@ function EpisodeNumber(props: EpisodeNumberProps) {
     alternateTitles: seriesAlternateTitles = [],
     seriesType,
     showSeasonNumber = false,
+    seasonTitle,
   } = props;
 
   const alternateTitles = filterAlternateTitles(
@@ -82,12 +85,12 @@ function EpisodeNumber(props: EpisodeNumberProps) {
         <Popover
           anchor={
             <span>
-              {showSeasonNumber && seasonNumber != null && (
+              {showSeasonNumber && seasonTitle ? (
                 <>
-                  {seasonNumber}
-                  <span className={styles.separator}>x</span>
+                  {seasonTitle}
+                  <span className={styles.separator}> · </span>
                 </>
-              )}
+              ) : null}
 
               {showSeasonNumber ? padNumber(episodeNumber, 2) : episodeNumber}
 
@@ -114,12 +117,13 @@ function EpisodeNumber(props: EpisodeNumberProps) {
         />
       ) : (
         <span>
-          {showSeasonNumber && seasonNumber != null && (
+          {/* Sonoko: the entry's title, never its position in the franchise. */}
+          {showSeasonNumber && seasonTitle ? (
             <>
-              {seasonNumber}
-              <span className={styles.separator}>x</span>
+              {seasonTitle}
+              <span className={styles.separator}> · </span>
             </>
-          )}
+          ) : null}
 
           {showSeasonNumber ? padNumber(episodeNumber, 2) : episodeNumber}
 

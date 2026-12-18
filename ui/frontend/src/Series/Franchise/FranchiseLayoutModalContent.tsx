@@ -265,7 +265,8 @@ function EntryRow({
           {kindLabel ? <Label kind={kinds.INFO}>{kindLabel}</Label> : null}
           {mainLineSeason ? (
             <Label kind={kinds.PRIMARY}>
-              {translate('SeasonNumberToken', { seasonNumber: mainLineSeason })}
+              {/* Sonoko: on the main line; its position there is never shown. */}
+              {translate('MainLine')}
             </Label>
           ) : null}
           {relationLabel ? <Label>{relationLabel}</Label> : null}
