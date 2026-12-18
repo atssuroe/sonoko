@@ -73,6 +73,7 @@ function EpisodeDetailsModalContent({
     monitored: seriesMonitored,
     seriesType,
     runtime,
+    seasons,
   } = useSingleSeries(seriesId) as Series;
 
   const episode = useEpisode(episodeId, episodeEntity) as Episode;
@@ -84,7 +85,17 @@ function EpisodeDetailsModalContent({
     absoluteEpisodeNumber,
     airDate,
     monitored,
+    aid,
+    episodeType,
   } = episode;
+
+  // Sonoko: a season is an AniDB entry, so the header names the entry (Dragon Ball / Dragon Ball Super: Beerus / 04)
+  // rather than its position in the franchise (33x04).
+  const entryTitle = seasons?.find(
+    (season) =>
+      (aid !== undefined && season.aid === aid) ||
+      (aid === undefined && season.seasonNumber === seasonNumber)
+  )?.title;
 
   const { toggleEpisodesMonitored, isToggling } = useToggleEpisodesMonitored(
     getQueryKey(episodeEntity)!
@@ -142,15 +153,28 @@ function EpisodeDetailsModalContent({
 
           <span className={styles.scopeSeparator}>/</span>
 
-          <span className={styles.scopeEpisode}>
-            <SeasonEpisodeNumber
-              seasonNumber={seasonNumber}
-              episodeNumber={episodeNumber}
-              absoluteEpisodeNumber={absoluteEpisodeNumber}
-              airDate={airDate}
-              seriesType={seriesType}
-            />
-          </span>
+          {entryTitle ? (
+            <>
+              <span className={styles.scopeEpisode}>{entryTitle}</span>
+
+              <span className={styles.scopeSeparator}>/</span>
+
+              <span className={styles.scopeEpisode}>
+                {episodeType === 'special' ? 'S' : ''}
+                {episodeNumber.toString().padStart(2, '0')}
+              </span>
+            </>
+          ) : (
+            <span className={styles.scopeEpisode}>
+              <SeasonEpisodeNumber
+                seasonNumber={seasonNumber}
+                episodeNumber={episodeNumber}
+                absoluteEpisodeNumber={absoluteEpisodeNumber}
+                airDate={airDate}
+                seriesType={seriesType}
+              />
+            </span>
+          )}
         </div>
 
         <div className={styles.episodeTitle}>{episodeTitle}</div>

@@ -51,9 +51,13 @@ export default function QueuedTaskRowNameCell(
         {'seasonNumber' in body && body.seasonNumber ? (
           <span>
             {' '}
-            {translate('SeasonNumberToken', {
-              seasonNumber: body.seasonNumber,
-            })}
+            {/* Sonoko: a season is an AniDB entry; name it rather than its position in the franchise. */}
+            {sortedSeries[0]?.seasons?.find(
+              (season) => season.seasonNumber === body.seasonNumber
+            )?.title ??
+              translate('SeasonNumberToken', {
+                seasonNumber: body.seasonNumber,
+              })}
           </span>
         ) : null}
       </span>

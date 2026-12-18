@@ -33,19 +33,76 @@ fn pad(number: i32, count: usize) -> String {
     if count >= 100 { format!("{number:03}") } else { format!("{number:02}") }
 }
 
+/// A title as indexers search it: punctuation becomes a space (`Dragon Ball Super: Beerus` → `Dragon Ball Super
+/// Beerus`, `Re:Zero` → `Re Zero`), apostrophes and degree signs go (`Gintama'` → `Gintama`), and dashes inside words
+/// and `&` stay. Indexers match words, and `Super:` is not the word `Super`.
+pub fn search_title(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    for c in title.chars() {
+        if c.is_alphanumeric() || c == '&' || c == '-' {
+            out.push(c);
+        } else if matches!(c, '\'' | '’' | '`' | '°') {
+            continue;
+        } else {
+            out.push(' ');
+        }
+    }
+    out.split_whitespace().map(|word| word.trim_matches('-')).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// Whether an entry's title is the franchise's title plus a season marker (`Kaiju Gakuen Ni`, `Title 2nd Season`,
+/// `Title Season 3 Part 2`). Only then do groups number it on from the franchise (absolute numbers, `S2` tags): an
+/// entry with a name of its own (`Dragon Ball Super: Beerus` in `Dragon Ball`) is numbered on its own.
+fn continues_franchise(franchise: &str, entry_titles: &[String]) -> bool {
+    let franchise = search_title(franchise).to_lowercase();
+    if franchise.is_empty() {
+        return false;
+    }
+    let marker = |word: &str| {
+        const WORDS: [&str; 12] = ["season", "part", "cour", "final", "the", "second", "third", "fourth", "fifth", "sixth", "ni", "san"];
+        const ROMAN: [&str; 9] = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+        let ordinal = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        WORDS.contains(&word)
+            || ROMAN.contains(&word)
+            || word.chars().all(|c| c.is_ascii_digit())
+            || (!ordinal.is_empty()
+                && ordinal.chars().all(|c| c.is_ascii_digit())
+                && ["st", "nd", "rd", "th"].contains(&&word[ordinal.len()..]))
+            || (word.starts_with('s') && word.len() > 1 && word[1..].chars().all(|c| c.is_ascii_digit()))
+    };
+    entry_titles.iter().take(4).any(|title| {
+        let title = search_title(title).to_lowercase();
+        title
+            .strip_prefix(&franchise)
+            .filter(|rest| rest.is_empty() || rest.starts_with(' '))
+            .is_some_and(|rest| rest.split_whitespace().all(marker))
+    })
+}
+
 /// The queries for a target, most useful first, at most `max`.
 pub fn build_queries(target: &SearchTarget, max: usize) -> Vec<String> {
+    let cleaned: Vec<String> = target
+        .aliases
+        .iter()
+        .take(1)
+        .chain(target.entry_titles.iter().take(4))
+        .chain(target.aliases.iter().skip(1))
+        .map(|title| search_title(title))
+        .collect();
     let mut titles: Vec<&str> = Vec::new();
-    for title in target.aliases.iter().take(1).chain(target.entry_titles.iter().take(4)).chain(target.aliases.iter().skip(1)) {
-        let title = title.trim();
+    for title in &cleaned {
         if !title.is_empty() && !titles.iter().any(|have| have.eq_ignore_ascii_case(title)) {
             titles.push(title);
         }
     }
-    if titles.is_empty() && !target.franchise_title.trim().is_empty() {
-        titles.push(target.franchise_title.trim());
+    let franchise_clean = search_title(&target.franchise_title);
+    let franchise = franchise_clean.as_str();
+    if titles.is_empty() && !franchise.is_empty() {
+        titles.push(franchise);
     }
-    let franchise = target.franchise_title.trim();
+    // Franchise-wide numbering (absolute numbers, season tags, the franchise's specials) only for entries that are a
+    // season of the franchise's own show, or with no titles of their own.
+    let continues = target.entry_titles.is_empty() || continues_franchise(&target.franchise_title, &target.entry_titles);
     let mut out: Vec<String> = Vec::new();
     let mut push = |query: String| {
         let query = query.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -67,7 +124,7 @@ pub fn build_queries(target: &SearchTarget, max: usize) -> Vec<String> {
             }
             push(format!("{title} {word}"));
         }
-        if !special_entry && franchise != titles.first().copied().unwrap_or("") {
+        if !special_entry && continues && !franchise.eq_ignore_ascii_case(titles.first().copied().unwrap_or("")) {
             push(format!("{franchise} {word}"));
         }
     } else if target.episodes.len() == 1 && !target.want_batch {
@@ -75,7 +132,7 @@ pub fn build_queries(target: &SearchTarget, max: usize) -> Vec<String> {
         for title in titles.iter().take(3) {
             push(format!("{title} {}", pad(number, target.entry_episode_count)));
         }
-        if let Some(season) = target.season_number.filter(|season| *season > 1) {
+        if let Some(season) = target.season_number.filter(|season| *season > 1 && continues) {
             if let Some(absolute) = absolute.filter(|absolute| *absolute != number) {
                 push(format!("{franchise} {}", pad(absolute, target.entry_episode_count.max(usize::try_from(absolute).unwrap_or(0)))));
             }
@@ -145,5 +202,46 @@ mod tests {
         let wide =
             build_queries(&SearchTarget { entry_episode_count: 150, episodes: vec![(105, None)], season_number: Some(1), ..target() }, 2);
         assert_eq!(wide, ["Kaiju Gakuen Ni 105", "Monster School 2 105"]);
+    }
+
+    #[test]
+    fn titles_lose_their_punctuation() {
+        assert_eq!(search_title("Dragon Ball Super: Beerus"), "Dragon Ball Super Beerus");
+        assert_eq!(search_title("Re:Zero kara Hajimeru Isekai Seikatsu"), "Re Zero kara Hajimeru Isekai Seikatsu");
+        assert_eq!(search_title("Gintama'"), "Gintama");
+        assert_eq!(search_title("Kaguya-sama wa Kokurasetai? (2020)"), "Kaguya-sama wa Kokurasetai 2020");
+        assert_eq!(search_title("Steins;Gate 0 - "), "Steins Gate 0");
+    }
+
+    #[test]
+    fn an_entry_with_its_own_name_is_searched_by_it_alone() {
+        let beerus = SearchTarget {
+            franchise_title: "Dragon Ball".into(),
+            entry_titles: vec!["Dragon Ball Super: Beerus".into(), "Dragon Ball Super Beerus".into()],
+            entry_kind: "tv".into(),
+            season_number: Some(33),
+            entry_episode_count: 12,
+            episodes: vec![(4, Some(812))],
+            season_tags: true,
+            ..SearchTarget::default()
+        };
+        assert_eq!(build_queries(&beerus, MAX_QUERIES), ["Dragon Ball Super Beerus 04"]);
+        let whole = build_queries(
+            &SearchTarget { episodes: (1..=12).map(|n| (n, None)).collect(), want_batch: true, ..beerus.clone() },
+            MAX_QUERIES,
+        );
+        assert_eq!(whole, ["Dragon Ball Super Beerus batch", "Dragon Ball Super Beerus 01-12", "Dragon Ball Super Beerus"]);
+        let specials = build_queries(&SearchTarget { specials: true, ..beerus }, MAX_QUERIES);
+        assert_eq!(specials, ["Dragon Ball Super Beerus special"]);
+    }
+
+    #[test]
+    fn seasons_of_one_show_keep_franchise_numbering() {
+        assert!(continues_franchise("Shingeki no Kyojin", &["Shingeki no Kyojin Season 3 Part 2".into()]));
+        assert!(continues_franchise("Boku no Hero Academia", &["Boku no Hero Academia 2nd Season".into()]));
+        assert!(continues_franchise("Gintama", &["Gintama'".into()]));
+        assert!(continues_franchise("Overlord", &["Overlord III".into()]));
+        assert!(!continues_franchise("Naruto", &["Naruto: Shippuuden".into()]));
+        assert!(!continues_franchise("Dragon Ball", &["Dragon Ball Z".into()]));
     }
 }

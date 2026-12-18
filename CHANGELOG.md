@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Searching an entry with its own name.** An entry such as "Dragon Ball Super: Beerus" in the Dragon Ball franchise
+  is now searched by its own title only (`Dragon Ball Super Beerus 04`). Before, Sonoko also searched franchise-wide
+  numbers like `Dragon Ball S33 04` and an absolute number counted from the first Dragon Ball. Those are kept only for
+  entries that are a season of the franchise's own show (`Overlord III`, `Title 2nd Season`).
+- **Punctuation in search queries.** Titles are searched without punctuation (`Super: Beerus` becomes
+  `Super Beerus`, `Re:Zero` becomes `Re Zero`), since indexers match words.
+- **Entry names instead of positions.** The episode window's header reads "Dragon Ball / Dragon Ball Super: Beerus /
+  04" rather than "33x04", and queued season searches name the entry. Search jobs list the queries they sent.
+
 ## [0.1.2] - 2026-12-18
 
 ### Fixed

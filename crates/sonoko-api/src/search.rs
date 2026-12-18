@@ -694,6 +694,14 @@ pub(crate) async fn grab_best(
     (grabbed, failures, accepted)
 }
 
+/// The queries, quoted, for a job's message.
+fn quoted(queries: &[String]) -> String {
+    if queries.is_empty() {
+        return "no queries".into();
+    }
+    queries.iter().map(|query| format!("'{query}'")).collect::<Vec<_>>().join(", ")
+}
+
 /// Runs an automatic search job and records what it would grab.
 pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
     let searched = search(state, scope, true).await.map_err(|error| JobError::Fail(error.message()))?;
@@ -706,10 +714,9 @@ pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
     let rejected = searched.decisions.len() - searched.decisions.iter().filter(|decision| decision.approved()).count();
     if accepted == 0 {
         return Ok(format!(
-            "Searched {} episode(s) with {} quer{}: {} release(s) found, none accepted",
+            "Searched {} episode(s) with {}: {} release(s) found, none accepted",
             searched.wanted.len(),
-            searched.queries.len(),
-            if searched.queries.len() == 1 { "y" } else { "ies" },
+            quoted(&searched.queries),
             searched.decisions.len()
         ));
     }
@@ -718,8 +725,9 @@ pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
         return Err(JobError::Fail(format!("Could not grab: {}", failures.join("; "))));
     }
     let mut message = format!(
-        "Searched {} episode(s): grabbed {} ({rejected} rejected)",
+        "Searched {} episode(s) with {}: grabbed {} ({rejected} rejected)",
         searched.wanted.len(),
+        quoted(&searched.queries),
         grabbed.iter().map(|title| format!("'{title}'")).collect::<Vec<_>>().join(", ")
     );
     if !failures.is_empty() {
