@@ -77,6 +77,102 @@ impl<T: Clone> SearchCache<T> {
 /// Anime Tosho's results by lookup.
 pub type ToshoCache = SearchCache<sonoko_tosho::ToshoEntry>;
 
+/// How many releases one search checks the audio tracks of.
+const AUDIO_CHECKS: usize = 15;
+/// How long a release's known audio tracks are kept, and how long "not known yet" is.
+const AUDIO_KNOWN_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+const AUDIO_UNKNOWN_FOR: Duration = Duration::from_secs(60 * 60);
+
+/// When a torrent's audio tracks were read, and what was known.
+type KnownAudio = (Instant, Option<Vec<String>>);
+
+/// Releases' audio-track languages from Anime Tosho, by torrent.
+#[derive(Clone, Default)]
+pub struct AudioCache {
+    inner: Arc<Mutex<HashMap<sonoko_tosho::TorrentLookup, KnownAudio>>>,
+}
+
+impl AudioCache {
+    fn get(&self, lookup: &sonoko_tosho::TorrentLookup) -> Option<Option<Vec<String>>> {
+        let mut inner = self.inner.lock().expect("audio cache lock");
+        inner.retain(|_, (at, known)| at.elapsed() < if known.is_some() { AUDIO_KNOWN_FOR } else { AUDIO_UNKNOWN_FOR });
+        inner.get(lookup).map(|(_, known)| known.clone())
+    }
+
+    fn put(&self, lookup: sonoko_tosho::TorrentLookup, known: Option<Vec<String>>) {
+        self.inner.lock().expect("audio cache lock").insert(lookup, (Instant::now(), known));
+    }
+}
+
+/// How Anime Tosho knows a release: its own ID for its own results, else the torrent's info hash.
+fn torrent_lookup(release: &ReleaseInfo) -> Option<sonoko_tosho::TorrentLookup> {
+    if let Some(id) = release.guid.strip_prefix("animetosho:").and_then(|rest| rest.split(':').next()).and_then(|id| id.parse().ok()) {
+        return Some(sonoko_tosho::TorrentLookup::Id(id));
+    }
+    let hash = release.info_hash.as_deref()?.trim();
+    (hash.len() == 40 && hash.chars().all(|c| c.is_ascii_hexdigit())).then(|| sonoko_tosho::TorrentLookup::Hash(hash.to_lowercase()))
+}
+
+/// Layer two of the audio rule: for releases Sonoko would take but for their audio (or would take outright), in
+/// franchises with an audio rule, reads the audio tracks of their files from Anime Tosho's MediaInfo and decides
+/// again with them. The best few only, four at a time; a release Anime Tosho does not know (or has not processed
+/// yet), or a failed lookup, keeps the decision its name gave.
+pub(crate) async fn check_audio(state: &AppState, loaded: &Loaded, decisions: &mut [Decision]) {
+    use futures_util::StreamExt;
+    if !loaded.settings.verify_audio {
+        return;
+    }
+    const AUDIO_CODES: [&str; 4] = ["englishAudioMissing", "englishDubOnly", "audioTracksWithoutEnglish", "audioTracksWithoutJapanese"];
+    let mut picks = Vec::new();
+    for (index, decision) in decisions.iter().enumerate() {
+        let Some(mapping) = decision.mapping.as_ref() else { continue };
+        let wants_audio =
+            loaded.context.rules.get(&mapping.franchise_id).is_some_and(|rules| rules.audio != sonoko_decision::language::AudioRule::Any);
+        if !wants_audio || decision.release.audio_languages.is_some() {
+            continue;
+        }
+        if !decision.rejections.iter().all(|rejection| AUDIO_CODES.contains(&rejection.code)) {
+            continue;
+        }
+        let Some(lookup) = torrent_lookup(&decision.release) else { continue };
+        picks.push((index, lookup));
+        if picks.len() == AUDIO_CHECKS {
+            break;
+        }
+    }
+    if picks.is_empty() {
+        return;
+    }
+    let Ok(client) = tosho_client(&loaded.settings.tosho_url) else { return };
+    let client = &client;
+    let found: Vec<(usize, Option<Vec<String>>)> = futures_util::stream::iter(picks)
+        .map(|(index, lookup)| async move {
+            if let Some(known) = state.audio_cache.get(&lookup) {
+                return (index, known);
+            }
+            match client.torrent(&lookup).await {
+                Ok(torrent) => {
+                    let known = torrent.and_then(|torrent| torrent.audio_languages());
+                    state.audio_cache.put(lookup, known.clone());
+                    (index, known)
+                }
+                Err(error) => {
+                    tracing::debug!(%error, "could not read a release's audio tracks from Anime Tosho");
+                    (index, None)
+                }
+            }
+        })
+        .buffer_unordered(4)
+        .collect()
+        .await;
+    for (index, known) in found {
+        let Some(languages) = known else { continue };
+        let mut release = decisions[index].release.clone();
+        release.audio_languages = Some(languages);
+        decisions[index] = sonoko_decision::decide::decide(&loaded.context, release);
+    }
+}
+
 /// Search and decision settings (Settings → Indexers → Options).
 #[derive(Debug, Clone)]
 struct Settings {
@@ -92,6 +188,10 @@ struct Settings {
     audio_language: sonoko_decision::language::AudioRule,
     dub_terms: Vec<String>,
     dub_groups: Vec<String>,
+    /// Check audio tracks with Anime Tosho before taking a release (for franchises with an audio rule).
+    verify_audio: bool,
+    /// Anime Tosho's feed, for those checks (whether or not it is searched).
+    tosho_url: String,
 }
 
 /// Anime Tosho, when turned on.
@@ -133,6 +233,13 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
         audio_language: sonoko_decision::language::AudioRule::parse(section["audioLanguage"].as_str().unwrap_or("any")),
         dub_terms: strings(&section["dubTerms"]),
         dub_groups: strings(&section["dubGroups"]),
+        verify_audio: section["verifyAudioTracks"].as_bool().unwrap_or(true),
+        tosho_url: section["animeToshoUrl"]
+            .as_str()
+            .filter(|url| !url.trim().is_empty())
+            .unwrap_or(sonoko_tosho::DEFAULT_URL)
+            .trim()
+            .to_string(),
         tosho: section["animeToshoEnabled"].as_bool().unwrap_or(false).then(|| ToshoSettings {
             url: section["animeToshoUrl"]
                 .as_str()
@@ -488,6 +595,7 @@ pub(crate) fn release_info(candidate: ReleaseCandidate, priorities: &HashMap<i64
         indexer_flags: 0,
         anidb_aid: None,
         anidb_eid: None,
+        audio_languages: None,
     }
 }
 
@@ -576,6 +684,7 @@ fn tosho_releases(entry: &sonoko_tosho::ToshoEntry, settings: &ToshoSettings, no
         indexer_flags: 0,
         anidb_aid: entry.anidb_aid,
         anidb_eid: entry.anidb_eid,
+        audio_languages: None,
     };
     let mut out = Vec::new();
     if settings.torrent && (entry.torrent_url.is_some() || entry.magnet_uri.is_some()) {
@@ -709,6 +818,7 @@ pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<S
             });
         }
     }
+    check_audio(state, &loaded, &mut decisions).await;
     sort_best(&loaded.context, &mut decisions);
     // Any of them can be grabbed by guid for the next 30 minutes.
     state.releases.remember(&decisions);
@@ -875,6 +985,8 @@ fn release_resource(loaded: &Loaded, decision: &Decision, wanted: &HashSet<i64>)
         // Sonoko: mapping confidence; below the automatic-grab threshold the UI marks the release uncertain.
         "mappingConfidence": mapping.map(|mapping| mapping.confidence),
         "uncertain": decision.uncertain,
+        // Sonoko: its audio tracks' languages, when read from the files (Anime Tosho's MediaInfo).
+        "audioLanguages": decision.release.audio_languages,
     })
 }
 

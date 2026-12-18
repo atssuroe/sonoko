@@ -87,6 +87,7 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
             });
         }
     }
+    crate::search::check_audio(state, &loaded, &mut decisions).await;
     sort_best(&loaded.context, &mut decisions);
     state.releases.remember(&decisions);
     let (grabbed, failures, accepted) = crate::search::grab_best(state, &decisions, &wanted, "rss").await;

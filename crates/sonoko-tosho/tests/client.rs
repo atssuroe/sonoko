@@ -69,3 +69,49 @@ async fn a_network_failure_says_why() {
     assert!(error.to_lowercase().contains("connect"), "the cause is given: {error}");
     assert!(!error.contains("127.0.0.1:1/json"), "no URL: {error}");
 }
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(format!("{}/../../fixtures/animetosho/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+#[test]
+fn audio_tracks_come_from_the_mediainfo_report() {
+    let torrent: sonoko_tosho::ToshoTorrent = serde_json::from_str(&fixture("torrent-dual-audio.json")).unwrap();
+    assert_eq!(torrent.audio_languages(), Some(vec!["japanese".to_string(), "english".to_string()]), "subtitle tracks are not audio");
+    let report = "General\nFormat : Matroska\n\nAudio\nFormat : AAC\n\nAudio #2\nLanguage : Japanese\n";
+    assert_eq!(sonoko_tosho::audio_languages(report), ["unknown", "japanese"]);
+    let unprocessed = sonoko_tosho::ToshoTorrent { id: 1, files: vec![] };
+    assert_eq!(unprocessed.audio_languages(), None, "nothing known yet");
+}
+
+#[tokio::test]
+async fn a_torrent_is_found_by_hash_or_id() {
+    use sonoko_tosho::TorrentLookup;
+    let server = MockServer::start().await;
+    let body: serde_json::Value = serde_json::from_str(&fixture("torrent-dual-audio.json")).unwrap();
+    Mock::given(method("GET"))
+        .and(path("/json"))
+        .and(query_param("show", "torrent"))
+        .and(query_param("btih", "e17f9f5ed85cef2dfb164eed9fc633192288b910"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body.clone()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/json"))
+        .and(query_param("id", "712404"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/json"))
+        .and(query_param("show", "torrent"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "error": "Requested torrent not found" })))
+        .mount(&server)
+        .await;
+    let client = ToshoClient::new(server.uri().parse().unwrap()).unwrap();
+    let by_hash = client.torrent(&TorrentLookup::Hash("E17F9F5ED85CEF2DFB164EED9FC633192288B910".into())).await.unwrap().unwrap();
+    assert_eq!(by_hash.id, 712404);
+    assert!(by_hash.audio_languages().unwrap().contains(&"english".to_string()));
+    assert!(client.torrent(&TorrentLookup::Id(712404)).await.unwrap().is_some());
+    assert!(client.torrent(&TorrentLookup::Hash("00".repeat(20))).await.unwrap().is_none());
+}

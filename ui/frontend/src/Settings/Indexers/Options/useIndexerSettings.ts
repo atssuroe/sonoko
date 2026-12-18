@@ -22,6 +22,7 @@ export interface IndexerSettingsModel {
   audioLanguage: string;
   dubTerms: string[];
   dubGroups: string[];
+  verifyAudioTracks: boolean;
   researchOnDelete: boolean;
 }
 

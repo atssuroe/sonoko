@@ -187,6 +187,108 @@ impl ToshoClient {
     }
 }
 
+/// How to find one torrent's details: by Anime Tosho's own ID, or by its BitTorrent info hash (any torrent Anime Tosho
+/// mirrors, whichever indexer found it).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TorrentLookup {
+    Id(i64),
+    Hash(String),
+}
+
+/// One file of a torrent, with Anime Tosho's MediaInfo report once it has processed it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ToshoFile {
+    pub filename: String,
+    #[serde(default)]
+    pub info: Option<ToshoFileInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ToshoFileInfo {
+    #[serde(default)]
+    pub mediainfo: Option<String>,
+}
+
+/// A torrent's details: its files.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ToshoTorrent {
+    pub id: i64,
+    #[serde(default)]
+    pub files: Vec<ToshoFile>,
+}
+
+const VIDEO: [&str; 6] = [".mkv", ".mp4", ".avi", ".m4v", ".ts", ".webm"];
+
+impl ToshoTorrent {
+    /// The languages of the audio tracks of its video files, lower case and without region (`english`,
+    /// `japanese`), each once. `None` when no video file has a MediaInfo report yet, so nothing is known; a track
+    /// with no language counts as `unknown`.
+    pub fn audio_languages(&self) -> Option<Vec<String>> {
+        let mut known = false;
+        let mut out: Vec<String> = Vec::new();
+        for file in &self.files {
+            let name = file.filename.to_lowercase();
+            if !VIDEO.iter().any(|extension| name.ends_with(extension)) {
+                continue;
+            }
+            let Some(report) = file.info.as_ref().and_then(|info| info.mediainfo.as_deref()) else { continue };
+            known = true;
+            for language in audio_languages(report) {
+                if !out.contains(&language) {
+                    out.push(language);
+                }
+            }
+        }
+        known.then_some(out)
+    }
+}
+
+/// The audio tracks' languages in a MediaInfo text report: each `Audio` section's `Language` line, lower case and
+/// without its region (`English (US)` is `english`), or `unknown` for a track with none.
+pub fn audio_languages(report: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for section in report.replace("\r\n", "\n").split("\n\n") {
+        let mut lines = section.lines();
+        let Some(head) = lines.next() else { continue };
+        if !(head.trim() == "Audio" || head.trim().starts_with("Audio #")) {
+            continue;
+        }
+        let language = lines
+            .filter_map(|line| line.split_once(':'))
+            .find(|(key, _)| key.trim() == "Language")
+            .map(|(_, value)| value.split('(').next().unwrap_or(value).trim().to_lowercase())
+            .filter(|language| !language.is_empty())
+            .unwrap_or_else(|| "unknown".to_string());
+        out.push(language);
+    }
+    out
+}
+
+impl ToshoClient {
+    /// One torrent's details, or `None` when Anime Tosho does not have it.
+    pub async fn torrent(&self, lookup: &TorrentLookup) -> Result<Option<ToshoTorrent>, ToshoError> {
+        let mut url = self.base.join("json")?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("show", "torrent");
+            match lookup {
+                TorrentLookup::Id(id) => pairs.append_pair("id", &id.to_string()),
+                TorrentLookup::Hash(hash) => pairs.append_pair("btih", &hash.to_lowercase()),
+            };
+        }
+        let response = self.http.get(url).send().await?;
+        let status = response.status();
+        if status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(ToshoError::Status { status: status.as_u16(), route: "json (torrent)".into() });
+        }
+        let bytes = response.bytes().await?;
+        serde_json::from_slice(&bytes).map(Some).map_err(|source| ToshoError::Decode { route: "json (torrent)".into(), source })
+    }
+}
+
 /// A transport error with its causes (`error sending request: dns error: …`): reqwest's own message alone does not
 /// say why. The URL is never part of it (it is dropped first: it can carry an API key).
 fn transport_detail(error: &reqwest::Error) -> String {

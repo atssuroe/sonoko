@@ -62,6 +62,8 @@ export interface Release extends ModelBase {
   // Sonoko: how sure the mapping to AniDB episodes is (0–1); uncertain below the automatic-grab confidence.
   mappingConfidence?: number;
   uncertain?: boolean;
+  // Sonoko: audio-track languages read from the files, when known.
+  audioLanguages?: string[] | null;
 }
 
 export interface ParsedInfo {

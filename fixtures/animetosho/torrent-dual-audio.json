@@ -1,0 +1,23 @@
+{
+ "id": 712404,
+ "title": "[AnoZu] One Piece S23E09 1080p CR WEB-DL Dual-Audio DDP 2.0 H.264",
+ "info_hash": "e17f9f5ed85cef2dfb164eed9fc633192288b910",
+ "status": "complete",
+ "files": [
+  {
+   "id": 1458400,
+   "filename": "One.Piece.1999.S23E09.1080p.CR.WEB-DL.DUAL.DDP2.0.H.264-AnoZu.mkv",
+   "size": 1514898039,
+   "crc32": "B39897CD",
+   "info": {
+    "mediainfo": "General\nComplete name                            : One.Piece.1999.S23E09.1080p.CR.WEB-DL.DUAL.DDP2.0.H.264-AnoZu.mkv\nFormat                                   : Matroska\n\nAudio #1\nFormat                                   : E-AC-3\nChannel(s)                               : 2 channels\nTitle                                    : Japanese\nLanguage                                 : Japanese (JP)\n\nAudio #2\nFormat                                   : E-AC-3\nChannel(s)                               : 2 channels\nTitle                                    : English\nLanguage                                 : English (US)\n\nText #1\nFormat                                   : ASS\nTitle                                    : English (Full Subtitle)\nLanguage                                 : English (US)\n\nText #10\nFormat                                   : ASS\nTitle                                    : Italian\nLanguage                                 : Italian (IT)\n\nText #11\nFormat                                   : UTF-8\nTitle                                    : Japanese [AMZN]\nLanguage                                 : Japanese (JP)\n\nText #12\nFormat                                   : UTF-8\nTitle                                    : Japanese (SDH) [AMZN]\nLanguage                                 : Japanese (JP)\n\nText #13\nFormat                                   : ASS\nTitle                                    : Polish\nLanguage                                 : Polish (PL)\n\nText #14\nFormat                                   : ASS\nTitle                                    : Portuguese (Brazil)\nLanguage                                 : Portuguese (BR)\n\nText #15\nFormat                                   : ASS\nTitle                                    : Russian\nLanguage                                 : Russian (RU)\n\nText #16\nFormat                                   : ASS\nTitle                                    : Thai\nLanguage                                 : Thai (TH)\n\nText #17\nFormat                                   : ASS\nTitle                                    : Vietnamese\nLanguage                                 : Vietnamese (VN)\n"
+   }
+  },
+  {
+   "id": 1,
+   "filename": "readme.txt",
+   "size": 10,
+   "info": null
+  }
+ ]
+}

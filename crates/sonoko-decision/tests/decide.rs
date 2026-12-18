@@ -105,6 +105,7 @@ fn release(title: &str, protocol: Protocol, megabytes: i64) -> ReleaseInfo {
         indexer_flags: 0,
         anidb_aid: None,
         anidb_eid: None,
+        audio_languages: None,
     }
 }
 
@@ -292,4 +293,28 @@ fn the_audio_rule_wants_a_sign_of_english_or_refuses_dub_only() {
     assert!(dual.approved(), "dual audio has Japanese: {}", reasons(&dual));
     let plain = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p)", Protocol::Torrent, 1400));
     assert!(plain.approved(), "{}", reasons(&plain));
+}
+
+#[test]
+fn known_audio_tracks_outweigh_the_name() {
+    use sonoko_decision::language::AudioRule;
+    let mut c = context();
+    c.rules.get_mut(&1).unwrap().audio = AudioRule::English;
+    let tracks = |title: &str, languages: &[&str]| ReleaseInfo {
+        audio_languages: Some(languages.iter().map(|language| (*language).to_string()).collect()),
+        ..release(title, Protocol::Torrent, 1400)
+    };
+    // No dub sign in the name, but an English track: accepted.
+    let confirmed = decide(&c, tracks("[GoodSubs] Hoshi no Uta - 05 (1080p)", &["japanese", "english"]));
+    assert!(confirmed.approved(), "{}", reasons(&confirmed));
+    // "Dual Audio" in the name, but only a Japanese track: rejected.
+    rejected_with(&c, tracks("[GoodSubs] Hoshi no Uta - 05 (1080p) [Dual Audio]", &["japanese"]), "Its audio tracks are japanese");
+    // A track of unknown language: the name decides.
+    let unknown = decide(&c, tracks("[GoodSubs] Hoshi no Uta - 05 (1080p) [Dual Audio]", &["japanese", "unknown"]));
+    assert!(unknown.approved(), "{}", reasons(&unknown));
+
+    c.rules.get_mut(&1).unwrap().audio = AudioRule::Japanese;
+    rejected_with(&c, tracks("[GoodSubs] Hoshi no Uta - 05 (1080p)", &["english"]), "this franchise wants Japanese audio");
+    let japanese = decide(&c, tracks("[GoodSubs] Hoshi no Uta - 05 [English Dub] (1080p)", &["english", "japanese"]));
+    assert!(japanese.approved(), "a Japanese track despite the name: {}", reasons(&japanese));
 }

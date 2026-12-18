@@ -253,6 +253,17 @@ function IndexerOptions({
             />
           </FormRow>
 
+          <FormRow>
+            <FormLabel>{translate('VerifyAudioTracks')}</FormLabel>
+            <FormInput
+              type={inputTypes.CHECK}
+              name="verifyAudioTracks"
+              helpText={translate('VerifyAudioTracksHelpText')}
+              onChange={handleInputChange}
+              {...settings.verifyAudioTracks}
+            />
+          </FormRow>
+
           {/* Sonoko: Anime Tosho, the one indexer looked up directly, by AniDB anime and episode IDs. */}
           <FormRow>
             <FormLabel>{translate('AnimeToshoEnabled')}</FormLabel>

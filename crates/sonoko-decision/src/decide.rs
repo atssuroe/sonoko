@@ -64,6 +64,10 @@ pub struct ReleaseInfo {
     /// AniDB episode the indexer tagged it with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anidb_eid: Option<i64>,
+    /// The languages of its audio tracks, when known from the files themselves (Anime Tosho's MediaInfo): lower case,
+    /// `unknown` for a track with none. `None` when not known, and the release name is the only evidence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_languages: Option<Vec<String>>,
 }
 
 /// A size range in MB per minute of runtime.
@@ -483,6 +487,26 @@ fn release_profiles(_: &Context, rules: &Rules, decision: &Decision, parsed: &An
 fn audio_language(context: &Context, rules: &Rules, decision: &Decision, parsed: &AnimeRelease, _: &Mapping) -> Option<Rejection> {
     use crate::language::{AudioRule, dual_audio, english_evidence};
     let title = &decision.release.title;
+    // The audio tracks themselves, when known, outweigh the name. A track of unknown language could be the one
+    // wanted, so with one the name decides.
+    if let Some(tracks) = decision.release.audio_languages.as_ref().filter(|tracks| !tracks.is_empty()) {
+        let wanted = match rules.audio {
+            AudioRule::Any => return None,
+            AudioRule::English => "english",
+            AudioRule::Japanese => "japanese",
+        };
+        if tracks.iter().any(|track| track == wanted) {
+            return None;
+        }
+        if !tracks.iter().any(|track| track == "unknown") {
+            let (code, word) =
+                if wanted == "english" { ("audioTracksWithoutEnglish", "English") } else { ("audioTracksWithoutJapanese", "Japanese") };
+            return Some(permanent(
+                code,
+                format!("Its audio tracks are {} (from the files' MediaInfo); this franchise wants {word} audio", tracks.join(", ")),
+            ));
+        }
+    }
     match rules.audio {
         AudioRule::Any => None,
         AudioRule::English => english_evidence(&context.dub_terms, &context.dub_groups, parsed, title).is_none().then(|| {

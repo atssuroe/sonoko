@@ -40,6 +40,7 @@ function InteractiveSearchReleaseRow(props: InteractiveSearchReleaseRowProps) {
     episodeRequested,
     mappingConfidence,
     uncertain,
+    audioLanguages,
     actions,
   } = props;
 
@@ -111,6 +112,16 @@ function InteractiveSearchReleaseRow(props: InteractiveSearchReleaseRowProps) {
                 })}
               >
                 {translate('Uncertain')}
+              </Label>
+            ) : null
+          }
+          {
+            // Sonoko: the audio tracks themselves, read from the files.
+            audioLanguages?.length ? (
+              <Label kind={kinds.INFO} title={translate('AudioTracksTooltip')}>
+                {translate('AudioTracks', {
+                  languages: audioLanguages.join(', '),
+                })}
               </Label>
             ) : null
           }

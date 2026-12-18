@@ -125,6 +125,7 @@ pub struct AppState {
     /// Prowlarr results, reused for 15 minutes.
     pub search_cache: search::SearchCache,
     pub tosho_cache: search::ToshoCache,
+    pub audio_cache: search::AudioCache,
     /// Decided releases from recent searches, for grabbing by guid.
     pub releases: grab::ReleaseCache,
     /// The queue's in-memory part: unknown client items, the poll lock.
@@ -158,6 +159,7 @@ impl AppState {
             health: integrations::HealthBoard::default(),
             search_cache: search::SearchCache::default(),
             tosho_cache: search::ToshoCache::default(),
+            audio_cache: search::AudioCache::default(),
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),

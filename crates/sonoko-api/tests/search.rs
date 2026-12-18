@@ -251,3 +251,44 @@ async fn a_franchise_that_wants_english_audio_rejects_releases_without_a_sign_of
     let bad = api(&state, "PUT", &format!("/api/v3/series/{series_id}"), Some(json!({ "audioLanguage": "french" }))).await;
     assert_eq!(bad.status, 400);
 }
+
+/// Layer two: a release's audio tracks, read from Anime Tosho's MediaInfo by its info hash, outweigh its name.
+#[tokio::test]
+async fn audio_tracks_from_anime_tosho_decide_over_the_name() {
+    let state = state().await;
+    seed(&state).await;
+    let added = api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    let series_id = added.body["id"].as_i64().unwrap();
+    let server = prowlarr().await;
+    api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+    api(&state, "PUT", &format!("/api/v3/series/{series_id}"), Some(json!({ "audioLanguage": "english" }))).await;
+    let subsplease = |body: &Value| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]"))
+            .unwrap()
+            .clone()
+    };
+
+    // Anime Tosho knows the SubsPlease torrent: its file has a Japanese and an English track.
+    let tosho = MockServer::start().await;
+    let torrent: Value = serde_json::from_str(&fixture("animetosho/torrent-dual-audio.json")).unwrap();
+    Mock::given(method("GET"))
+        .and(path("/json"))
+        .and(wiremock::matchers::query_param("btih", "0123456789abcdef0123456789abcdef01234567"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(torrent))
+        .mount(&tosho)
+        .await;
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "animeToshoUrl": tosho.uri() }))).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = subsplease(&found.body);
+    assert_eq!(release["decision"]["approved"], true, "an English track, though the name says nothing: {release}");
+    assert_eq!(release["audioLanguages"], json!(["japanese", "english"]));
+    assert_eq!(tosho.received_requests().await.unwrap().len(), 1, "one lookup: the release the rule was about");
+
+    // Turned off, the name alone decides again.
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "verifyAudioTracks": false }))).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(subsplease(&found.body)["decision"]["approved"], false);
+}

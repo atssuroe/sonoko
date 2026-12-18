@@ -101,6 +101,8 @@ fn default_section(section: &str) -> Option<Value> {
             "audioLanguage": "any",
             "dubTerms": sonoko_decision::language::DEFAULT_DUB_TERMS,
             "dubGroups": [],
+            // Check releases' audio tracks with Anime Tosho's MediaInfo (franchises with an audio rule only).
+            "verifyAudioTracks": true,
         })),
         _ => None,
     }

@@ -379,5 +379,13 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
   name (a dub term, a dual- or multi-audio tag, or a dub group); Japanese audio refuses a release with a dub sign
   and no dual-audio sign. Rejections are permanent (`englishAudioMissing`, `englishDubOnly`), so automatic searches
   and RSS skip them and interactive search shows why.
-- **Not yet:** checking the audio tracks themselves, before grabbing (Anime Tosho's file info) or after import
-  (Shoko's media info). Release names are the only evidence for now.
+- **Layer two, the tracks themselves** (`check_audio` in `search.rs`, used by searches and RSS): for releases a
+  search would take, or rejected only for audio, in franchises with a rule, Sonoko asks Anime Tosho
+  (`json?show=torrent&id=` for its own results, `&btih=` by info hash for any other torrent) and reads the `Audio`
+  sections' `Language` lines from each video file's MediaInfo report (`sonoko_tosho::audio_languages`). The
+  languages go on the release (`audio_languages`), and check 11 decides by them when known: the wanted language
+  must be among them (`audioTracksWithoutEnglish`, `audioTracksWithoutJapanese`); a track with no language leaves the
+  name to decide. At most 15 releases per search, 4 at a time; answers are cached 24 h (1 h for "not known yet");
+  failed lookups are not cached. `verifyAudioTracks` (default on) in the `indexer` section; Anime Tosho's URL is
+  `animeToshoUrl` whether or not it is searched. Usenet releases without an info hash are not checked.
+- **Not yet:** checking after import (Shoko's media info).

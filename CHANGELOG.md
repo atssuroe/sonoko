@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Audio rule, layer two: the audio tracks themselves.** For franchises with an audio rule, Sonoko reads a
+  release's actual audio tracks from Anime Tosho's MediaInfo before taking it, found by Anime Tosho's own ID or by the
+  torrent's info hash (so releases found through Prowlarr are covered too, when Anime Tosho mirrors them). Known
+  tracks outweigh the name: a release with an English track passes the English rule without a dub term, and one
+  named "Dual Audio" with only a Japanese track is rejected. Releases Anime Tosho does not know, or has not processed
+  yet, keep the name rule. Interactive search shows the tracks ("Audio: japanese, english"). It checks the best 15
+  releases a search would take, four at a time, and remembers the answers for a day. "Check Audio Tracks" under
+  Settings > Indexers > Options turns it off.
+
 ## [0.1.6] - 2026-12-18
 
 ### Added
