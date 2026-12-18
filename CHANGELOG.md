@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The loading screen shows Sonoko's logo and lines of its own, in place of Sonarr's logo and jokes.
+
 ## [0.1.1] - 2026-12-18
 
 ### Fixed
