@@ -8,6 +8,7 @@ import FormInput from 'Components/Form/FormInput';
 import FormInputHelpText from 'Components/Form/FormInputHelpText';
 import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
+import { EnhancedSelectInputValue } from 'Components/Form/Select/EnhancedSelectInput';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import { inputTypes, kinds } from 'Helpers/Props';
@@ -21,7 +22,23 @@ interface HandoffSettingsModel {
   removeReplacedFiles: boolean;
   stallTimeout: number;
   redownloadFailed: boolean;
+  torrentTransfer: string;
 }
+
+const torrentTransferOptions: EnhancedSelectInputValue<string>[] = [
+  {
+    key: 'hardlink',
+    get value() {
+      return translate('TorrentTransferHardlink');
+    },
+  },
+  {
+    key: 'move',
+    get value() {
+      return translate('TorrentTransferMove');
+    },
+  },
+];
 
 function HandoffOptions() {
   const {
@@ -58,6 +75,18 @@ function HandoffOptions() {
 
       {hasSettings && isFetched && !error ? (
         <Form>
+          <FormRow>
+            <FormLabel>{translate('TorrentTransfer')}</FormLabel>
+            <FormInputHelpText text={translate('TorrentTransferHelpText')} />
+            <FormInput
+              type={inputTypes.SELECT}
+              name="torrentTransfer"
+              values={torrentTransferOptions}
+              onChange={handleInputChange}
+              {...settings.torrentTransfer}
+            />
+          </FormRow>
+
           <FormRow>
             <FormLabel>{translate('PlaceNextToExisting')}</FormLabel>
             <FormInput

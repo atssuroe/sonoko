@@ -853,6 +853,30 @@ M1 is highlighted because it carries the most design risk. If the franchise layo
 - The franchise engine and parser are pure functions. Write their golden-file tests before the implementation.
 - No milestone may add a direct network call outside its adapter package. The crate dependency graph enforces this.
 
+### Future features
+
+These are planned but not scheduled. Each needs its own design pass before a milestone takes it.
+
+#### Seeding what Shoko already has (reverse hardlinks)
+
+Re-seed files that are already in Shoko's collection from the torrent they came from (or a matching one), without downloading them again, and use the torrent's piece hashes to find and repair damaged files.
+
+1. **Find the torrent.** For an episode Shoko has, find a release whose files match it: Shoko's ED2K and CRC hashes and file sizes, the release group and CRC in the file name, Anime Tosho's AniDB file ID (`anidb_fid`), or a torrent the user picks. Fetch its `.torrent` file; a magnet link is not enough, since the file list and piece hashes are needed before anything is added.
+2. **Add it stopped.** Add the torrent to the download client paused, with its category and save path, so the client does not start downloading into empty files.
+3. **Hardlink Shoko's files into the download path.** For each file in the torrent, hardlink the matching file from Shoko's managed folder into the torrent's save path. Shoko may have renamed the file or put it in a different folder: then point the torrent at the hardlink's name instead, by renaming the file inside the client (qBittorrent's `renameFile`, or `setLocation` for the whole torrent) rather than renaming Shoko's file. Files the torrent holds that Shoko lacks (extras, other episodes of a batch) are left for the client to download, or deselected.
+4. **Recheck.** Have the client recheck the torrent against its piece hashes.
+5. **Repair by finishing the download.** If the recheck finds damaged or missing pieces, resume the torrent so the client downloads only those pieces, repairing the file in place. Because the file is a hardlink, the repair also fixes Shoko's copy. Tell Shoko to rehash the file afterwards, so its hashes and AniDB match stay correct. If too much is damaged (a threshold), ask before downloading.
+6. **Seed under a chosen policy**, per franchise or globally:
+   - **Ratio or seeding-time limit, then dissolve:** seed until a ratio or a time is reached, then remove the torrent from the client and delete the hardlink in the download path. Shoko's file is untouched.
+   - **Leave it dormant:** stop the torrent after the recheck (and any repair) but keep it, with its hardlinks, in the client, so it can be resumed or rechecked later.
+
+Constraints:
+
+- Hardlinks need the download path and Shoko's managed folder on the same filesystem. Otherwise the feature is unavailable for that folder; it never copies, since a copy would double the disk use and the repair would not reach Shoko's file.
+- It only applies when torrents are hardlinked. With "Torrents: Move" set, it is turned off, since the user has chosen not to keep files in the download client.
+- A repair changes a file in Shoko's collection, so it must be visible: the queue shows each file's recheck result and any repair, and history records them.
+- Cross-seeding the same files under other trackers' torrents is out of scope here, but would build on the same steps.
+
 ## Risks and open questions
 
 The biggest risk is dependence on Shoko’s API and plugin interfaces, which change between major versions. Version probes, one adapter per Shoko major version and contract tests pinned to Shoko tags keep that contained. The second biggest is matching release names to AniDB numbering. A large test corpus and Shoko’s verification step keep that honest.

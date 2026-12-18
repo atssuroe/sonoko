@@ -23,6 +23,8 @@ pub struct HandoffSettings {
     pub place_next_to_existing: bool,
     pub identify_timeout_minutes: i64,
     pub remove_replaced_files: bool,
+    /// Torrents are moved, like usenet downloads, instead of hardlinked: they leave the client and stop seeding.
+    pub move_torrents: bool,
 }
 
 pub async fn settings(state: &AppState) -> Result<HandoffSettings, ApiError> {
@@ -31,6 +33,7 @@ pub async fn settings(state: &AppState) -> Result<HandoffSettings, ApiError> {
         place_next_to_existing: section["placeNextToExisting"].as_bool().unwrap_or(false),
         identify_timeout_minutes: section["shokoIdentifyTimeout"].as_i64().unwrap_or(120).max(1),
         remove_replaced_files: section["removeReplacedFiles"].as_bool().unwrap_or(false),
+        move_torrents: section["torrentTransfer"].as_str() == Some("move"),
     })
 }
 
@@ -281,7 +284,20 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
             return fail(state, grab, &reason).await;
         }
     }
-    let keep_source = grab.protocol == "torrent";
+    // Torrents are hardlinked so they keep seeding, unless the setting says to move them. Moved, a torrent first
+    // leaves its client (its data kept), so the client does not report its files missing.
+    let keep_source = grab.protocol == "torrent" && !settings.move_torrents;
+    if grab.protocol == "torrent"
+        && settings.move_torrents
+        && !grab.client_removed
+        && let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?)
+    {
+        let client = crate::grab::client_for(state, &row).await?;
+        if let Err(error) = client.remove(item, false).await {
+            return blocked(state, grab, &format!("Could not take the torrent out of {} before moving it: {error}", row.name)).await;
+        }
+        state.store.set_grab_client_removed(grab.id).await?;
+    }
     let mut placed = Vec::new();
     let mut how = "moved";
     let root = to_local(&maps, "shoko", None, &folder.path);

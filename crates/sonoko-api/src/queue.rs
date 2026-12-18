@@ -27,6 +27,8 @@ pub struct QueueState {
     last_full_poll: Arc<Mutex<Option<Instant>>>,
     /// One poll at a time.
     pub(crate) running: Arc<tokio::sync::Mutex<()>>,
+    /// Grabs whose hand-off is running.
+    handing_off: Arc<Mutex<HashSet<i64>>>,
 }
 
 /// Download settings (Settings → Download Clients → Hand-off).
@@ -310,6 +312,26 @@ async fn clean_up(state: &AppState, client_id: i64, client: &sonoko_clients::Dow
     }
 }
 
+/// Holds a grab's hand-off; released when dropped.
+struct HandoffGuard {
+    set: Arc<Mutex<HashSet<i64>>>,
+    id: i64,
+}
+
+impl HandoffGuard {
+    fn take(queue: &QueueState, id: i64) -> Option<Self> {
+        let taken = queue.handing_off.lock().expect("hand-off lock").insert(id);
+        // Built only when taken: a guard dropped here would release another hand-off's claim.
+        if taken { Some(Self { set: Arc::clone(&queue.handing_off), id }) } else { None }
+    }
+}
+
+impl Drop for HandoffGuard {
+    fn drop(&mut self) {
+        self.set.lock().expect("hand-off lock").remove(&self.id);
+    }
+}
+
 /// Registers the poll, the hand-off and their scheduled task.
 pub fn register(state: &AppState) {
     let poll_state = state.clone();
@@ -322,6 +344,11 @@ pub fn register(state: &AppState) {
         let state = handoff_state.clone();
         async move {
             let id = context.payload["grabId"].as_i64().ok_or_else(|| JobError::Fail("HandOff needs grabId".into()))?;
+            // One hand-off per grab at a time: the lane runs two jobs, and a poll can queue the same grab again while
+            // its hand-off runs. The second would find the files already moved and mark a placed grab blocked.
+            let Some(_only) = HandoffGuard::take(&state.queue, id) else {
+                return Ok("Already being handed off".into());
+            };
             let Some(grab) = state.store.grab(id).await.map_err(|error| JobError::Retry(error.to_string()))? else {
                 return Ok("The grab is gone".into());
             };

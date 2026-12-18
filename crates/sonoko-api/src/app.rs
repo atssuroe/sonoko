@@ -74,6 +74,8 @@ fn default_section(section: &str) -> Option<Value> {
             "removeReplacedFiles": false,
             "stallTimeout": 360,
             "redownloadFailed": true,
+            // Sonoko: how torrents reach Shoko. "hardlink" keeps them seeding; "move" takes them out of the client.
+            "torrentTransfer": "hardlink",
         })),
         "indexer" => Some(json!({
             "minimumAge": 0,

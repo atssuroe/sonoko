@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Move torrents instead of hardlinking them.** Settings > Download Clients > Hand-off to Shoko > Torrents:
+  "Hardlink" (the default) keeps torrents seeding; "Move" takes a finished torrent out of the download client (its
+  data kept) and moves its files into Shoko's folder, as usenet downloads are.
+
 ### Fixed
 
 - **Indexers set to interactive search only were used by automatic searches.** With no indexer enabled for
@@ -15,6 +21,8 @@
   Now it waits as "import blocked": kept in the client, not blocklisted, not searched again, and handed off on the
   next poll once the path works. Problems with the release itself (no video files, a sample, the wrong show or a CRC
   mismatch) still fail it.
+- **One hand-off per download at a time.** Two hand-offs of the same download could run together (a poll queued it
+  again while it ran); the second found the files already moved and marked a placed download blocked.
 
 ## [0.1.5] - 2026-12-18
 
