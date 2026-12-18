@@ -5,6 +5,7 @@
 
 mod grabs;
 mod jobs;
+mod layouts;
 mod library;
 mod mirror;
 mod notifications;
@@ -27,6 +28,7 @@ use time::macros::format_description;
 
 pub use grabs::*;
 pub use jobs::*;
+pub use layouts::*;
 pub use library::*;
 pub use mirror::*;
 pub use notifications::*;

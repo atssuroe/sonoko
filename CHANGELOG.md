@@ -2,6 +2,12 @@
 
 ## [0.1.2] - 2026-12-18
 
+### Fixed
+
+- **Movies listed whole and in parts.** AniDB lists some movies (and OVAs) as "Complete Movie" next to "Part 1 of 2"
+  and "Part 2 of 2", and Shoko imports either. With the complete movie, the parts no longer show as missing (nor are
+  searched for), and with all the parts, the complete movie no longer does, as in Shoko.
+
 ### Changed
 
 - The loading screen shows Sonoko's logo and lines of its own, in place of Sonarr's logo and jokes.

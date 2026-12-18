@@ -2397,6 +2397,7 @@ dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "rand 0.9.5",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",

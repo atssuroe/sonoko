@@ -526,12 +526,34 @@ const COVER: &str = "cover AS MATERIALIZED (
 /// changed. One pass over the library: an earlier form, a subquery per episode, took seconds on a large one and held
 /// the database's write lock meanwhile.
 pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<Vec<EpisodeStatusChange>> {
+    // Movies and OVAs listed both whole and in parts: the layout that is there covers the other (crate::layouts).
+    let rows = sqlx::query(&format!(
+        "WITH {COVER}
+         SELECT e.eid, e.aid, e.title_en, COALESCE(c.percent, 0) >= 100
+         FROM anidb_episode e
+         JOIN anidb_anime a ON a.aid = e.aid AND a.type IN ('movie', 'ova')
+         JOIN episode_state es ON es.eid = e.eid
+         LEFT JOIN cover c ON c.eid = e.eid
+         WHERE e.ep_type = 1"
+    ))
+    .fetch_all(&mut *conn)
+    .await?;
+    let episodes: Vec<crate::LayoutEpisode> =
+        rows.iter().map(|row| crate::LayoutEpisode { eid: row.get(0), aid: row.get(1), title: row.get(2), had: row.get(3) }).collect();
+    let covered = crate::covered(&episodes);
+    sqlx::query("CREATE TEMP TABLE IF NOT EXISTS layout_cover (eid INTEGER PRIMARY KEY)").execute(&mut *conn).await?;
+    sqlx::query("DELETE FROM temp.layout_cover").execute(&mut *conn).await?;
+    for eid in &covered {
+        sqlx::query("INSERT INTO temp.layout_cover (eid) VALUES (?)").bind(eid).execute(&mut *conn).await?;
+    }
+
     // Episodes about to lose their last file, for "re-search on delete".
     sqlx::query(&format!(
         "WITH {COVER}
          INSERT INTO episode_lost (eid, lost_at)
          SELECT es.eid, ?1 FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid
          WHERE es.status = 'have' AND COALESCE(c.percent, 0) < 100
+           AND es.eid NOT IN (SELECT eid FROM temp.layout_cover)
          ON CONFLICT (eid) DO NOTHING"
     ))
     .bind(crate::now())
@@ -541,11 +563,12 @@ pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) ->
         "WITH {COVER},
          wanted AS MATERIALIZED (
            SELECT es.eid, CASE
-               WHEN COALESCE(c.percent, 0) >= 100 THEN 'have'
+               WHEN COALESCE(c.percent, 0) >= 100 OR lc.eid IS NOT NULL THEN 'have'
                WHEN es.status IN ('grabbed', 'ignored') THEN es.status
                WHEN e.air_date IS NULL OR e.air_date > ?1 THEN 'unaired'
                ELSE 'missing' END AS status
-           FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid LEFT JOIN anidb_episode e ON e.eid = es.eid)
+           FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid LEFT JOIN anidb_episode e ON e.eid = es.eid
+             LEFT JOIN temp.layout_cover lc ON lc.eid = es.eid)
          UPDATE episode_state SET status = wanted.status FROM wanted
          WHERE wanted.eid = episode_state.eid AND episode_state.status <> wanted.status
          RETURNING episode_state.eid, episode_state.franchise_id, episode_state.status"
@@ -972,5 +995,81 @@ mod refresh_tests {
         assert_eq!(changes.iter().map(|change| (change.eid, change.status.as_str())).collect::<Vec<_>>(), [(106, "missing")]);
         let lost: Vec<i64> = sqlx::query_scalar("SELECT eid FROM episode_lost").fetch_all(&mut *conn).await.unwrap();
         assert_eq!(lost, [106]);
+    }
+
+    /// A movie AniDB lists whole and in two parts: the complete movie's file covers the parts (and the parts would
+    /// cover it), as in Shoko.
+    #[tokio::test]
+    async fn a_complete_movie_covers_its_parts() {
+        let store = Store::open_in_memory().await.unwrap();
+        let pool = store.pool();
+        for sql in [
+            "INSERT INTO franchise (id, anchor_aid, title, quality_profile_id, added_at) VALUES (1, 7, 'x', 1, 'now')",
+            "INSERT INTO anidb_anime (aid, type, main_title, synced_at) VALUES (7, 'movie', 'The Cat Returns', 'now')",
+            "INSERT INTO anidb_anime (aid, type, main_title, synced_at) VALUES (8, 'tv_series', 'A Show', 'now')",
+        ] {
+            sqlx::query(sql).execute(pool).await.unwrap();
+        }
+        for (eid, aid, n, title) in [
+            (701, 7, 1, "Complete Movie"),
+            (702, 7, 2, "Part 1 of 2"),
+            (703, 7, 3, "Part 2 of 2"),
+            (801, 8, 1, "Complete Movie"),
+            (802, 8, 2, "Part 1 of 2"),
+        ] {
+            sqlx::query("INSERT INTO anidb_episode (eid, aid, ep_type, ep_number, title_en, air_date, synced_at) VALUES (?, ?, 1, ?, ?, '2002-07-20', 'now')")
+                .bind(eid)
+                .bind(aid)
+                .bind(n)
+                .bind(title)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO episode_state (eid, franchise_id, monitored, status) VALUES (?, 1, 1, 'missing')")
+                .bind(eid)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        for (file, eid, aid) in [(1, 701, 7), (2, 801, 8)] {
+            sqlx::query("INSERT INTO local_file (shoko_file_id, shoko_location_id, path, size, synced_at) VALUES (?, ?, 'p', 1, 'now')")
+                .bind(file)
+                .bind(file)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO local_file_episode (shoko_file_id, eid, aid, percent, synced_at) VALUES (?, ?, ?, 100, 'now')")
+                .bind(file)
+                .bind(eid)
+                .bind(aid)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        let mut conn = pool.acquire().await.unwrap();
+        let mut had: Vec<i64> = refresh_episode_status(&mut conn, "2026-12-18")
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|change| change.status == "have")
+            .map(|change| change.eid)
+            .collect();
+        had.sort();
+        // The movie's parts are covered; a TV series' episodes never are, whatever their titles.
+        assert_eq!(had, [701, 702, 703, 801]);
+
+        // Without the complete movie, the parts are missing again, and none of them counts as lost but the movie.
+        sqlx::query("DELETE FROM local_file WHERE shoko_file_id = 1").execute(&mut *conn).await.unwrap();
+        let mut missing: Vec<i64> = refresh_episode_status(&mut conn, "2026-12-18")
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|change| change.status == "missing")
+            .map(|change| change.eid)
+            .collect();
+        missing.sort();
+        assert_eq!(missing, [701, 702, 703]);
+        let lost: Vec<i64> = sqlx::query_scalar("SELECT eid FROM episode_lost ORDER BY eid").fetch_all(&mut *conn).await.unwrap();
+        assert_eq!(lost, [701, 702, 703]);
     }
 }

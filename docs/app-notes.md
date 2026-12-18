@@ -320,3 +320,12 @@ Against the bible's "Security" list:
   Shoko managed folder it was meant for (tested with a symlink). Backups are only read or deleted by names listed
   from the backup folder.
 - **Outbound calls** go only to the configured Shoko, Prowlarr, clients and Connect targets; no AniDB, no telemetry.
+
+## Movies listed whole and in parts
+
+AniDB lists some movies and OVAs both whole ("Complete Movie") and split ("Part 1 of 2", "Part 2 of 2"), all as
+regular episodes, and Shoko imports either. Sonoko follows Shoko's rule (`AnimeSeriesService.EpisodeList`): for a
+movie or OVA, regular episodes are grouped by their English title with any "Part N of M" taken out (a whole-work
+stand-in such as "Complete Movie" names the work itself), and when a group's complete episode has a file, or all the
+parts of one split do, every episode of the group counts as had (`crate::layouts` in `sonoko-store`). So the other
+layout is neither shown as missing nor searched for. TV series are never grouped this way.
