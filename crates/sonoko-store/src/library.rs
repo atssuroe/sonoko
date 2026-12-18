@@ -491,14 +491,21 @@ pub async fn write_episode_states(conn: &mut SqliteConnection, franchise_id: i64
     .bind(franchise_id)
     .execute(&mut *conn)
     .await?;
+    // The absolute numbers in one statement per 400 episodes, not one per episode.
     sqlx::query("UPDATE episode_state SET absolute_number = NULL WHERE franchise_id = ?").bind(franchise_id).execute(&mut *conn).await?;
-    for (eid, number) in absolute {
-        sqlx::query("UPDATE episode_state SET absolute_number = ? WHERE eid = ? AND franchise_id = ?")
-            .bind(number)
-            .bind(eid)
-            .bind(franchise_id)
-            .execute(&mut *conn)
-            .await?;
+    let pairs: Vec<(i64, i64)> = absolute.iter().map(|(eid, number)| (*eid, *number)).collect();
+    for chunk in pairs.chunks(400) {
+        let values = chunk.iter().map(|_| "(?, ?)").collect::<Vec<_>>().join(", ");
+        let sql = format!(
+            "WITH numbers (eid, number) AS (VALUES {values})
+             UPDATE episode_state SET absolute_number = numbers.number FROM numbers
+             WHERE episode_state.eid = numbers.eid AND episode_state.franchise_id = ?"
+        );
+        let mut query = sqlx::query(&sql);
+        for (eid, number) in chunk {
+            query = query.bind(eid).bind(number);
+        }
+        query.bind(franchise_id).execute(&mut *conn).await?;
     }
     Ok(())
 }
@@ -517,24 +524,43 @@ pub struct EpisodeStatusChange {
 
 /// How much of each episode the files Shoko has cover (percent), computed once for the whole library. A file counts
 /// while it has a location (`local_file`).
-const COVER: &str = "cover AS MATERIALIZED (
-       SELECT lfe.eid, SUM(lfe.percent) AS percent FROM local_file_episode lfe
-       WHERE EXISTS (SELECT 1 FROM local_file lf WHERE lf.shoko_file_id = lfe.shoko_file_id)
-       GROUP BY lfe.eid)";
+/// Each episode's share covered by files Shoko has, limited to the episodes `scope` allows (`es.` is `episode_state`).
+fn cover(scope: &str) -> String {
+    format!(
+        "cover AS MATERIALIZED (
+           SELECT lfe.eid, SUM(lfe.percent) AS percent FROM local_file_episode lfe
+           WHERE EXISTS (SELECT 1 FROM local_file lf WHERE lf.shoko_file_id = lfe.shoko_file_id)
+             AND EXISTS (SELECT 1 FROM episode_state es WHERE es.eid = lfe.eid AND {scope})
+           GROUP BY lfe.eid)"
+    )
+}
 
 /// Recomputes every episode's status from the files Shoko has and its air date, and answers the episodes whose status
 /// changed. One pass over the library: an earlier form, a subquery per episode, took seconds on a large one and held
 /// the database's write lock meanwhile.
 pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) -> Result<Vec<EpisodeStatusChange>> {
+    refresh_status_where(conn, today, "1 = 1").await
+}
+
+/// The same for one franchise's episodes only: what a franchise rebuild runs inside its write transaction, so the
+/// lock is held for that franchise's episodes, not the whole library's (which held it for minutes during a full
+/// re-sync of a large library, one franchise after another).
+pub async fn refresh_franchise_status(conn: &mut SqliteConnection, today: &str, franchise_id: i64) -> Result<Vec<EpisodeStatusChange>> {
+    refresh_status_where(conn, today, &format!("es.franchise_id = {franchise_id}")).await
+}
+
+/// `scope` is a condition on `es` (`episode_state`), built here from integers only.
+async fn refresh_status_where(conn: &mut SqliteConnection, today: &str, scope: &str) -> Result<Vec<EpisodeStatusChange>> {
+    let cover = cover(scope);
     // Movies and OVAs listed both whole and in parts: the layout that is there covers the other (crate::layouts).
     let rows = sqlx::query(&format!(
-        "WITH {COVER}
+        "WITH {cover}
          SELECT e.eid, e.aid, e.title_en, COALESCE(c.percent, 0) >= 100
          FROM anidb_episode e
          JOIN anidb_anime a ON a.aid = e.aid AND a.type IN ('movie', 'ova')
          JOIN episode_state es ON es.eid = e.eid
          LEFT JOIN cover c ON c.eid = e.eid
-         WHERE e.ep_type = 1"
+         WHERE e.ep_type = 1 AND {scope}"
     ))
     .fetch_all(&mut *conn)
     .await?;
@@ -549,10 +575,10 @@ pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) ->
 
     // Episodes about to lose their last file, for "re-search on delete".
     sqlx::query(&format!(
-        "WITH {COVER}
+        "WITH {cover}
          INSERT INTO episode_lost (eid, lost_at)
          SELECT es.eid, ?1 FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid
-         WHERE es.status = 'have' AND COALESCE(c.percent, 0) < 100
+         WHERE {scope} AND es.status = 'have' AND COALESCE(c.percent, 0) < 100
            AND es.eid NOT IN (SELECT eid FROM temp.layout_cover)
          ON CONFLICT (eid) DO NOTHING"
     ))
@@ -560,7 +586,7 @@ pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) ->
     .execute(&mut *conn)
     .await?;
     let sql = format!(
-        "WITH {COVER},
+        "WITH {cover},
          wanted AS MATERIALIZED (
            SELECT es.eid, CASE
                WHEN COALESCE(c.percent, 0) >= 100 OR lc.eid IS NOT NULL THEN 'have'
@@ -568,7 +594,8 @@ pub async fn refresh_episode_status(conn: &mut SqliteConnection, today: &str) ->
                WHEN e.air_date IS NULL OR e.air_date > ?1 THEN 'unaired'
                ELSE 'missing' END AS status
            FROM episode_state es LEFT JOIN cover c ON c.eid = es.eid LEFT JOIN anidb_episode e ON e.eid = es.eid
-             LEFT JOIN temp.layout_cover lc ON lc.eid = es.eid)
+             LEFT JOIN temp.layout_cover lc ON lc.eid = es.eid
+           WHERE {scope})
          UPDATE episode_state SET status = wanted.status FROM wanted
          WHERE wanted.eid = episode_state.eid AND episode_state.status <> wanted.status
          RETURNING episode_state.eid, episode_state.franchise_id, episode_state.status"
@@ -911,6 +938,68 @@ impl Store {
 #[cfg(test)]
 mod refresh_tests {
     use super::*;
+
+    /// A franchise rebuild refreshes its own episodes only, inside its write transaction: the rest of the library is
+    /// left for the one whole refresh after the batch.
+    #[tokio::test]
+    async fn a_franchise_refresh_touches_only_that_franchise() {
+        let store = Store::open_in_memory().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        for id in [1_i64, 2] {
+            sqlx::query("INSERT INTO franchise (id, anchor_aid, title, quality_profile_id, added_at) VALUES (?, ?, 'x', 1, 'now')")
+                .bind(id)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO anidb_anime (aid, type, main_title, synced_at) VALUES (?, 'tv_series', 'x', 'now')")
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            for n in 1..=3_i64 {
+                let eid = id * 100 + n;
+                sqlx::query(
+                    "INSERT INTO anidb_episode (eid, aid, ep_type, ep_number, air_date, synced_at) VALUES (?, ?, 1, ?, '2020-01-01', 'now')",
+                )
+                .bind(eid)
+                .bind(id)
+                .bind(n)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+                sqlx::query("INSERT INTO episode_state (eid, franchise_id, monitored, status) VALUES (?, ?, 1, 'unaired')")
+                    .bind(eid)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                sqlx::query(
+                    "INSERT INTO local_file (shoko_file_id, shoko_location_id, path, size, synced_at) VALUES (?, ?, 'p', 1, 'now')",
+                )
+                .bind(eid)
+                .bind(eid)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+                sqlx::query("INSERT INTO local_file_episode (shoko_file_id, eid, aid, percent, synced_at) VALUES (?, ?, ?, 100, 'now')")
+                    .bind(eid)
+                    .bind(eid)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+            }
+        }
+        tx.commit().await.unwrap();
+        let mut conn = store.pool().acquire().await.unwrap();
+        let changes = refresh_franchise_status(&mut conn, "2026-12-18", 2).await.unwrap();
+        assert_eq!(changes.len(), 3);
+        assert!(changes.iter().all(|change| change.franchise_id == 2 && change.status == "have"), "{changes:?}");
+        let rest = refresh_episode_status(&mut conn, "2026-12-18").await.unwrap();
+        assert!(rest.iter().all(|change| change.franchise_id == 1), "franchise 1 was left for the whole refresh: {rest:?}");
+        assert_eq!(rest.len(), 3);
+    }
 
     /// A real library's size: the status refresh is one pass, not a query per episode (which took seconds and held
     /// the write lock, so the job lanes hit "database is locked").

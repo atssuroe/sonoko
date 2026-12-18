@@ -11,6 +11,11 @@
 
 ### Fixed
 
+- **"database is locked" during a re-sync of a large library.** Rebuilding each franchise refreshed the episode
+  status of the whole library inside that franchise's write, so a full re-sync held the database's write lock for
+  minutes and job lanes and scheduled tasks failed with "database is locked". A rebuild now refreshes its own
+  franchise's episodes only (the whole library is refreshed once, after the batch), and absolute numbers are written
+  in one statement instead of one per episode.
 - **Searching an entry with its own name.** An entry such as "Dragon Ball Super: Beerus" in the Dragon Ball franchise
   is now searched by its own title only (`Dragon Ball Super Beerus 04`). Before, Sonoko also searched franchise-wide
   numbers like `Dragon Ball S33 04` and an absolute number counted from the first Dragon Ball. Those are kept only for

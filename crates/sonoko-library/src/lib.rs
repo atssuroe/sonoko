@@ -622,7 +622,8 @@ impl Library {
             sonoko_store::flag_orphans(&mut tx, id, &orphaned).await?;
             let absolute: HashMap<i64, i64> = layout.absolute.iter().copied().collect();
             sonoko_store::write_episode_states(&mut tx, id, &absolute).await?;
-            let status_changes = sonoko_store::refresh_episode_status(&mut tx, &today()).await?;
+            // This franchise's episodes only: the whole library's refresh runs once, outside, after a batch.
+            let status_changes = sonoko_store::refresh_franchise_status(&mut tx, &today(), id).await?;
             if created {
                 let detail = serde_json::json!({ "anchor": seed, "entries": entries.len() }).to_string();
                 sonoko_store::add_history(&mut tx, "franchise.added", Some(id), &detail).await?;
