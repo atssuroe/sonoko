@@ -1,10 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.2] - 2026-12-18
 
 ### Changed
 
 - The loading screen shows Sonoko's logo and lines of its own, in place of Sonarr's logo and jokes.
+- The plugin is versioned with the app (0.1.2, no changes of its own).
 
 ## [0.1.1] - 2026-12-18
 
