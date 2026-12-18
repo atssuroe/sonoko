@@ -327,6 +327,29 @@ pub async fn update_franchise_layout(conn: &mut SqliteConnection, id: i64, title
     Ok(())
 }
 
+/// The fingerprint of what the franchise's last rebuild wrote.
+pub async fn franchise_layout_hash(conn: &mut SqliteConnection, id: i64) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar("SELECT layout_hash FROM franchise WHERE id = ?").bind(id).fetch_optional(&mut *conn).await?.flatten())
+}
+
+pub async fn set_franchise_layout_hash(conn: &mut SqliteConnection, id: i64, hash: &str) -> Result<()> {
+    sqlx::query("UPDATE franchise SET layout_hash = ? WHERE id = ?").bind(hash).bind(id).execute(&mut *conn).await?;
+    Ok(())
+}
+
+/// `(count, sum of eids, sum of types)` of every episode of these anime: changes when an episode is added or removed.
+pub async fn episodes_fingerprint(conn: &mut SqliteConnection, aids: &[i64]) -> Result<(i64, i64, i64)> {
+    let aids = serde_json::to_string(aids).expect("ids serialize");
+    let row = sqlx::query(
+        "SELECT COUNT(*), COALESCE(SUM(eid), 0), COALESCE(SUM(ep_type), 0) FROM anidb_episode
+         WHERE aid IN (SELECT value FROM json_each(?))",
+    )
+    .bind(aids)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((row.get(0), row.get(1), row.get(2)))
+}
+
 /// The user-editable fields of a franchise.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FranchiseEdit {

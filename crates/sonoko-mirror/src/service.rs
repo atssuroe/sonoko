@@ -161,7 +161,7 @@ impl ShokoService {
                 // Without the feed, still make the first mirror (or finish an interrupted one), so there is data to show.
                 if self.sync_kind().await? == MirrorKind::Full {
                     run_mirror(&self.client, &self.store, &self.status, MirrorKind::Full, self.options.mirror).await?;
-                    self.after_sync().await;
+                    self.after_sync(MirrorKind::Full).await;
                 }
                 return Err(error.into());
             }
@@ -197,7 +197,7 @@ impl ShokoService {
         // Events queue in the channel while this runs, and are applied after it.
         let kind = self.sync_kind().await?;
         run_mirror(&self.client, &self.store, &self.status, kind, self.options.mirror).await?;
-        self.after_sync().await;
+        self.after_sync(kind).await;
 
         let mut pending = Pending::default();
         let mut resyncs = self.resyncs.lock().await;
@@ -220,7 +220,7 @@ impl ShokoService {
                 Some(reply) = resyncs.recv() => {
                     match run_mirror(&self.client, &self.store, &self.status, MirrorKind::Full, self.options.mirror).await {
                         Ok(_) => {
-                            self.after_sync().await;
+                            self.after_sync(MirrorKind::Full).await;
                             let _ = reply.send(Ok(()));
                         }
                         Err(error) => {
@@ -233,9 +233,11 @@ impl ShokoService {
         }
     }
 
-    /// Recomputes every franchise after a sync. Franchise trouble is logged, never fatal to the feed.
-    async fn after_sync(&self) {
-        match self.library.recompute_all().await {
+    /// Recomputes every franchise after a full sync; after a files-only sync, refreshes episode status (files never
+    /// change a layout). Franchise trouble is logged, never fatal to the feed.
+    async fn after_sync(&self, kind: MirrorKind) {
+        let done = if kind == MirrorKind::Full { self.library.recompute_all().await } else { self.library.files_synced().await };
+        match done {
             Ok(summary) => {
                 self.fetcher.fetch(summary.missing).await;
             }

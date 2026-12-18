@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **"database is locked" after every Shoko sync on a large library (still in 0.1.3).** After each sync, even the
+  routine files-only one, Sonoko rebuilt every franchise back to back, and the stream of short writes kept job lanes
+  and scheduled tasks from ever getting the database. Now a files-only sync rebuilds no franchise (files never change
+  a layout; episode status is refreshed once), a rebuild that would write the same layout writes nothing at all, and
+  a batch pauses briefly between franchises so waiting work gets in.
+
 ## [0.1.3] - 2026-12-18
 
 ### Added

@@ -359,3 +359,14 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
   `sonoko-decision` (placing by tags, disagreement), `anime_tosho_finds_and_grabs_by_anidb_id` in
   `sonoko-api/tests/downloads.rs` (no Prowlarr, no credentials sent, magnet fallback), and
   `SONOKO_LIVE_TOSHO=1 cargo test -p sonoko-tosho --test live` against the real feed.
+
+## Franchise rebuilds and the write lock
+
+- **After a sync:** a full sync rebuilds every franchise (`recompute_all`); a files-only sync only gives collected
+  anime without a franchise one and refreshes episode status (`files_synced`), since files never change a layout.
+- **Unchanged rebuilds write nothing:** each rebuild fingerprints its layout, monitoring mode and its entries'
+  episodes (count and sums of IDs and types), stored in `franchise.layout_hash` (migration 0014). A match rolls the
+  transaction back before any write, so it never takes the write lock.
+- **A rebuild refreshes its own franchise's episode status** inside its write; the whole library's refresh runs once
+  after a batch. Between rebuilds in a batch, a 20 ms pause lets job lanes and scheduled tasks waiting on the lock in
+  (SQLite's busy handler polls, and a stream of back-to-back transactions starved it past the 10 s timeout).

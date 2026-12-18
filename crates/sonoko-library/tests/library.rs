@@ -322,3 +322,43 @@ async fn a_franchise_waits_for_uncached_anime_that_would_join() {
     assert!(entry_aids(&store, id).await.contains(&50));
     assert!(library.waiting(id).await.unwrap().is_empty());
 }
+
+/// A rebuild that would write the same layout writes nothing (no write lock), and one with something new writes it.
+#[tokio::test]
+async fn an_unchanged_franchise_is_not_rewritten() {
+    let store = Store::open_in_memory().await.unwrap();
+    seed_show(&store).await;
+    let library = Library::new(store.clone());
+    let Added::Created(outcome) = library.add(1, AddOptions::default()).await.unwrap() else { panic!("not created") };
+    let id = outcome.franchise_id;
+    let absolute = |store: Store| async move {
+        sqlx::query_scalar::<_, Option<i64>>("SELECT absolute_number FROM episode_state WHERE eid = 212")
+            .fetch_one(store.pool())
+            .await
+            .unwrap()
+    };
+    assert_eq!(absolute(store.clone()).await, Some(24));
+
+    // Tamper with what a rebuild writes: an unchanged rebuild leaves it, so nothing was written.
+    sqlx::query("UPDATE episode_state SET absolute_number = NULL WHERE eid = 212").execute(store.pool()).await.unwrap();
+    library.recompute_all().await.unwrap();
+    assert_eq!(absolute(store.clone()).await, None, "an unchanged franchise is skipped");
+
+    // A new episode changes the fingerprint: the franchise is written again.
+    let mut tx = store.begin().await.unwrap();
+    let episode =
+        EpisodeRow { eid: 213, aid: 2, ep_type: 1, ep_number: 13, title_en: None, title_romaji: None, air_date: Some("2000-01-01".into()) };
+    upsert_episode(&mut tx, &episode).await.unwrap();
+    tx.commit().await.unwrap();
+    library.recompute(id).await.unwrap();
+    assert_eq!(absolute(store.clone()).await, Some(24));
+    let new_state: Option<i64> =
+        sqlx::query_scalar("SELECT absolute_number FROM episode_state WHERE eid = 213").fetch_one(store.pool()).await.unwrap();
+    assert_eq!(new_state, Some(25));
+
+    // A files-only re-sync refreshes status without rebuilding.
+    give_file(&store, 1, 101).await;
+    library.files_synced().await.unwrap();
+    let had: String = sqlx::query_scalar("SELECT status FROM episode_state WHERE eid = 101").fetch_one(store.pool()).await.unwrap();
+    assert_eq!(had, "have");
+}

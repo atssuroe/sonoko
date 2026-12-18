@@ -312,6 +312,7 @@ impl Library {
                 continue;
             }
             let outcome = self.persist(&data, Target::Existing(franchise.id)).await?;
+            breathe().await;
             summary.absorb(&outcome);
             outcomes.push(outcome);
         }
@@ -321,6 +322,16 @@ impl Library {
         merge_summary(&mut summary, unassigned);
         self.refresh_status_locked().await?;
         info!(created = summary.created.len(), updated = summary.updated.len(), merged = summary.merged.len(), "franchises recomputed");
+        Ok(summary)
+    }
+
+    /// After a files-only re-sync: files never change a franchise's layout, so only episode status is refreshed, and
+    /// collected anime that have no franchise yet get one.
+    pub async fn files_synced(&self) -> Result<Summary> {
+        let _guard = self.lock.lock().await;
+        let data = EngineData::load(&mut *self.store.pool().acquire().await?).await?;
+        let summary = self.sync_unassigned_locked(&data).await?;
+        self.refresh_status_locked().await?;
         Ok(summary)
     }
 
@@ -337,6 +348,7 @@ impl Library {
                 continue;
             }
             let outcome = self.persist(&data, Target::Existing(id)).await?;
+            breathe().await;
             summary.absorb(&outcome);
             outcomes.push(outcome);
         }
@@ -354,6 +366,7 @@ impl Library {
             let unassigned = sonoko_store::collected_unassigned(&mut *self.store.pool().acquire().await?).await?;
             let Some(&seed) = unassigned.first() else { break };
             let outcome = self.persist(data, Target::New { seed, options: AddOptions::default() }).await?;
+            breathe().await;
             let made_progress = self.store.franchise_of(seed).await?.is_some();
             summary.absorb(&outcome);
             if !made_progress {
@@ -563,6 +576,31 @@ impl Library {
                 target = Target::Existing(oldest_other);
                 continue;
             }
+            // Nothing changed since the last rebuild (no merges, the same layout, monitoring mode and episodes): write
+            // nothing, so the rebuild takes no write lock. A full re-sync of a large library rebuilt every franchise
+            // back to back, and the stream of writes starved the job lanes into "database is locked".
+            let aids: Vec<i64> = layout.entries.iter().map(|entry| entry.aid).collect();
+            let fingerprint = {
+                let episodes = sonoko_store::episodes_fingerprint(&mut tx, &aids).await?;
+                // The mode the franchise is written with: a new one's from its options.
+                let mode = match (&target, &franchise) {
+                    (Target::New { options, .. }, _) => options.monitor_new_entries.clone(),
+                    (Target::Existing(_), Some(franchise)) => franchise.monitor_new_entries.clone(),
+                    (Target::Existing(_), None) => String::new(),
+                };
+                let text = serde_json::json!({ "layout": &layout, "mode": mode, "episodes": episodes }).to_string();
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                std::hash::Hash::hash(&text, &mut hasher);
+                format!("{:016x}", std::hash::Hasher::finish(&hasher))
+            };
+            if let Some(id) = franchise_id
+                && others.is_empty()
+                && must_include.is_none()
+                && sonoko_store::franchise_layout_hash(&mut tx, id).await?.as_deref() == Some(fingerprint.as_str())
+            {
+                tx.rollback().await?;
+                return Ok(Outcome { franchise_id: id, missing: layout.missing, merged, ..Outcome::default() });
+            }
             // Only an existing franchise gets here with others: a new one folds into the oldest above.
             if let Some(id) = franchise_id {
                 for &other in &others {
@@ -585,6 +623,7 @@ impl Library {
                 (Target::Existing(_), None) => unreachable!("an existing franchise was loaded"),
             };
             sonoko_store::update_franchise_layout(&mut tx, id, &layout.title, layout.needs_review).await?;
+            sonoko_store::set_franchise_layout_hash(&mut tx, id, &fingerprint).await?;
             let entries: Vec<NewEntry> = layout
                 .entries
                 .iter()
@@ -660,6 +699,12 @@ impl Library {
         }
         Err(LibraryError::Invalid("franchise layout did not settle after merges".into()))
     }
+}
+
+/// A pause between franchise rebuilds in a batch, so job lanes and scheduled tasks waiting for the write lock get it
+/// between two rebuilds instead of timing out behind a stream of them.
+async fn breathe() {
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
 }
 
 fn merge_summary(into: &mut Summary, from: Summary) {
