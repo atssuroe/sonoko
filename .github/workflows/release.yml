@@ -5,7 +5,8 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    # Version tags only, such as v0.2.0 or v0.2.0-rc.1 (a slip like v.0.2.0 starts nothing).
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   # Builds and publishes an existing tag again (the workflow as it is on the branch it runs from).
   workflow_dispatch:
     inputs:
