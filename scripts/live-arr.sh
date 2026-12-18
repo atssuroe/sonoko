@@ -35,6 +35,17 @@ config() { # <folder> <port>
 XML
 }
 
+
+# Registries rate-limit now and then: pull with a few tries before running.
+pull() {
+  for wait in 0 15 30 60; do
+    sleep "$wait"
+    docker pull -q "$1" > /dev/null && return 0
+  done
+  echo "could not pull $1" >&2
+  return 1
+}
+
 sonarr=""
 case "$mode" in
   release)
@@ -52,6 +63,8 @@ case "$mode" in
     config "$dir/prowlarr" 9696
     config "$dir/sonarr" 8989
     ids="-e PUID=$(id -u) -e PGID=$(id -g) -e TZ=Etc/UTC"
+    pull "${PROWLARR_IMAGE:-lscr.io/linuxserver/prowlarr:latest}"
+    pull "${SONARR_IMAGE:-lscr.io/linuxserver/sonarr:latest}"
     # shellcheck disable=SC2086
     docker run -d --name sonoko-live-prowlarr --network host $ids -v "$dir/prowlarr:/config" \
       "${PROWLARR_IMAGE:-lscr.io/linuxserver/prowlarr:latest}" > /dev/null

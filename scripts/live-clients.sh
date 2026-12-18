@@ -75,6 +75,17 @@ name = sonoko
 dir = sonoko
 INI
 
+
+# Registries rate-limit now and then: pull with a few tries before running.
+pull() {
+  for wait in 0 15 30 60; do
+    sleep "$wait"
+    docker pull -q "$1" > /dev/null && return 0
+  done
+  echo "could not pull $1" >&2
+  return 1
+}
+
 if [ "$mode" = apt ]; then
   command -v qbittorrent-nox >/dev/null && command -v sabnzbdplus >/dev/null ||
     sudo apt-get install -y -q qbittorrent-nox sabnzbdplus python3-sabctools
@@ -95,6 +106,8 @@ elif [ "$mode" = docker ]; then
   mkdir -p "$dir/qbit-config/qBittorrent/config"
   cp "$dir/qbit/qBittorrent/config/qBittorrent.conf" "$dir/qbit-config/qBittorrent/qBittorrent.conf"
   cp "$dir/qbit/qBittorrent/config/qBittorrent.conf" "$dir/qbit-config/qBittorrent/config/qBittorrent.conf"
+  pull "${QBIT_IMAGE:-lscr.io/linuxserver/qbittorrent:latest}"
+  pull "${SAB_IMAGE:-lscr.io/linuxserver/sabnzbd:latest}"
   # shellcheck disable=SC2086
   docker run -d --name sonoko-live-qbit $ids -e WEBUI_PORT=$qbit_port -p $qbit_port:$qbit_port \
     -v "$dir/qbit-config:/config" -v "$downloads:$downloads" "${QBIT_IMAGE:-lscr.io/linuxserver/qbittorrent:latest}" >/dev/null
