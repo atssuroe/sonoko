@@ -59,3 +59,13 @@ async fn nothing_found_and_errors() {
     let error = client.search(&ToshoQuery::Anime(vec![2]), 2).await.unwrap_err();
     assert!(error.to_string().contains("503"), "{error}");
 }
+
+#[tokio::test]
+async fn a_network_failure_says_why() {
+    // Nothing listens on port 1: the message names the cause, not only "error sending request".
+    let client = ToshoClient::new("http://127.0.0.1:1/".parse().unwrap()).unwrap();
+    let error = client.search(&ToshoQuery::Episodes(vec![1]), 1).await.unwrap_err().to_string();
+    assert!(error.starts_with("could not reach Anime Tosho: error sending request"), "{error}");
+    assert!(error.to_lowercase().contains("connect"), "the cause is given: {error}");
+    assert!(!error.contains("127.0.0.1:1/json"), "no URL: {error}");
+}

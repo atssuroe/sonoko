@@ -50,16 +50,11 @@ async fn client_names(state: &AppState) -> Result<HashMap<i64, String>, ApiError
     Ok(state.store.download_clients().await?.into_iter().map(|client| (client.id, client.name)).collect())
 }
 
-/// The UI's season (an entry's position) of each episode.
-async fn seasons_of(state: &AppState) -> Result<HashMap<i64, i64>, ApiError> {
-    let positions: HashMap<i64, i64> = state.store.all_entries().await?.into_iter().map(|entry| (entry.aid, entry.sort_order)).collect();
-    Ok(state
-        .store
-        .catalog_episodes()
-        .await?
-        .into_iter()
-        .map(|episode| (episode.eid, positions.get(&episode.aid).copied().unwrap_or(0)))
-        .collect())
+/// The UI's season (an entry's position) of each of these episodes. Only these: the queue is refreshed every few
+/// seconds, and reading the whole catalog for it took seconds on a large library.
+async fn seasons_of(state: &AppState, grabs: &[&GrabRow]) -> Result<HashMap<i64, i64>, ApiError> {
+    let eids: Vec<i64> = grabs.iter().flat_map(|grab| grab.eids.iter().copied()).collect();
+    Ok(sonoko_store::entry_positions(&mut *state.store.pool().acquire().await?, &eids).await?)
 }
 
 /// A grab as a queue record.
@@ -207,8 +202,9 @@ fn paged(paging: &Paging, total: usize, records: Vec<Value>) -> Value {
 /// `GET /queue`.
 pub async fn queue(State(state): State<AppState>, Query(paging): Query<Paging>) -> Result<Json<Value>, ApiError> {
     let clients = client_names(&state).await?;
-    let seasons = seasons_of(&state).await?;
-    let mut records: Vec<Value> = queue_grabs(&state).await?.iter().map(|grab| queue_record(grab, &clients, &seasons)).collect();
+    let grabs = queue_grabs(&state).await?;
+    let seasons = seasons_of(&state, &grabs.iter().collect::<Vec<_>>()).await?;
+    let mut records: Vec<Value> = grabs.iter().map(|grab| queue_record(grab, &clients, &seasons)).collect();
     if paging.include_unknown_series_items.unwrap_or(true) {
         records.extend(unknown_records(&state));
     }
@@ -230,11 +226,11 @@ pub struct DetailsQuery {
 /// `GET /queue/details`: the queue for a franchise or some episodes (unpaged), for episode rows' status icons.
 pub async fn details(State(state): State<AppState>, Query(query): Query<DetailsQuery>) -> Result<Json<Vec<Value>>, ApiError> {
     let clients = client_names(&state).await?;
-    let seasons = seasons_of(&state).await?;
+    let grabs = queue_grabs(&state).await?;
+    let seasons = seasons_of(&state, &grabs.iter().collect::<Vec<_>>()).await?;
     let wanted: Vec<i64> = query.episode_ids.as_deref().unwrap_or("").split(',').filter_map(|id| id.trim().parse().ok()).collect();
     Ok(Json(
-        queue_grabs(&state)
-            .await?
+        grabs
             .iter()
             .filter(|grab| query.series_id.is_none_or(|id| grab.franchise_id == Some(id)))
             .filter(|grab| wanted.is_empty() || grab.eids.iter().any(|eid| wanted.contains(eid)))
@@ -380,11 +376,8 @@ pub async fn set_target(State(state): State<AppState>, Path(id): Path<i64>, Json
     }
     state.store.set_grab_target(id, body.managed_folder_id).await?;
     crate::queue::poll_soon(&state).await;
-    Ok(Json(queue_record(
-        &state.store.grab(id).await?.ok_or_else(ApiError::not_found)?,
-        &client_names(&state).await?,
-        &seasons_of(&state).await?,
-    )))
+    let grab = state.store.grab(id).await?.ok_or_else(ApiError::not_found)?;
+    Ok(Json(queue_record(&grab, &client_names(&state).await?, &seasons_of(&state, &[&grab]).await?)))
 }
 
 /// `POST /queue/{id}/notify`: tells Shoko about an unrecognized download's files again and waits once more.

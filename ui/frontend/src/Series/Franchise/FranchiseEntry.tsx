@@ -431,6 +431,7 @@ function FranchiseEntry({
         episodeCount={regular.length}
         seriesId={seriesId}
         seasonNumber={seasonNumber}
+        seasonTitle={entryTitle}
         onModalClose={handleInteractiveSearchClose}
       />
     </div>

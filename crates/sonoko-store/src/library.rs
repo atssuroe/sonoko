@@ -350,6 +350,19 @@ pub async fn episodes_fingerprint(conn: &mut SqliteConnection, aids: &[i64]) -> 
     Ok((row.get(0), row.get(1), row.get(2)))
 }
 
+/// Each episode's entry position (the UI's season), for these episodes only.
+pub async fn entry_positions(conn: &mut SqliteConnection, eids: &[i64]) -> Result<std::collections::HashMap<i64, i64>> {
+    let eids = serde_json::to_string(eids).expect("ids serialize");
+    let rows = sqlx::query(
+        "SELECT e.eid, fe.sort_order FROM anidb_episode e JOIN franchise_entry fe ON fe.aid = e.aid
+         WHERE e.eid IN (SELECT value FROM json_each(?))",
+    )
+    .bind(eids)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+}
+
 /// The user-editable fields of a franchise.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FranchiseEdit {

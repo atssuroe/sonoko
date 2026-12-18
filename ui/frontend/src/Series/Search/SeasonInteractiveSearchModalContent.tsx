@@ -16,6 +16,8 @@ export interface SeasonInteractiveSearchModalContentProps {
   episodeCount: number;
   seriesId: number;
   seasonNumber: number;
+  // Sonoko: the entry's title, shown in place of the season number.
+  seasonTitle?: string;
   onModalClose(): void;
 }
 
@@ -23,6 +25,7 @@ function SeasonInteractiveSearchModalContent({
   episodeCount,
   seriesId,
   seasonNumber,
+  seasonTitle,
   onModalClose,
 }: SeasonInteractiveSearchModalContentProps) {
   useClearReleasesOnUnmount({ seriesId, seasonNumber });
@@ -40,7 +43,7 @@ function SeasonInteractiveSearchModalContent({
         {seasonNumber === null
           ? translate('InteractiveSearchModalHeader')
           : translate('InteractiveSearchModalHeaderSeason', {
-              season: formatSeason(seasonNumber) as string,
+              season: seasonTitle ?? (formatSeason(seasonNumber) as string),
             })}
       </ModalHeader>
 
@@ -62,7 +65,7 @@ function SeasonInteractiveSearchModalContent({
 
       <ModalFooter className={styles.modalFooter}>
         <div>
-          {translate('EpisodesInSeason', {
+          {translate('EpisodesInEntry', {
             episodeCount,
           })}
         </div>

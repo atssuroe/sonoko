@@ -8,7 +8,7 @@ pub enum ShokoError {
     Url(#[from] url::ParseError),
 
     /// Shoko could not be reached, or the connection broke.
-    #[error("could not reach Shoko: {0}")]
+    #[error("could not reach Shoko: {}", transport_detail(.0))]
     /// Without its URL: a URL can carry an API key (`apikey=` for SABnzbd, Prowlarr's download links).
     Transport(reqwest::Error),
 
@@ -48,4 +48,20 @@ impl ShokoError {
             _ => false,
         }
     }
+}
+
+/// A transport error with its causes (`error sending request: dns error: …`): reqwest's own message alone does not
+/// say why. The URL is never part of it (it is dropped first: it can carry an API key).
+fn transport_detail(error: &reqwest::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !text.contains(&cause_text) {
+            text.push_str(": ");
+            text.push_str(&cause_text);
+        }
+        source = cause.source();
+    }
+    text
 }

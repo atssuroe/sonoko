@@ -641,7 +641,14 @@ pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<S
         }
     }
     if releases.is_empty() && failures.len() == asked {
-        return Err(ApiError::bad_request(format!("Search failed: {}", failures.join("; "))));
+        // The same failure from every query once ("could not reach Anime Tosho: …").
+        let mut reasons: Vec<String> = Vec::new();
+        for failure in failures {
+            if !reasons.contains(&failure) {
+                reasons.push(failure);
+            }
+        }
+        return Err(ApiError::bad_request(format!("Search failed: {}", reasons.join("; "))));
     }
     let mut decisions = decide_all(&loaded.context, releases);
     // Releases for other episodes are shown, as in Sonarr, but not chosen.

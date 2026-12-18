@@ -190,9 +190,9 @@ function InteractiveSearch({
         <div>
           {errorMessage ? (
             <>
+              {/* Sonoko: Sonoko's own message, as it is ("Search failed: could not reach …"). */}
               {translate('InteractiveSearchResultsSeriesFailedErrorMessage', {
-                message:
-                  errorMessage.charAt(0).toLowerCase() + errorMessage.slice(1),
+                message: errorMessage,
               })}
             </>
           ) : (

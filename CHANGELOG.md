@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Network errors say why.** "could not reach Anime Tosho: error sending request" (and the same for Prowlarr, Shoko,
+  Sonarr and download clients) now goes on with the cause: a DNS failure, a refused or timed-out connection, or a TLS
+  problem. A search that fails the same way for every query says so once.
+- **The queue no longer reads the whole catalog.** Each refresh of the Queue page read every episode of the library
+  (seconds on a large one, every minute) to name the entries of a few downloads; it now reads those episodes only.
+- **Entry names in the entry search window.** Its title names the entry rather than "Season 4", and the footer reads
+  "154 episodes" rather than "154 episodes in season". A failed search shows Sonoko's message as it is.
+
 ## [0.1.4] - 2026-12-18
 
 ### Fixed

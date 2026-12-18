@@ -24,7 +24,7 @@ const IDS_PER_REQUEST: usize = 50;
 pub enum ToshoError {
     #[error("invalid Anime Tosho URL: {0}")]
     Url(#[from] url::ParseError),
-    #[error("could not reach Anime Tosho: {0}")]
+    #[error("could not reach Anime Tosho: {}", transport_detail(.0))]
     Transport(reqwest::Error),
     #[error("Anime Tosho answered HTTP {status} for {route}")]
     Status { status: u16, route: String },
@@ -185,4 +185,20 @@ impl ToshoClient {
         }
         Ok(bytes)
     }
+}
+
+/// A transport error with its causes (`error sending request: dns error: …`): reqwest's own message alone does not
+/// say why. The URL is never part of it (it is dropped first: it can carry an API key).
+fn transport_detail(error: &reqwest::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        let cause_text = cause.to_string();
+        if !text.contains(&cause_text) {
+            text.push_str(": ");
+            text.push_str(&cause_text);
+        }
+        source = cause.source();
+    }
+    text
 }
