@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Audio language rule.** Each franchise can require English audio, Japanese audio, or any (Edit window), with a
+  library default under Settings > Indexers > Options. "English audio required" takes only releases whose name
+  shows English audio: a dub or dual-audio term from an editable list, a dual- or multi-audio tag, or a group on the
+  dub-group list. A release that says nothing about its audio is rejected, since most subbed releases say nothing
+  either. "Japanese audio" refuses English-only dubs and accepts dual audio. Rejected releases show the reason in
+  interactive search and can still be grabbed by hand; automatic searches and RSS never take them.
+
 - **Move torrents instead of hardlinking them.** Settings > Download Clients > Hand-off to Shoko > Torrents:
   "Hardlink" (the default) keeps torrents seeding; "Move" takes a finished torrent out of the download client (its
   data kept) and moves its files into Shoko's folder, as usenet downloads are.

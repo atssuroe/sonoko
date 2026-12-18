@@ -370,3 +370,14 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
 - **A rebuild refreshes its own franchise's episode status** inside its write; the whole library's refresh runs once
   after a batch. Between rebuilds in a batch, a 20 ms pause lets job lanes and scheduled tasks waiting on the lock in
   (SQLite's busy handler polls, and a stream of back-to-back transactions starved it past the 10 s timeout).
+
+## Audio language rule
+
+- **Where:** `franchise.audio_language` (migration 0015): `english`, `japanese`, `any`, or NULL for the library's
+  default, which is `audioLanguage` in the `indexer` settings section with `dubTerms` and `dubGroups`.
+- **Check 11** in the decision engine (`sonoko-decision`, `language.rs`): English audio needs a sign in the release
+  name (a dub term, a dual- or multi-audio tag, or a dub group); Japanese audio refuses a release with a dub sign
+  and no dual-audio sign. Rejections are permanent (`englishAudioMissing`, `englishDubOnly`), so automatic searches
+  and RSS skip them and interactive search shows why.
+- **Not yet:** checking the audio tracks themselves, before grabbing (Anime Tosho's file info) or after import
+  (Shoko's media info). Release names are the only evidence for now.

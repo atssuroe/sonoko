@@ -97,6 +97,10 @@ fn default_section(section: &str) -> Option<Value> {
             "animeToshoPriority": 25,
             // Off: Anime Tosho is used by interactive searches only unless turned on for automatic ones.
             "animeToshoAutomatic": false,
+            // Sonoko: the audio-language rule's library default (english, japanese or any) and its evidence.
+            "audioLanguage": "any",
+            "dubTerms": sonoko_decision::language::DEFAULT_DUB_TERMS,
+            "dubGroups": [],
         })),
         _ => None,
     }

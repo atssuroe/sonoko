@@ -165,6 +165,8 @@ pub struct SeriesResource {
     /// all | main_only | none
     pub monitor_new_entries: String,
     pub quality_profile_id: i64,
+    /// Sonoko: the franchise's audio-language rule (english, japanese or any); `None` follows the library's default.
+    pub audio_language: Option<String>,
     pub series_type: &'static str,
     pub season_folder: bool,
     pub use_scene_numbering: bool,
@@ -332,6 +334,7 @@ impl Catalog {
             monitor_new_items: if franchise.monitor_new_entries == "none" { "none" } else { "all" },
             monitor_new_entries: franchise.monitor_new_entries,
             quality_profile_id: franchise.quality_profile_id,
+            audio_language: franchise.audio_language.clone(),
             series_type: "anime",
             season_folder: true,
             use_scene_numbering: false,
@@ -488,6 +491,9 @@ pub struct EditSeries {
     /// Sonarr's switch, used when `monitorNewEntries` is not given: `none`, or `all` (which keeps `main_only`).
     pub monitor_new_items: Option<String>,
     pub quality_profile_id: Option<i64>,
+    /// `null` returns to the library's default.
+    #[serde(default, deserialize_with = "some_option")]
+    pub audio_language: Option<Option<String>>,
 }
 
 /// Refuses a quality profile that does not exist.
@@ -517,6 +523,11 @@ pub async fn edit(
     if let Some(profile) = body.quality_profile_id {
         check_profile(&state, profile).await?;
     }
+    if let Some(Some(language)) = &body.audio_language
+        && !["english", "japanese", "any"].contains(&language.as_str())
+    {
+        return Err(ApiError::bad_request("audioLanguage must be english, japanese, any or null"));
+    }
     let title_override = body.title_override.map(|title| title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty()));
     let Some(current) = state.store.franchise(id).await? else { return Err(ApiError::not_found()) };
     let monitor_new_entries = body.monitor_new_entries.or_else(|| match body.monitor_new_items.as_deref() {
@@ -530,6 +541,7 @@ pub async fn edit(
         title_override,
         sort_direction: body.sort_direction,
         quality_profile_id: body.quality_profile_id,
+        audio_language: body.audio_language,
     };
     if !state.library.edit(id, edit).await? {
         return Err(ApiError::not_found());

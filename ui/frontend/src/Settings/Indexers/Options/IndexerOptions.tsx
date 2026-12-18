@@ -8,6 +8,7 @@ import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import { inputTypes, kinds } from 'Helpers/Props';
+import { audioLanguageOptions } from 'Series/Franchise/franchise';
 import { useShowAdvancedSettings } from 'Settings/advancedSettingsStore';
 import { InputChanged } from 'typings/inputs';
 import {
@@ -210,6 +211,45 @@ function IndexerOptions({
               max={20}
               onChange={handleInputChange}
               {...settings.maxQueriesPerSearch}
+            />
+          </FormRow>
+
+          {/* Sonoko: the audio-language rule: the library's default and what counts as a sign of English audio. */}
+          <FormRow>
+            <FormLabel>{translate('AudioLanguage')}</FormLabel>
+            <FormInputHelpText
+              text={translate('AudioLanguageLibraryHelpText')}
+            />
+            <FormInput
+              type={inputTypes.SELECT}
+              name="audioLanguage"
+              values={audioLanguageOptions().filter(
+                (option) => option.key !== 'default'
+              )}
+              onChange={handleInputChange}
+              {...settings.audioLanguage}
+            />
+          </FormRow>
+
+          <FormRow>
+            <FormLabel>{translate('DubTerms')}</FormLabel>
+            <FormInputHelpText text={translate('DubTermsHelpText')} />
+            <FormInput
+              type={inputTypes.TEXT_TAG}
+              name="dubTerms"
+              onChange={handleInputChange}
+              {...settings.dubTerms}
+            />
+          </FormRow>
+
+          <FormRow>
+            <FormLabel>{translate('DubGroups')}</FormLabel>
+            <FormInputHelpText text={translate('DubGroupsHelpText')} />
+            <FormInput
+              type={inputTypes.TEXT_TAG}
+              name="dubGroups"
+              onChange={handleInputChange}
+              {...settings.dubGroups}
             />
           </FormRow>
 

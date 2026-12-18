@@ -6,6 +6,7 @@
 
 pub mod custom_format;
 pub mod decide;
+pub mod language;
 pub mod map;
 pub mod profile;
 pub mod quality;

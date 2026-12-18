@@ -113,6 +113,8 @@ pub struct Rules {
     pub existing: HashMap<i64, ExistingFile>,
     /// Runtime in minutes, by episode; missing ones use 24.
     pub runtime: HashMap<i64, f64>,
+    /// The franchise's audio-language rule (its own, else the library's).
+    pub audio: crate::language::AudioRule,
 }
 
 /// What every decision shares.
@@ -139,6 +141,10 @@ pub struct Context {
     pub batch_min_coverage: f64,
     /// Automatic searches reject low-confidence mappings; interactive ones only mark them.
     pub automatic: bool,
+    /// Terms that mark English audio in a release name (word, phrase or `/regex/i`).
+    pub dub_terms: Vec<String>,
+    /// Release groups known for English dubs.
+    pub dub_groups: Vec<String>,
 }
 
 impl Context {
@@ -159,6 +165,8 @@ impl Context {
             auto_grab_confidence: 0.85,
             batch_min_coverage: 0.5,
             automatic: false,
+            dub_terms: crate::language::DEFAULT_DUB_TERMS.iter().map(|term| (*term).to_string()).collect(),
+            dub_groups: Vec::new(),
         }
     }
 }
@@ -269,7 +277,7 @@ pub fn decide(context: &Context, release: ReleaseInfo) -> Decision {
     decision.custom_formats = formats;
     decision.custom_format_score = score;
 
-    let checks: [&Check; 10] = [
+    let checks: [&Check; 11] = [
         &blocklisted,
         &mapped_to_monitored,
         &already_queued,
@@ -280,6 +288,7 @@ pub fn decide(context: &Context, release: ReleaseInfo) -> Decision {
         &minimum_format_score,
         &upgrade_rule,
         &batch_rule,
+        &audio_language,
     ];
     for check in checks {
         if let Some(rejection) = check(context, rules, &decision, &parsed, &mapping) {
@@ -467,6 +476,28 @@ fn release_profiles(_: &Context, rules: &Rules, decision: &Decision, parsed: &An
         }
     }
     None
+}
+
+/// Check 11, the franchise's audio language: English audio needs a sign of it in the name; Japanese audio refuses
+/// an English-only dub.
+fn audio_language(context: &Context, rules: &Rules, decision: &Decision, parsed: &AnimeRelease, _: &Mapping) -> Option<Rejection> {
+    use crate::language::{AudioRule, dual_audio, english_evidence};
+    let title = &decision.release.title;
+    match rules.audio {
+        AudioRule::Any => None,
+        AudioRule::English => english_evidence(&context.dub_terms, &context.dub_groups, parsed, title).is_none().then(|| {
+            permanent(
+                "englishAudioMissing",
+                "No sign of English audio: no dub or dual-audio term in the name, and its group is not on the dub list (this franchise wants English audio)",
+            )
+        }),
+        AudioRule::Japanese => {
+            let evidence = english_evidence(&context.dub_terms, &context.dub_groups, parsed, title)?;
+            (!dual_audio(parsed, title)).then(|| {
+                permanent("englishDubOnly", format!("Looks like an English dub only ({evidence}); this franchise wants Japanese audio"))
+            })
+        }
+    }
 }
 
 /// 7. Torrents: enough seeders. Usenet: within retention.
@@ -807,7 +838,7 @@ pub fn languages(parsed: &AnimeRelease, title: &str) -> Vec<i64> {
 }
 
 /// A release-profile term: a word or phrase (case ignored), or `/regex/i`.
-fn term_matches(term: &str, title: &str) -> bool {
+pub(crate) fn term_matches(term: &str, title: &str) -> bool {
     if let Some(inner) = term.strip_prefix('/') {
         let (pattern, flags) = inner.rsplit_once('/').unwrap_or((inner, ""));
         let pattern = if flags.contains('i') { format!("(?i){pattern}") } else { pattern.to_string() };

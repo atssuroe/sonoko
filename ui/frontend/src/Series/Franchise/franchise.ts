@@ -123,6 +123,16 @@ export function shokoSeriesUrl(
 }
 
 /** Choices for monitoring entries that join the franchise later. */
+/** Sonoko: a franchise's audio-language rule; `default` follows the library's (sent as null). */
+export function audioLanguageOptions() {
+  return [
+    { key: 'default', value: translate('AudioLanguageDefault') },
+    { key: 'english', value: translate('AudioLanguageEnglish') },
+    { key: 'japanese', value: translate('AudioLanguageJapanese') },
+    { key: 'any', value: translate('AudioLanguageAny') },
+  ];
+}
+
 export function monitorNewEntriesOptions() {
   return [
     { key: 'all', value: translate('MonitorNewEntriesAll') },

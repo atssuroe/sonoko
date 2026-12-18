@@ -158,6 +158,8 @@ interface Series extends ModelBase {
   addOptions: SeriesAddOptions;
   // Sonoko: a series is a franchise.
   monitorNewEntries?: MonitorNewEntries;
+  // Sonoko: english | japanese | any; null follows the library's default.
+  audioLanguage?: string | null;
   anchorAid?: number;
   titleOverride?: string | null;
   sortDirection?: 'asc' | 'desc' | null;

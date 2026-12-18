@@ -35,6 +35,8 @@ pub struct FranchiseRow {
     pub policy_json: Option<String>,
     pub needs_review: bool,
     pub added_at: String,
+    /// english | japanese | any; `None` follows the library's default.
+    pub audio_language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -126,7 +128,7 @@ pub struct NewEntry {
 }
 
 const FRANCHISE_COLUMNS: &str = "id, anchor_aid, title, title_override, sort_title, monitored, monitor_new_entries, quality_profile_id, \
-     target_folder_id, sort_direction, policy_json, needs_review, added_at";
+     target_folder_id, sort_direction, policy_json, needs_review, added_at, audio_language";
 
 fn franchise_from(row: &sqlx::sqlite::SqliteRow) -> FranchiseRow {
     FranchiseRow {
@@ -143,6 +145,7 @@ fn franchise_from(row: &sqlx::sqlite::SqliteRow) -> FranchiseRow {
         policy_json: row.get(10),
         needs_review: row.get(11),
         added_at: row.get(12),
+        audio_language: row.get(13),
     }
 }
 
@@ -372,6 +375,8 @@ pub struct FranchiseEdit {
     pub title_override: Option<Option<String>>,
     pub sort_direction: Option<Option<String>>,
     pub quality_profile_id: Option<i64>,
+    /// `Some(None)` returns to the library's default.
+    pub audio_language: Option<Option<String>>,
 }
 
 pub async fn edit_franchise(conn: &mut SqliteConnection, id: i64, edit: &FranchiseEdit) -> Result<()> {
@@ -389,6 +394,9 @@ pub async fn edit_franchise(conn: &mut SqliteConnection, id: i64, edit: &Franchi
     }
     if let Some(profile) = edit.quality_profile_id {
         sqlx::query("UPDATE franchise SET quality_profile_id = ? WHERE id = ?").bind(profile).bind(id).execute(&mut *conn).await?;
+    }
+    if let Some(language) = &edit.audio_language {
+        sqlx::query("UPDATE franchise SET audio_language = ? WHERE id = ?").bind(language).bind(id).execute(&mut *conn).await?;
     }
     Ok(())
 }

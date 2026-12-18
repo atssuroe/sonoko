@@ -210,3 +210,44 @@ async fn automatic_search_records_the_best_release() {
     let done = finished_command(&state, started.body["id"].as_i64().unwrap()).await;
     assert!(done.to_string().contains("[Judas] Kaiju Gakuen (Season 1)"), "{done}");
 }
+
+#[tokio::test]
+async fn a_franchise_that_wants_english_audio_rejects_releases_without_a_sign_of_it() {
+    let state = state().await;
+    seed(&state).await;
+    let added = api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    let series_id = added.body["id"].as_i64().unwrap();
+    let server = prowlarr().await;
+    api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+
+    // Library default: any audio.
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let subsplease = |body: &Value| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]"))
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(subsplease(&found.body)["decision"]["approved"], true);
+
+    // This franchise wants English audio: a release with no dub sign is rejected, with the reason.
+    let edited = api(&state, "PUT", &format!("/api/v3/series/{series_id}"), Some(json!({ "audioLanguage": "english" }))).await;
+    assert_eq!(edited.status, 200, "{}", edited.body);
+    assert_eq!(edited.body["audioLanguage"], "english");
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = subsplease(&found.body);
+    assert_eq!(release["decision"]["approved"], false);
+    assert!(rejection_codes(&release).contains(&"englishAudioMissing".to_string()), "{release}");
+    assert!(release["decision"]["rejections"][0]["message"].as_str().unwrap().contains("No sign of English audio"), "{release}");
+
+    // Back to the library's default, which is now English audio too; a bad value is refused.
+    let edited = api(&state, "PUT", &format!("/api/v3/series/{series_id}"), Some(json!({ "audioLanguage": null }))).await;
+    assert_eq!(edited.body["audioLanguage"], Value::Null);
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "audioLanguage": "english" }))).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(subsplease(&found.body)["decision"]["approved"], false);
+    let bad = api(&state, "PUT", &format!("/api/v3/series/{series_id}"), Some(json!({ "audioLanguage": "french" }))).await;
+    assert_eq!(bad.status, 400);
+}

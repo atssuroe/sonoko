@@ -17,7 +17,10 @@ import { usePendingChangesStore } from 'Helpers/Hooks/usePendingChangesStore';
 import usePrevious from 'Helpers/Hooks/usePrevious';
 import useUnsavedChanges from 'Helpers/Hooks/useUnsavedChanges';
 import { inputTypes, kinds, sizes } from 'Helpers/Props';
-import { monitorNewEntriesOptions } from 'Series/Franchise/franchise';
+import {
+  audioLanguageOptions,
+  monitorNewEntriesOptions,
+} from 'Series/Franchise/franchise';
 import Series from 'Series/Series';
 import { useSaveSeries, useSingleSeries } from 'Series/useSeries';
 import { InputChanged } from 'typings/inputs';
@@ -47,6 +50,7 @@ function EditSeriesModalContent({
     monitorNewEntries = 'all',
     titleOverride,
     tags,
+    audioLanguage,
   } = series;
 
   const { pendingChanges, setPendingChange, hasPendingChanges } =
@@ -68,6 +72,7 @@ function EditSeriesModalContent({
         monitorNewEntries,
         titleOverride: titleOverride ?? '',
         tags,
+        audioLanguage: audioLanguage ?? 'default',
       },
       pendingChanges,
       saveError
@@ -77,6 +82,7 @@ function EditSeriesModalContent({
     monitorNewEntries,
     titleOverride,
     tags,
+    audioLanguage,
     pendingChanges,
     saveError,
   ]);
@@ -90,9 +96,16 @@ function EditSeriesModalContent({
   );
 
   const handleSavePress = useCallback(() => {
+    const changes = { ...pendingChanges };
+
+    // Sonoko: "Library default" is stored as no rule of the franchise's own.
+    if (changes.audioLanguage === 'default') {
+      changes.audioLanguage = null;
+    }
+
     saveSeries({
       ...series,
-      ...pendingChanges,
+      ...changes,
     });
   }, [series, pendingChanges, saveSeries]);
 
@@ -129,6 +142,19 @@ function EditSeriesModalContent({
               name="monitorNewEntries"
               values={monitorNewEntriesOptions()}
               {...settings.monitorNewEntries}
+              onChange={handleInputChange}
+            />
+          </FormRow>
+
+          <FormRow size={sizes.MEDIUM}>
+            <FormLabel>{translate('AudioLanguage')}</FormLabel>
+
+            <FormInputHelpText text={translate('AudioLanguageHelpText')} />
+            <FormInput
+              type={inputTypes.SELECT}
+              name="audioLanguage"
+              values={audioLanguageOptions()}
+              {...settings.audioLanguage}
               onChange={handleInputChange}
             />
           </FormRow>

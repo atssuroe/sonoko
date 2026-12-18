@@ -18,6 +18,10 @@ export interface IndexerSettingsModel {
   animeToshoUsenet: boolean;
   animeToshoPriority: number;
   animeToshoAutomatic: boolean;
+  // Sonoko: the audio-language rule's library default and its evidence.
+  audioLanguage: string;
+  dubTerms: string[];
+  dubGroups: string[];
   researchOnDelete: boolean;
 }
 

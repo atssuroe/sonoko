@@ -88,6 +88,10 @@ struct Settings {
     batch_min_coverage: f64,
     max_queries: usize,
     tosho: Option<ToshoSettings>,
+    /// The library's audio-language rule, and the evidence it reads.
+    audio_language: sonoko_decision::language::AudioRule,
+    dub_terms: Vec<String>,
+    dub_groups: Vec<String>,
 }
 
 /// Anime Tosho, when turned on.
@@ -99,6 +103,19 @@ struct ToshoSettings {
     priority: i64,
     /// Whether automatic searches (commands, re-searches) use it; interactive searches always do.
     automatic: bool,
+}
+
+/// A settings list of strings, blanks dropped.
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 async fn settings(state: &AppState) -> Result<Settings, ApiError> {
@@ -113,6 +130,9 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
         auto_grab_confidence: (number("autoGrabConfidence", 85.0) / 100.0).clamp(0.0, 1.0),
         batch_min_coverage: (number("batchMinCoverage", 50.0) / 100.0).clamp(0.0, 1.0),
         max_queries: number("maxQueriesPerSearch", 6.0).clamp(1.0, 20.0) as usize,
+        audio_language: sonoko_decision::language::AudioRule::parse(section["audioLanguage"].as_str().unwrap_or("any")),
+        dub_terms: strings(&section["dubTerms"]),
+        dub_groups: strings(&section["dubGroups"]),
         tosho: section["animeToshoEnabled"].as_bool().unwrap_or(false).then(|| ToshoSettings {
             url: section["animeToshoUrl"]
                 .as_str()
@@ -205,6 +225,8 @@ pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, Ap
     context.maximum_size_mb = settings.maximum_size;
     context.auto_grab_confidence = settings.auto_grab_confidence;
     context.batch_min_coverage = settings.batch_min_coverage;
+    context.dub_terms = settings.dub_terms.clone();
+    context.dub_groups = settings.dub_groups.clone();
 
     // Shared rules.
     context.formats = crate::profiles::formats(state).await?;
@@ -299,6 +321,8 @@ pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, Ap
                 missing_by_entry,
                 existing: mine.iter().filter_map(|episode| existing.get(&episode.eid).map(|file| (episode.eid, file.clone()))).collect(),
                 runtime,
+                // The franchise's own rule, else the library's.
+                audio: franchise.audio_language.as_deref().map_or(settings.audio_language, sonoko_decision::language::AudioRule::parse),
             },
         );
     }

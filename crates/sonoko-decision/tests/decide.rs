@@ -68,6 +68,7 @@ fn context() -> Context {
         missing_by_entry: HashMap::from([(10, (1004..=1012).collect()), (20, (2001..=2012).collect())]),
         existing,
         runtime: HashMap::new(),
+        audio: Default::default(),
     };
     let mut context = Context::new(catalog);
     context.rules.insert(1, rules);
@@ -268,4 +269,27 @@ fn anidb_tags_that_disagree_are_uncertain() {
     // Tagged as an anime not in the library: the title decides.
     let elsewhere = decide(&c, tagged("[GoodSubs] Hoshi no Uta - 05 (1080p)", 999, Some(99_999)));
     assert_eq!(elsewhere.mapping.as_ref().unwrap().eids, vec![1005]);
+}
+
+#[test]
+fn the_audio_rule_wants_a_sign_of_english_or_refuses_dub_only() {
+    use sonoko_decision::language::AudioRule;
+    let mut c = context();
+    c.rules.get_mut(&1).unwrap().audio = AudioRule::English;
+    rejected_with(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p)", Protocol::Torrent, 1400), "No sign of English audio");
+    let dual = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p) [Dual Audio]", Protocol::Torrent, 1400));
+    assert!(dual.approved(), "{}", reasons(&dual));
+    let dub = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 [English Dub] (1080p)", Protocol::Torrent, 1400));
+    assert!(dub.approved(), "{}", reasons(&dub));
+    c.dub_groups = vec!["goodsubs".into()];
+    let group = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p)", Protocol::Torrent, 1400));
+    assert!(group.approved(), "a dub group: {}", reasons(&group));
+
+    let mut c = context();
+    c.rules.get_mut(&1).unwrap().audio = AudioRule::Japanese;
+    rejected_with(&c, release("[GoodSubs] Hoshi no Uta - 05 [English Dub] (1080p)", Protocol::Torrent, 1400), "English dub only");
+    let dual = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p) [Dual Audio]", Protocol::Torrent, 1400));
+    assert!(dual.approved(), "dual audio has Japanese: {}", reasons(&dual));
+    let plain = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p)", Protocol::Torrent, 1400));
+    assert!(plain.approved(), "{}", reasons(&plain));
 }
