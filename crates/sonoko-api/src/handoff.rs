@@ -268,7 +268,9 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     let files = match files {
         Ok(files) if !files.is_empty() => files,
         Ok(_) => return fail(state, grab, &format!("No video files in {}", local_output.display())).await,
-        Err(error) => return fail(state, grab, &format!("Cannot read {} ({error}): check the path maps", local_output.display())).await,
+        Err(error) => {
+            return blocked(state, grab, &format!("Cannot read {} ({error}): check the path maps", local_output.display())).await;
+        }
     };
     for file in &files {
         let (grab_copy, file_copy) = (grab.clone(), file.clone());
@@ -303,7 +305,7 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
         match done {
             Ok(done) => how = done,
             Err(error) => {
-                return fail(state, grab, &format!("Could not place {} in {}: {error}", file.display(), directory.display())).await;
+                return blocked(state, grab, &format!("Could not place {} in {}: {error}", file.display(), directory.display())).await;
             }
         }
         placed.push(to_shoko(&maps, &destination));
@@ -328,6 +330,25 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     )
     .await;
     Ok(format!("Placed {} file(s) in {} ({how}); Shoko notified of {notified}", placed.len(), folder.name))
+}
+
+/// A hand-off stopped by Sonoko's setup (path maps, folder permissions), not by the release: the download stays in
+/// its client, is not blocklisted and is not searched again. The poll tries the hand-off again until it works or the
+/// download is removed from the queue.
+async fn blocked(state: &AppState, grab: &GrabRow, reason: &str) -> Result<String, ApiError> {
+    let first = grab.state != "import_blocked";
+    state.store.set_grab_state(grab.id, "import_blocked", Some(reason)).await?;
+    if first {
+        history(
+            state,
+            "importBlocked",
+            grab.franchise_id,
+            &grab.eids,
+            json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "reason": reason }),
+        )
+        .await;
+    }
+    Ok(format!("Waiting: {reason}"))
 }
 
 async fn fail(state: &AppState, grab: &GrabRow, reason: &str) -> Result<String, ApiError> {

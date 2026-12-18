@@ -844,6 +844,96 @@ async fn an_unknown_queue_item_can_be_mapped_by_hand() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Indexers set to interactive search only are never used by an automatic search, and a hand-off stopped by Sonoko's
+/// own setup (a download path it cannot read) keeps the download: no blocklist, no removal, no search again. Once the
+/// path works, the next poll hands it off.
+#[tokio::test]
+async fn interactive_only_indexers_and_a_path_problem_never_search_again() {
+    let dir = scratch("blocked");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    let prowlarr = prowlarr(&state).await;
+    let searches =
+        || async { prowlarr.received_requests().await.unwrap().iter().filter(|request| request.url.path() == "/api/v1/search").count() };
+    for _ in 0..200 {
+        if api(&state, "GET", "/api/v3/indexer", None).await.body.as_array().is_some_and(|list| list.len() == 2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    for id in [1, 2] {
+        let edited = api(&state, "PUT", &format!("/api/v3/indexer/{id}"), Some(json!({ "enableAutomaticSearch": false }))).await;
+        assert_eq!(edited.status, 202, "{}", edited.body);
+    }
+
+    // An automatic search with no indexer for it searches nothing (Prowlarr reads an empty list as every indexer).
+    let done = command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [105] })).await;
+    assert_eq!(done["status"], "failed", "{done}");
+    assert!(done.to_string().contains("No indexer is enabled for automatic search"), "{done}");
+    assert_eq!(searches().await, 0, "Prowlarr was not asked");
+
+    // A release grabbed by hand from an interactive search.
+    let sab = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api"))
+        .and(query_param("mode", "addfile"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(fixture("sabnzbd-4/addfile.json"), "application/json"))
+        .mount(&sab)
+        .await;
+    sab_answers(&sab, serde_json::from_str(&fixture("sabnzbd-4/queue.json")).unwrap(), json!({ "history": { "slots": [] } })).await;
+    add_client(&state, "Sabnzbd", &sab, json!({ "apiKey": "sab-key" }), json!({})).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(found.status, 200, "{}", found.body);
+    let release =
+        found.body.as_array().unwrap().iter().find(|release| release["release"]["protocol"] == "usenet").expect("a usenet release").clone();
+    let grabbed =
+        api(&state, "POST", "/api/v3/release", Some(json!({ "guid": release["guid"], "indexerId": release["release"]["indexerId"] })))
+            .await;
+    assert_eq!(grabbed.status, 200, "{}", grabbed.body);
+    let searched = searches().await;
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+
+    // It finishes where Sonoko cannot read (a wrong path map): kept and waiting, nothing else happens.
+    let finished = dir.join("downloads/complete/Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG");
+    sab.reset().await;
+    let history = json!({ "history": { "slots": [{ "nzo_id": "SABnzbd_nzo_kyt1f0", "name": "Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG", "status": "Completed",
+        "bytes": 62914560, "storage": finished.display().to_string(), "fail_message": "" }] } });
+    sab_answers(&sab, json!({ "queue": { "slots": [] } }), history).await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let mut blocked = state.store.grab(grab.id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if blocked.state == "import_blocked" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        blocked = state.store.grab(grab.id).await.unwrap().unwrap();
+    }
+    assert_eq!(blocked.state, "import_blocked", "{blocked:?}");
+    assert!(blocked.failure_reason.as_deref().unwrap_or_default().contains("check the path maps"), "{blocked:?}");
+    let blocklist = api(&state, "GET", "/api/v3/blocklist?page=1&pageSize=10", None).await.body;
+    assert_eq!(blocklist["totalRecords"], 0, "not blocklisted: {blocklist}");
+    assert_eq!(episode_status(&state, series, 105).await, "grabbed");
+    assert_eq!(state.store.recent_grabs(5).await.unwrap().len(), 1, "nothing else grabbed");
+    assert!(!sab.received_requests().await.unwrap().iter().any(|request| request.url.query().unwrap_or("").contains("name=delete")));
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=10", None).await.body;
+    assert_eq!(queue["records"][0]["trackedDownloadState"], "importBlocked", "{queue}");
+
+    // The path works now: the next poll hands it off.
+    video(&finished.join("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG.mkv"), 60);
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let mut placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if placed.state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    }
+    assert_eq!(placed.state, "placed", "{placed:?}");
+    assert_eq!(searches().await, searched, "no search after the grab");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Anime Tosho, looked up by AniDB episode ID with no Prowlarr at all: a release whose title names no known show is
 /// placed by its tags, and grabbing it fetches the `.torrent` from Anime Tosho without any credentials (falling back to
 /// the magnet link when the file cannot be fetched).
@@ -884,6 +974,11 @@ async fn anime_tosho_finds_and_grabs_by_anidb_id() {
     let saved =
         api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "animeToshoEnabled": true, "animeToshoUrl": tosho.uri() }))).await;
     assert_eq!(saved.status, 200, "{}", saved.body);
+
+    // Interactive searches only, unless turned on for automatic ones.
+    let automatic = command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [105] })).await;
+    assert!(automatic.to_string().contains("No indexer is enabled for automatic search"), "{automatic}");
+    assert!(!tosho.received_requests().await.unwrap().iter().any(|request| request.url.path() == "/json"), "Anime Tosho was not asked");
 
     let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
     assert_eq!(found.status, 200, "{}", found.body);

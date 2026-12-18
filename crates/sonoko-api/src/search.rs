@@ -97,6 +97,8 @@ struct ToshoSettings {
     torrent: bool,
     usenet: bool,
     priority: i64,
+    /// Whether automatic searches (commands, re-searches) use it; interactive searches always do.
+    automatic: bool,
 }
 
 async fn settings(state: &AppState) -> Result<Settings, ApiError> {
@@ -121,6 +123,7 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
             torrent: section["animeToshoTorrent"].as_bool().unwrap_or(true),
             usenet: section["animeToshoUsenet"].as_bool().unwrap_or(false),
             priority: number("animeToshoPriority", 25.0) as i64,
+            automatic: section["animeToshoAutomatic"].as_bool().unwrap_or(false),
         }),
     })
 }
@@ -585,18 +588,28 @@ pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<S
     if queries.is_empty() {
         return Ok(Searched { decisions: Vec::new(), wanted, queries, loaded });
     }
-    let tosho = loaded.settings.tosho.clone();
+    // Anime Tosho joins automatic searches only when its own switch says so.
+    let tosho = loaded.settings.tosho.clone().filter(|tosho| !automatic || tosho.automatic);
     let prowlarr_row = state.store.prowlarr_config().await?.unwrap_or_default();
     let client = crate::integrations::prowlarr_client(&prowlarr_row, state)?;
-    if client.is_none() && tosho.is_none() {
+    if client.is_none() && loaded.settings.tosho.is_none() {
         return Err(ApiError::bad_request("Prowlarr is not set up: add it in Settings > Indexers"));
+    }
+    let purpose = if automatic { Purpose::Automatic } else { Purpose::Interactive };
+    let (indexer_ids, priorities, categories) = if client.is_some() { indexers(state, purpose).await? } else { Default::default() };
+    // No indexer enabled for this kind of search: ask Prowlarr nothing. An empty indexer list would mean "every
+    // indexer" to Prowlarr, so an automatic search would have used indexers set to interactive search only.
+    let client = client.filter(|_| !indexer_ids.is_empty());
+    if client.is_none() && tosho.is_none() {
+        let kind = if automatic { "automatic" } else { "interactive" };
+        return Err(ApiError::bad_request(format!(
+            "No indexer is enabled for {kind} search (Settings > Indexers), so nothing was searched"
+        )));
     }
     let mut releases: Vec<ReleaseInfo> = Vec::new();
     let mut failures = Vec::new();
     let mut asked = 0;
     if let Some(client) = client {
-        let purpose = if automatic { Purpose::Automatic } else { Purpose::Interactive };
-        let (indexer_ids, priorities, categories) = indexers(state, purpose).await?;
         let mut candidates: Vec<ReleaseCandidate> = Vec::new();
         for text in &queries {
             asked += 1;

@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Indexers set to interactive search only were used by automatic searches.** With no indexer enabled for
+  automatic search, Sonoko sent Prowlarr an empty indexer list, which Prowlarr reads as "every indexer". So a search
+  again after a failed download, or Search Monitored, used indexers meant for interactive search only. Now nothing
+  is searched, and the job says no indexer is enabled for automatic search.
+- **Anime Tosho joined automatic searches.** It has its own switch now, "Automatic Search" under Settings > Indexers
+  > Options, off by default: interactive searches only.
+- **A path problem no longer costs the release.** When the hand-off cannot read the download (a wrong path map) or
+  write to Shoko's folder, the download was marked failed: blocklisted, deleted from the client and searched again.
+  Now it waits as "import blocked": kept in the client, not blocklisted, not searched again, and handed off on the
+  next poll once the path works. Problems with the release itself (no video files, a sample, the wrong show or a CRC
+  mismatch) still fail it.
+
 ## [0.1.5] - 2026-12-18
 
 ### Fixed

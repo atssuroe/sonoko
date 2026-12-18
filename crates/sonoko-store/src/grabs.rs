@@ -23,7 +23,7 @@ pub struct GrabRow {
     pub size: i64,
     pub client_id: i64,
     pub client_item_id: Option<String>,
-    /// grabbed | downloading | needs_target | placed | hashing | verified | verified_other | unrecognized | failed | removed
+    /// grabbed | downloading | needs_target | import_blocked | placed | hashing | verified | verified_other | unrecognized | failed | removed
     pub state: String,
     pub target_folder_id: Option<i64>,
     pub placed_paths: Vec<String>,

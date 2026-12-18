@@ -93,6 +93,8 @@ fn default_section(section: &str) -> Option<Value> {
             "animeToshoTorrent": true,
             "animeToshoUsenet": false,
             "animeToshoPriority": 25,
+            // Off: Anime Tosho is used by interactive searches only unless turned on for automatic ones.
+            "animeToshoAutomatic": false,
         })),
         _ => None,
     }

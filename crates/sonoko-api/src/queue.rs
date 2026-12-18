@@ -151,6 +151,8 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
                 }
             }
             "needs_target" if grab.target_folder_id.is_some() => queue_hand_off(state, grab.id).await,
+            // Stopped by a path map or a folder: tried again each poll, so fixing the setup is enough.
+            "import_blocked" => queue_hand_off(state, grab.id).await,
             _ => {}
         }
     }
@@ -323,7 +325,7 @@ pub fn register(state: &AppState) {
             let Some(grab) = state.store.grab(id).await.map_err(|error| JobError::Retry(error.to_string()))? else {
                 return Ok("The grab is gone".into());
             };
-            if !matches!(grab.state.as_str(), "downloading" | "needs_target") {
+            if !matches!(grab.state.as_str(), "downloading" | "needs_target" | "import_blocked") {
                 return Ok(format!("Already handed off ({})", grab.state));
             }
             let message = crate::handoff::hand_off(&state, &grab).await.map_err(|error| JobError::Retry(error.message()))?;

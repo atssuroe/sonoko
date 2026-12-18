@@ -17,6 +17,7 @@ export interface IndexerSettingsModel {
   animeToshoTorrent: boolean;
   animeToshoUsenet: boolean;
   animeToshoPriority: number;
+  animeToshoAutomatic: boolean;
   researchOnDelete: boolean;
 }
 

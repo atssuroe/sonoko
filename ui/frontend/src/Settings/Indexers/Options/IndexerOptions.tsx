@@ -261,6 +261,17 @@ function IndexerOptions({
               </FormRow>
 
               <FormRow>
+                <FormLabel>{translate('AnimeToshoAutomatic')}</FormLabel>
+                <FormInput
+                  type={inputTypes.CHECK}
+                  name="animeToshoAutomatic"
+                  helpText={translate('AnimeToshoAutomaticHelpText')}
+                  onChange={handleInputChange}
+                  {...settings.animeToshoAutomatic}
+                />
+              </FormRow>
+
+              <FormRow>
                 <FormLabel>{translate('AnimeToshoPriority')}</FormLabel>
                 <FormInputHelpText
                   text={translate('AnimeToshoPriorityHelpText')}

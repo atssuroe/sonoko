@@ -35,6 +35,14 @@ fn tracked(grab: &GrabRow) -> (&'static str, &'static str, Vec<Value>) {
         "placed" => ("importPending", "ok", message("Shoko", "Placed in a Shoko folder; waiting for Shoko to hash it".into())),
         "hashing" => ("importing", "ok", message("Shoko", "Shoko is identifying it".into())),
         "needs_target" => ("importBlocked", "warning", message("Hand-off", "No Shoko managed folder to place it in: pick one".into())),
+        "import_blocked" => (
+            "importBlocked",
+            "warning",
+            message(
+                "Hand-off",
+                format!("{}. Sonoko tries again every minute; the download is kept", grab.failure_reason.clone().unwrap_or_default()),
+            ),
+        ),
         "unrecognized" => (
             "importBlocked",
             "warning",

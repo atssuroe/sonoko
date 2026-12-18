@@ -16,6 +16,7 @@ const SONOKO_EVENTS: Record<string, [IconName, IconKind, string]> = {
   downloading: [icons.DOWNLOADING, kinds.DEFAULT, 'HistoryDownloadingTooltip'],
   placed: [icons.PENDING, kinds.INFO, 'HistoryPlacedTooltip'],
   needsTarget: [icons.FOLDER, kinds.WARNING, 'HistoryNeedsTargetTooltip'],
+  importBlocked: [icons.FOLDER, kinds.WARNING, 'HistoryImportBlockedTooltip'],
   importOtherEpisodes: [
     icons.DOWNLOADED,
     kinds.WARNING,
