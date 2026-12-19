@@ -1,6 +1,6 @@
 # Installing Sonoko
 
-The short version is in the [README](../README.md#install). This page has the details: which folders Sonoko needs,
+The short version is in the [README](../README.md#getting-it-working). This page has the details: which folders Sonoko needs,
 a full Docker Compose file with Shoko and qBittorrent, path maps, and running without Docker.
 
 ## With Docker

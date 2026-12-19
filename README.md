@@ -10,66 +10,133 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-f7a8c4"></a>
 </p>
 
-**Sonoko** gives you Sonarr's familiar web interface for the anime that
+**Sonoko** gives you Sonarr's web interface for the anime that
 [Shoko Server](https://github.com/ShokoAnime/ShokoServer) manages. Instead of forcing anime into TVDB-style seasons, it
-groups anime the way AniDB relates them: a series, its sequels, movies and side stories become one **franchise**,
-ordered by air date. Sonoko shows what you are missing, finds releases through Prowlarr, sends them to qBittorrent or
-SABnzbd, and hands the finished files to Shoko, which identifies and files them. A small companion plugin for Shoko
-makes sure the related anime are there to see.
+groups anime the way AniDB relates them: a series, its sequels, movies, OVAs and side stories become one
+**franchise**, in air-date order. Sonoko shows which episodes you are missing, finds releases through Prowlarr and
+Anime Tosho, sends them to qBittorrent or SABnzbd, and hands the finished files to Shoko, which identifies and files
+them. A small companion plugin for Shoko makes sure the related anime are there to see, and Sonoko serves that plugin
+to Shoko itself.
 
-**Keywords:** anime · Shoko · AniDB · Sonarr · Prowlarr · qBittorrent · SABnzbd · self-hosted · media automation ·
-Docker · Rust
+**Keywords:** anime · Shoko · AniDB · Sonarr · Prowlarr · Anime Tosho · qBittorrent · SABnzbd · self-hosted ·
+media automation · Docker · Rust
 
 ## What it does
 
-- 📚 **Your anime, as franchises.** Every anime you collect joins a franchise built from AniDB's relations: the main
-  series as seasons, with movies, OVAs and side stories alongside. You can change a layout when you disagree with it.
-- 🔎 **Shows what is missing.** Which episodes you have, are downloading or still lack, per franchise, from what Shoko
-  already knows. Nothing is scanned twice: Shoko stays in charge of your files.
-- ⬇️ **Finds and downloads.** Search by hand, or let Sonoko search for you through Prowlarr's indexers, and Anime
-  Tosho by AniDB episode ID if you turn it on. A release parser built for anime names, quality profiles and custom
-  formats pick the best release, as in Sonarr.
-- 🤝 **Hands off to Shoko.** Finished downloads go into Shoko's drop folder (torrents are hardlinked, so they keep
-  seeding), and an episode only counts as done once Shoko has recognised the file.
-- 🔔 **Keeps you posted.** Queue, history and health pages, plus webhook and Discord notifications.
-- ↪️ **Easy to move from Sonarr.** Import your Sonarr profiles, custom formats and download clients in one step.
+Shoko is good at knowing what you have: it hashes your files, identifies them against AniDB and organises your
+collection. It does not go looking for what you lack. Sonarr does, but it thinks in TVDB seasons, which fit anime
+badly: sequels with their own AniDB entries, split cours, recaps, movies that sit between seasons.
+
+Sonoko joins the two. It reads your collection from Shoko (it never scans your files itself), builds franchises from
+AniDB's relations, and shows each one as a Sonarr series page whose "seasons" are the franchise's entries. From there
+it works like Sonarr: monitor what you want, search by hand or let it search for you, pick the best release by your
+quality profile and custom formats, and download it. When the download finishes, Sonoko puts the file into Shoko's
+drop folder and waits until Shoko has recognised it before counting the episode as done.
 
 ```mermaid
 flowchart LR
   P[Prowlarr] -->|releases| S((Sonoko))
+  T[Anime Tosho] -->|releases by AniDB ID| S
   S -->|grab| D[qBittorrent or SABnzbd]
   D -->|finished file| F[Shoko's drop folder]
   F --> K[Shoko identifies it]
   K -->|recognised| S
+  S -->|serves the plugin| K
 ```
 
-## Install
+## Features
 
-You need **Shoko Server 6.0** or later. For downloading, you also need Prowlarr and a download client (qBittorrent or
-SABnzbd).
+**Your library, as franchises**
 
-### 1. Add the plugin to Shoko
+- Every anime in Shoko joins a franchise built from AniDB's sequel, prequel, side story, parent story, summary and
+  full story relations. Loose links ("same setting", "character") are left out, so a franchise stays one story.
+- Entries are listed by air date, with no invented season numbers. Movies split into parts are shown whole and by
+  part.
+- Change a franchise's layout when you disagree with it. **Add New** previews the franchise an anime would join before
+  you add it.
+- Per franchise and per entry: what you have, what is downloading and what is missing, straight from Shoko's data.
 
-In Shoko's Web UI, open **Settings > Plugins**, add a plugin repository with this URL, and install **Sonoko** from it:
+**Finding releases**
+
+- **Prowlarr** for your indexers, torrent and usenet, with per-indexer RSS, automatic and interactive search switches,
+  as in Sonarr.
+- **Anime Tosho by AniDB ID** (optional, no account needed): looks up wanted episodes by their AniDB anime and episode
+  IDs, so releases are matched exactly, whatever they are called. Works without Prowlarr too.
+- **Interactive search** shows every release with the reasons it was accepted or rejected; grab any of them.
+- **Automatic search**: RSS sync for new releases, re-searching when a file is deleted, and **Search All Missing** on
+  the Series page, which works through every monitored missing episode at a pace you set, so indexers with request
+  limits are not flooded.
+- A release-name parser built for anime naming (absolute numbers, fansub groups, batches, CRCs), with search queries
+  that follow the franchise's own titles.
+
+**Choosing the right release**
+
+- Sonarr's quality definitions, quality profiles, custom formats, release profiles and delay profiles.
+- **Audio language rule**, per franchise or for the whole library: any audio, English audio required (dub or dual
+  audio), or Japanese audio (no English-only dubs). It reads dub terms and a list of dub groups from release names,
+  can check a release's real audio tracks through Anime Tosho's MediaInfo before grabbing, learns dub groups from the
+  files you already have, and flags downloaded files whose audio breaks the rule.
+- Blocklist, duplicate detection, and upgrades within your profile's cutoff.
+
+**Downloading and the hand-off to Shoko**
+
+- qBittorrent and SABnzbd, with a category just for Sonoko.
+- Finished torrents are **hardlinked** into Shoko's drop folder so they keep seeding, or **moved** and removed from
+  the client if you prefer (Settings > Download Clients). Usenet downloads are moved.
+- Picks the right files out of multi-file torrents and batches; you can choose them by hand.
+- Downloads Sonoko did not start can be matched to an episode by hand from the queue.
+- An episode only counts as done once Shoko has hashed and recognised the file. Path maps translate folders when your
+  containers see them under different paths.
+
+**Running it**
+
+- Queue, history, blocklist and health pages, and System > Tasks with scheduled jobs you can run or switch off.
+- Notifications by webhook or Discord, in Sonarr's payload format.
+- **Import from Sonarr**: tags, quality definitions, custom formats, profiles and download clients, from a running
+  Sonarr or a Sonarr backup file.
+- Database backups, with restore from the app.
+- Sign-in with a user and password, an API key for scripts, URL base support for reverse proxies.
+- **Serves the Shoko plugin**: the Docker image carries the plugin of its own version, and Shoko installs and updates
+  it from Sonoko.
+- One small static binary (the web UI is built in) in a Docker image for amd64 and arm64.
+
+## Requirements
+
+| What | Needed for | Notes |
+| --- | --- | --- |
+| **Shoko Server 6.0** or later | Everything | Sonoko reads your collection from Shoko and hands files to it. Shoko needs a managed folder marked **Drop Source**. |
+| **Docker** (amd64 or arm64), or Linux | Running Sonoko | Static Linux binaries for x86_64 and aarch64 are on each release. |
+| **Prowlarr** and/or **Anime Tosho** | Finding releases | Anime Tosho needs nothing but network access to `feed.animetosho.net`. |
+| **qBittorrent** or **SABnzbd** | Downloading | Tested with qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2. |
+| **Shared folders** | The hand-off | Sonoko must see the download client's finished downloads and Shoko's drop folder. Keep them on one drive for hardlinks. |
+
+The companion plugin is strongly recommended: without it Sonoko asks Shoko for relations one anime at a time, so
+franchises fill in more slowly. The audio track checks need Anime Tosho; learning dub groups needs Shoko to have read
+your files' media info.
+
+## Getting it working
+
+### 1. Plan your folders
+
+Sonoko has no folders of its own to configure: it learns paths from Shoko and the download client. It has to see two
+of them: where the **download client saves finished downloads**, and Shoko's **drop folder**. The simplest setup mounts
+one host folder at the same path in Sonoko, Shoko and the download client, with downloads and anime side by side on
+one drive:
 
 ```text
-https://raw.githubusercontent.com/atssuroe/sonoko/main/plugin/repository.json
+/mnt/data
+├── downloads     where qBittorrent or SABnzbd saves
+└── anime
+    ├── drop      Shoko managed folder: Drop Source
+    └── library   Shoko managed folder: Drop Destination (your collection)
 ```
 
-Or let Sonoko serve the plugin itself, so Shoko never has to reach GitHub: once Sonoko runs (step 2), add
-`http://<sonoko's address>:8995/plugin/repository.json` instead. **Settings > Shoko** in Sonoko shows the address under
-**Plugin Repository**; use the name Shoko knows Sonoko by (such as `http://sonoko:8995` when both are on one Docker
-network). The Docker image carries the plugin of its own version, so updating Sonoko offers Shoko the matching plugin
-update. Without Docker, put a `Sonoko-Plugin-v<version>-any.zip` from a release into the `plugin` folder of Sonoko's
-config folder.
-
-Restart Shoko when it asks. Then turn off **Always download related anime** in Shoko's AniDB settings: the plugin
-fetches only the related anime that belong to a franchise, rather than whole loosely related universes. Shoko offers
-plugin updates as new releases come out.
+If the paths differ between your containers, Sonoko translates them with path maps
+([docs/install.md](docs/install.md) explains them).
 
 ### 2. Run Sonoko
 
-With Docker Compose:
+With Docker Compose, ideally on the same Docker network as Shoko:
 
 ```yaml
 services:
@@ -82,39 +149,63 @@ services:
       - SONOKO_SECRET_KEY=change-me   # 32+ random characters: openssl rand -base64 32
     volumes:
       - ./sonoko:/config              # Sonoko's database and settings
-      - /mnt/data:/data               # your downloads and Shoko's folders (see below)
+      - /mnt/data:/data               # your downloads and Shoko's folders
     ports:
       - 8995:8995
     restart: unless-stopped
 ```
 
-**About `/data`:** Sonoko needs to see two folders: where your **download client saves finished downloads**, and
-Shoko's **drop folder** (the managed folder marked "Drop Source" in Shoko). The simplest setup mounts the same host
-folder at the same path in Sonoko, Shoko and the download client, with downloads and anime side by side:
+`SONOKO_SECRET_KEY` seals the passwords and API keys Sonoko stores; keep it with your other secrets.
+[docs/install.md](docs/install.md) has a full Compose file with Shoko and qBittorrent, and running without Docker.
 
-```text
-/mnt/data
-├── downloads     where qBittorrent or SABnzbd saves
-└── anime
-    ├── drop      Shoko: Drop Source
-    └── library   Shoko: Drop Destination (your collection)
-```
-
-If the paths differ between your containers, Sonoko can translate them (path maps).
-[docs/install.md](docs/install.md) has a full example with Shoko and qBittorrent, explains path maps, and covers running
-Sonoko without Docker (static binaries for x86_64 and aarch64 are on each release).
-
-### 3. Set it up
+### 3. Create your account and connect Shoko
 
 1. Open `http://<your-server>:8995` and create your account.
-2. **Settings > Shoko:** your Shoko address and an API key (or a user and password). Sonoko copies what Shoko knows
-   and builds your franchises, which takes a minute on a large collection.
-3. **Settings > Indexers:** your Prowlarr address and API key. Optionally, under Options, turn on **Search Anime
-   Tosho by AniDB ID** (no account or key needed; it works without Prowlarr too).
-4. **Settings > Download Clients:** add qBittorrent or SABnzbd, with a category just for Sonoko (`sonoko`).
-5. Optional: **Settings > General > Import from Sonarr** brings over your profiles and custom formats.
+2. **Settings > Shoko:** enter Shoko's address (such as `http://shoko:8111`) and an API key made in Shoko, or a Shoko
+   admin user and password. Press **Test**, then **Save**. Sonoko copies what Shoko knows and builds your franchises,
+   which takes a minute or two on a large collection.
 
-Then open a franchise and press **Search Monitored**.
+### 4. Install the plugin in Shoko, from Sonoko
+
+1. In Sonoko's **Settings > Shoko**, copy the address under **Plugin Repository**. It looks like
+   `http://<sonoko>:8995/plugin/repository.json`. Use the address Shoko reaches Sonoko at: when both run on one
+   Docker network, that is `http://sonoko:8995/plugin/repository.json`, not `localhost`.
+2. In Shoko's Web UI, open **Settings > Plugins**, add a plugin repository with that address, and install **Sonoko**
+   from it. Restart Shoko when it asks.
+3. In Shoko's AniDB settings, turn off **Always download related anime**. The plugin fetches only the related anime
+   that belong to a franchise, rather than whole loosely related universes.
+4. Back in Sonoko, **Settings > Shoko > Status** shows the **Companion Plugin** version once Shoko has loaded it.
+
+When you update Sonoko, Shoko offers the matching plugin update. Running without Docker, put a
+`Sonoko-Plugin-v<version>-any.zip` from a [release](https://github.com/atssuroe/sonoko/releases) into the `plugin`
+folder of Sonoko's config folder first. (Shoko can also install the plugin from this GitHub repository:
+`https://raw.githubusercontent.com/atssuroe/sonoko/main/plugin/repository.json`.)
+
+### 5. Add your indexers
+
+- **Prowlarr:** in **Settings > Indexers**, enter Prowlarr's address and API key. Sonoko lists Prowlarr's indexers;
+  choose which ones are used for RSS, automatic search and interactive search.
+- **Anime Tosho:** in **Settings > Indexers > Options**, turn on **Search Anime Tosho by AniDB ID**, and choose
+  whether it may be used for automatic search.
+
+### 6. Add a download client
+
+In **Settings > Download Clients**, add qBittorrent or SABnzbd with a category just for Sonoko (`sonoko`), and press
+**Test**. Under the hand-off options, choose whether torrents are hardlinked (keep seeding) or moved. If the client
+sees folders under other paths than Sonoko does, add a path map there.
+
+### 7. Optional settings
+
+- **Import from Sonarr** (Settings > General) brings over your profiles, custom formats and download clients.
+- **Audio Language** (Settings > Indexers > Options) sets the library's audio rule; a franchise's **Edit** window can
+  override it.
+- **Notifications** (Settings > Connect): a webhook or Discord.
+
+### 8. Start downloading
+
+Open a franchise, monitor the entries you want, and press **Search Monitored**, or use **Search All Missing** on the
+Series page to work through the whole library. Grabs show in **Activity > Queue**, and move to History once Shoko has
+recognised the file.
 
 ## Documentation
 
@@ -125,9 +216,9 @@ Then open a franchise and press **Search Monitored**.
 
 ## Status
 
-0.1.0 is the first release. CI tests it against real Shoko Server 6.0.1, qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2,
-Prowlarr 3.1 and Sonarr 4.0. Not yet tested: AniDB identifying files on a live server (the tests never contact
-AniDB), and Shoko 5. Please report problems in [Issues](https://github.com/atssuroe/sonoko/issues).
+Sonoko is young (0.1.x) and changes quickly; the [changelog](CHANGELOG.md) lists every release. CI tests it against
+real Shoko Server 6.0.1, qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2, Prowlarr 3.1, Sonarr 4.0 and Anime Tosho.
+Shoko 5 is not supported. Please report problems in [Issues](https://github.com/atssuroe/sonoko/issues).
 
 ## License
 
