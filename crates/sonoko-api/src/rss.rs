@@ -72,7 +72,7 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
     let prowlarr = crate::search::prowlarr(state).await.map_err(fail)?;
     let query = SearchQuery { query: String::new(), indexer_ids, categories };
     let candidates = prowlarr.search(&query).await.map_err(|error| JobError::Retry(format!("Prowlarr's feed: {error}")))?;
-    let loaded = crate::search::load(state, true).await.map_err(fail)?;
+    let mut loaded = crate::search::load(state, true).await.map_err(fail)?;
     let wanted = airing_wanted(&loaded);
     let found = candidates.len();
     let releases = candidates.into_iter().map(|candidate| crate::search::release_info(candidate, &priorities)).collect();
@@ -88,6 +88,7 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
         }
     }
     crate::search::check_audio(state, &loaded, &mut decisions).await;
+    crate::search::learn_dub_groups(state, &mut loaded, &mut decisions).await;
     sort_best(&loaded.context, &mut decisions);
     state.releases.remember(&decisions);
     let (grabbed, failures, accepted) = crate::search::grab_best(state, &decisions, &wanted, "rss").await;

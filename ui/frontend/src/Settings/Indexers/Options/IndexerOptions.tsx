@@ -264,6 +264,17 @@ function IndexerOptions({
             />
           </FormRow>
 
+          <FormRow>
+            <FormLabel>{translate('LearnDubGroups')}</FormLabel>
+            <FormInput
+              type={inputTypes.CHECK}
+              name="learnDubGroups"
+              helpText={translate('LearnDubGroupsHelpText')}
+              onChange={handleInputChange}
+              {...settings.learnDubGroups}
+            />
+          </FormRow>
+
           {/* Sonoko: Anime Tosho, the one indexer looked up directly, by AniDB anime and episode IDs. */}
           <FormRow>
             <FormLabel>{translate('AnimeToshoEnabled')}</FormLabel>

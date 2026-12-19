@@ -119,6 +119,9 @@ pub struct Rules {
     pub runtime: HashMap<i64, f64>,
     /// The franchise's audio-language rule (its own, else the library's).
     pub audio: crate::language::AudioRule,
+    /// Release groups whose files in this franchise have English audio (learned from Shoko's media info): English
+    /// evidence for this franchise, as the library's dub groups are for all.
+    pub english_groups: Vec<String>,
 }
 
 /// What every decision shares.
@@ -487,6 +490,7 @@ fn release_profiles(_: &Context, rules: &Rules, decision: &Decision, parsed: &An
 fn audio_language(context: &Context, rules: &Rules, decision: &Decision, parsed: &AnimeRelease, _: &Mapping) -> Option<Rejection> {
     use crate::language::{AudioRule, dual_audio, english_evidence};
     let title = &decision.release.title;
+    let groups: Vec<String> = context.dub_groups.iter().chain(&rules.english_groups).cloned().collect();
     // The audio tracks themselves, when known, outweigh the name. A track of unknown language could be the one
     // wanted, so with one the name decides.
     if let Some(tracks) = decision.release.audio_languages.as_ref() {
@@ -508,14 +512,14 @@ fn audio_language(context: &Context, rules: &Rules, decision: &Decision, parsed:
     }
     match rules.audio {
         AudioRule::Any => None,
-        AudioRule::English => english_evidence(&context.dub_terms, &context.dub_groups, parsed, title).is_none().then(|| {
+        AudioRule::English => english_evidence(&context.dub_terms, &groups, parsed, title).is_none().then(|| {
             permanent(
                 "englishAudioMissing",
                 "No sign of English audio: no dub or dual-audio term in the name, and its group is not on the dub list (this franchise wants English audio)",
             )
         }),
         AudioRule::Japanese => {
-            let evidence = english_evidence(&context.dub_terms, &context.dub_groups, parsed, title)?;
+            let evidence = english_evidence(&context.dub_terms, &groups, parsed, title)?;
             (!dual_audio(parsed, title)).then(|| {
                 permanent("englishDubOnly", format!("Looks like an English dub only ({evidence}); this franchise wants Japanese audio"))
             })

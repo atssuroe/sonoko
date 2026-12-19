@@ -126,6 +126,7 @@ pub struct AppState {
     pub search_cache: search::SearchCache,
     pub tosho_cache: search::ToshoCache,
     pub audio_cache: search::AudioCache,
+    pub file_audio_cache: search::FileAudioCache,
     /// Decided releases from recent searches, for grabbing by guid.
     pub releases: grab::ReleaseCache,
     /// The queue's in-memory part: unknown client items, the poll lock.
@@ -160,6 +161,7 @@ impl AppState {
             search_cache: search::SearchCache::default(),
             tosho_cache: search::ToshoCache::default(),
             audio_cache: search::AudioCache::default(),
+            file_audio_cache: search::FileAudioCache::default(),
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),

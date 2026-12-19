@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **A search right after saving the Prowlarr settings could say no indexer is enabled.** Sonoko reads Prowlarr's
+  indexer list in the background after the settings are saved; a search before that finished found no indexers and,
+  since 0.1.6, reported that none was enabled. It now reads the list first when it has none.
+
+### Added
+
+- **Audio rule, layer four: learning from your files.** When a release's name shows no English audio and Anime
+  Tosho cannot tell its tracks, Sonoko looks at your files in the same franchise from the same release group. If
+  Shoko's media info shows an English track in one of them, that group counts as a dub group for the franchise (only
+  that one) and the release is decided again. It reads up to three files for each of up to ten groups per search,
+  and remembers each file's tracks for a week. "Learn Dub Groups From Your Files" under Settings > Indexers > Options
+  turns it off.
+
 ## [0.1.8] - 2026-12-19
 
 ### Added

@@ -103,6 +103,8 @@ fn default_section(section: &str) -> Option<Value> {
             "dubGroups": [],
             // Check releases' audio tracks with Anime Tosho's MediaInfo (franchises with an audio rule only).
             "verifyAudioTracks": true,
+            // Learn a franchise's dub groups from the audio of its files in Shoko.
+            "learnDubGroups": true,
         })),
         _ => None,
     }

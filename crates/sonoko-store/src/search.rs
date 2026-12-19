@@ -119,6 +119,22 @@ impl Store {
             .collect())
     }
 
+    /// Up to `limit` Shoko files of a release group in a franchise (group names compared without case), newest first.
+    pub async fn group_files_in_franchise(&self, franchise_id: i64, group: &str, limit: i64) -> Result<Vec<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT lf.shoko_file_id FROM local_file lf
+             JOIN local_file_episode lfe ON lfe.shoko_file_id = lf.shoko_file_id
+             JOIN episode_state es ON es.eid = lfe.eid
+             WHERE es.franchise_id = ? AND lf.release_group = ? COLLATE NOCASE
+             ORDER BY lf.shoko_file_id DESC LIMIT ?",
+        )
+        .bind(franchise_id)
+        .bind(group)
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?)
+    }
+
     /// Every file Shoko has, once per episode it holds (the first location of each file).
     pub async fn files_on_disk(&self) -> Result<Vec<FileOnDisk>> {
         let rows = sqlx::query(

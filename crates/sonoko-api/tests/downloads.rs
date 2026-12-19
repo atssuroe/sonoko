@@ -367,7 +367,7 @@ async fn failures_blocklist_and_search_again_and_torrents_seed_on() {
     let release = found
         .body
         .as_array()
-        .unwrap()
+        .unwrap_or_else(|| panic!("not a list of releases ({}): {}", found.status, found.body))
         .iter()
         .find(|release| release["release"]["protocol"] == "torrent" && release["release"]["title"].as_str().unwrap().contains("- 05"))
         .unwrap()
@@ -868,7 +868,7 @@ async fn torrents_can_be_moved_instead_of_hardlinked() {
     let release = found
         .body
         .as_array()
-        .unwrap()
+        .unwrap_or_else(|| panic!("not a list of releases ({}): {}", found.status, found.body))
         .iter()
         .find(|release| release["release"]["protocol"] == "torrent" && release["release"]["title"].as_str().unwrap().contains("- 05"))
         .unwrap()

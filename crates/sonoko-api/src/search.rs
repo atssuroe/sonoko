@@ -88,6 +88,107 @@ pub(crate) async fn audio_rule(state: &AppState, franchise_id: i64) -> Result<so
     Ok(AudioRule::parse(section["audioLanguage"].as_str().unwrap_or("any")))
 }
 
+/// How many release groups one search learns about, and how many files of each it reads.
+const LEARN_GROUPS: usize = 10;
+const FILES_PER_GROUP: i64 = 3;
+/// How long a Shoko file's audio tracks are kept.
+const FILE_AUDIO_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Shoko files' audio-track languages (`None`: no media info yet), by Shoko file ID.
+#[derive(Clone, Default)]
+pub struct FileAudioCache {
+    inner: Arc<Mutex<HashMap<i64, KnownAudio>>>,
+}
+
+impl FileAudioCache {
+    fn get(&self, file: i64) -> Option<Option<Vec<String>>> {
+        let mut inner = self.inner.lock().expect("file audio cache lock");
+        inner.retain(|_, (at, known)| at.elapsed() < if known.is_some() { FILE_AUDIO_FOR } else { AUDIO_UNKNOWN_FOR });
+        inner.get(&file).map(|(_, known)| known.clone())
+    }
+
+    fn put(&self, file: i64, known: Option<Vec<String>>) {
+        self.inner.lock().expect("file audio cache lock").insert(file, (Instant::now(), known));
+    }
+}
+
+/// A Shoko file's audio-track languages from its media info, cached; `None` when Shoko has not read it or cannot be
+/// asked.
+async fn file_audio(state: &AppState, file: i64) -> Option<Vec<String>> {
+    if let Some(known) = state.file_audio_cache.get(file) {
+        return known;
+    }
+    let shoko = state.shoko.client()?;
+    match shoko.file_media(file).await {
+        Ok(media) => {
+            let known = media.and_then(|media| media.media_info).map(|info| info.audio_languages());
+            state.file_audio_cache.put(file, known.clone());
+            known
+        }
+        Err(error) => {
+            tracing::debug!(%error, file, "could not read a file's media info from Shoko");
+            None
+        }
+    }
+}
+
+/// Layer four of the audio rule: learns from the files you have. A release rejected only because its name shows no
+/// English audio (and whose tracks Anime Tosho could not tell) comes from a group; if your files of that group in the
+/// same franchise have an English track (Shoko's media info), the group counts as a dub group for that franchise and
+/// its releases are decided again.
+pub(crate) async fn learn_dub_groups(state: &AppState, loaded: &mut Loaded, decisions: &mut [Decision]) {
+    use sonoko_decision::language::AudioRule;
+    if !loaded.settings.learn_groups {
+        return;
+    }
+    let mut pairs: Vec<(i64, String)> = Vec::new();
+    for decision in decisions.iter() {
+        let only_name = decision.rejections.len() == 1 && decision.rejections[0].code == "englishAudioMissing";
+        if !only_name || decision.release.audio_languages.is_some() {
+            continue;
+        }
+        let (Some(mapping), Some(group)) = (decision.mapping.as_ref(), decision.parsed.as_ref().and_then(|parsed| parsed.group.clone()))
+        else {
+            continue;
+        };
+        let wants_english = loaded.context.rules.get(&mapping.franchise_id).is_some_and(|rules| rules.audio == AudioRule::English);
+        let pair = (mapping.franchise_id, group.to_lowercase());
+        if wants_english && !pairs.contains(&pair) {
+            pairs.push(pair);
+            if pairs.len() == LEARN_GROUPS {
+                break;
+            }
+        }
+    }
+    let mut learned: Vec<(i64, String)> = Vec::new();
+    for (franchise_id, group) in pairs {
+        let Ok(files) = state.store.group_files_in_franchise(franchise_id, &group, FILES_PER_GROUP).await else { continue };
+        for file in files {
+            if file_audio(state, file).await.is_some_and(|tracks| tracks.iter().any(|track| track == "english")) {
+                learned.push((franchise_id, group.clone()));
+                break;
+            }
+        }
+    }
+    if learned.is_empty() {
+        return;
+    }
+    for (franchise_id, group) in &learned {
+        if let Some(rules) = loaded.context.rules.get_mut(franchise_id) {
+            rules.english_groups.push(group.clone());
+        }
+    }
+    for decision in decisions.iter_mut() {
+        let (Some(mapping), Some(group)) = (decision.mapping.as_ref(), decision.parsed.as_ref().and_then(|parsed| parsed.group.as_deref()))
+        else {
+            continue;
+        };
+        if learned.iter().any(|(franchise_id, known)| *franchise_id == mapping.franchise_id && known.eq_ignore_ascii_case(group)) {
+            *decision = sonoko_decision::decide::decide(&loaded.context, decision.release.clone());
+        }
+    }
+}
+
 /// How many releases one search checks the audio tracks of.
 const AUDIO_CHECKS: usize = 15;
 /// How long a release's known audio tracks are kept, and how long "not known yet" is.
@@ -203,6 +304,8 @@ struct Settings {
     verify_audio: bool,
     /// Anime Tosho's feed, for those checks (whether or not it is searched).
     tosho_url: String,
+    /// Learn a franchise's dub groups from the audio of its files in Shoko.
+    learn_groups: bool,
 }
 
 /// Anime Tosho, when turned on.
@@ -245,6 +348,7 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
         dub_terms: strings(&section["dubTerms"]),
         dub_groups: strings(&section["dubGroups"]),
         verify_audio: section["verifyAudioTracks"].as_bool().unwrap_or(true),
+        learn_groups: section["learnDubGroups"].as_bool().unwrap_or(true),
         tosho_url: section["animeToshoUrl"]
             .as_str()
             .filter(|url| !url.trim().is_empty())
@@ -441,6 +545,7 @@ pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, Ap
                 runtime,
                 // The franchise's own rule, else the library's.
                 audio: franchise.audio_language.as_deref().map_or(settings.audio_language, sonoko_decision::language::AudioRule::parse),
+                english_groups: Vec::new(),
             },
         );
     }
@@ -557,7 +662,16 @@ pub(crate) async fn indexers(state: &AppState, purpose: Purpose) -> Result<(Vec<
     let mut ids = Vec::new();
     let mut priorities = HashMap::new();
     let mut categories: Vec<i64> = vec![ANIME_CATEGORY];
-    for indexer in state.store.prowlarr_indexers().await? {
+    let mut known = state.store.prowlarr_indexers().await?;
+    if known.is_empty() {
+        // No list from Prowlarr yet (it is read in the background after the settings are saved, and every 15
+        // minutes): read it now rather than report that no indexer is enabled.
+        if let Err(error) = crate::integrations::refresh_indexers(state).await {
+            tracing::debug!(?error, "could not read Prowlarr's indexers for a search");
+        }
+        known = state.store.prowlarr_indexers().await?;
+    }
+    for indexer in known {
         let setting = state.store.indexer_setting(indexer.id).await?;
         priorities.insert(indexer.id, setting.priority);
         let wanted = match purpose {
@@ -724,7 +838,7 @@ pub struct Searched {
 
 /// Runs a search: queries Prowlarr and Anime Tosho (or the cache) and decides on every result.
 pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<Searched, ApiError> {
-    let loaded = load(state, automatic).await?;
+    let mut loaded = load(state, automatic).await?;
     let wanted = wanted(&loaded, &scope, automatic);
     let whole_entry = matches!(scope, Scope::Entry { .. });
     let episodes_only = matches!(scope, Scope::Episodes(_));
@@ -830,6 +944,7 @@ pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<S
         }
     }
     check_audio(state, &loaded, &mut decisions).await;
+    learn_dub_groups(state, &mut loaded, &mut decisions).await;
     sort_best(&loaded.context, &mut decisions);
     // Any of them can be grabbed by guid for the next 30 minutes.
     state.releases.remember(&decisions);

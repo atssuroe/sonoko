@@ -129,6 +129,8 @@
   "LayoutChangeFailed": "The layout change could not be saved",
   "LayoutHelpText": "Entries are listed in their franchise order, hidden ones included. Every change is saved as an override and kept when Shoko or AniDB data changes. Remove an override to undo it.",
   "LayoutModalHeader": "Layout - {title}",
+  "LearnDubGroups": "Learn Dub Groups From Your Files",
+  "LearnDubGroupsHelpText": "When a release's name shows no English audio, look at your files in the same franchise from the same group: if Shoko's media info shows an English track, that group counts as a dub group for the franchise",
   "LibraryData": "Library data",
   "MainLine": "Main line",
   "MapSuggestion": "Sonoko's guess from the name ({confidence}% sure) is selected. Check it before mapping.",

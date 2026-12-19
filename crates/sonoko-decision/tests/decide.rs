@@ -69,6 +69,7 @@ fn context() -> Context {
         existing,
         runtime: HashMap::new(),
         audio: Default::default(),
+        english_groups: Vec::new(),
     };
     let mut context = Context::new(catalog);
     context.rules.insert(1, rules);
@@ -317,4 +318,16 @@ fn known_audio_tracks_outweigh_the_name() {
     rejected_with(&c, tracks("[GoodSubs] Hoshi no Uta - 05 (1080p)", &["english"]), "this franchise wants Japanese audio");
     let japanese = decide(&c, tracks("[GoodSubs] Hoshi no Uta - 05 [English Dub] (1080p)", &["english", "japanese"]));
     assert!(japanese.approved(), "a Japanese track despite the name: {}", reasons(&japanese));
+}
+
+#[test]
+fn a_franchise_learned_dub_group_counts_there_only() {
+    use sonoko_decision::language::AudioRule;
+    let mut c = context();
+    let rules = c.rules.get_mut(&1).unwrap();
+    rules.audio = AudioRule::English;
+    rules.english_groups = vec!["goodsubs".into()];
+    let learned = decide(&c, release("[GoodSubs] Hoshi no Uta - 05 (1080p)", Protocol::Torrent, 1400));
+    assert!(learned.approved(), "{}", reasons(&learned));
+    rejected_with(&c, release("[OtherGroup] Hoshi no Uta - 05 (1080p)", Protocol::Torrent, 1400), "No sign of English audio");
 }

@@ -294,3 +294,91 @@ async fn audio_tracks_from_anime_tosho_decide_over_the_name() {
     let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
     assert_eq!(subsplease(&found.body)["decision"]["approved"], false);
 }
+
+/// Layer four: a group whose files you already have in the franchise, with an English track in Shoko's media info,
+/// counts as a dub group there.
+#[tokio::test]
+async fn groups_learn_from_the_audio_of_files_you_have() {
+    let state = state().await;
+    seed(&state).await;
+    let added = api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    let series_id = added.body["id"].as_i64().unwrap();
+    let server = prowlarr().await;
+    api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+    api(&state, "PUT", &format!("/api/v3/series/{series_id}"), Some(json!({ "audioLanguage": "english" }))).await;
+    // No Anime Tosho lookups here: the name, then your files.
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "verifyAudioTracks": false }))).await;
+    let subsplease = |body: &Value| {
+        body.as_array()
+            .unwrap_or_else(|| panic!("not a list of releases: {body}"))
+            .iter()
+            .find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]"))
+            .unwrap()
+            .clone()
+    };
+
+    // Your SubsPlease file of episode 1 (Shoko file 5) has only a Japanese track: nothing learned.
+    let shoko = MockServer::start().await;
+    let japanese = Mock::given(method("GET"))
+        .and(path("/api/v3/File/5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ID": 5, "MediaInfo": { "Audio": [{ "LanguageCode": "jpn" }] } })))
+        .mount_as_scoped(&shoko)
+        .await;
+    api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(subsplease(&found.body)["decision"]["approved"], false);
+    drop(japanese);
+
+    // A new Sonoko would read it afresh; here the cached answer is cleared by restarting the state.
+    let state = {
+        let fresh = common::state().await;
+        seed(&fresh).await;
+        let added = api(&fresh, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+        let id = added.body["id"].as_i64().unwrap();
+        api(&fresh, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+        api(&fresh, "PUT", &format!("/api/v3/series/{id}"), Some(json!({ "audioLanguage": "english" }))).await;
+        api(&fresh, "PUT", "/api/v3/settings/indexer", Some(json!({ "verifyAudioTracks": false }))).await;
+        api(&fresh, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+        fresh
+    };
+    // It has an English track: SubsPlease counts as a dub group for this franchise, so its episode 5 is taken.
+    Mock::given(method("GET"))
+        .and(path("/api/v3/File/5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "ID": 5, "MediaInfo": { "Audio": [{ "LanguageCode": "jpn" }, { "LanguageCode": "eng", "Language": "English" }] } }),
+        ))
+        .mount(&shoko)
+        .await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = subsplease(&found.body);
+    assert_eq!(release["decision"]["approved"], true, "{release}");
+
+    // Turned off, the name alone decides again.
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "learnDubGroups": false }))).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(subsplease(&found.body)["decision"]["approved"], false);
+}
+
+/// A search right after the Prowlarr settings are saved, before the background refresh has stored the indexer list,
+/// reads the list then instead of reporting that no indexer is enabled.
+#[tokio::test]
+async fn a_search_before_the_indexer_list_arrives_reads_it_first() {
+    let state = state().await;
+    seed(&state).await;
+    api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    let server = prowlarr().await;
+    api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+    // Let the background refresh finish, then empty the list: as if it had not run yet.
+    for _ in 0..200 {
+        if state.store.prowlarr_indexers().await.unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    sqlx::query("DELETE FROM prowlarr_indexer").execute(state.store.pool()).await.unwrap();
+    assert!(state.store.prowlarr_indexers().await.unwrap().is_empty());
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    assert_eq!(found.status, 200, "{}", found.body);
+    assert_eq!(found.body.as_array().unwrap().len(), 3, "{}", found.body);
+}

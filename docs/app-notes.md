@@ -395,3 +395,10 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
   and the `AudioLanguage` health warning, which lists flagged grabs whose files are still in Shoko and clears when
   they leave. `unknown` (no media info yet) is checked again each poll for six hours after verification. Nothing is
   ever deleted or blocklisted by it.
+- **Layer four, learning from your files** (`learn_dub_groups` in `search.rs`, after layer two, in searches and
+  RSS): for releases rejected only by `englishAudioMissing` whose tracks are not known, Sonoko takes the release
+  group and the franchise, finds up to 3 of your Shoko files of that group in it (`group_files_in_franchise`), and
+  reads their audio with `GET /api/v3/File/{id}?include=MediaInfo`. An English track in any of them adds the group to
+  that franchise's `english_groups` (`Rules`), which check 11 counts as English evidence beside the library's dub
+  groups, and those releases are decided again. Up to 10 groups per search; each file's tracks are cached for 7 days
+  (1 h when Shoko has no media info yet). `learnDubGroups` (default on) in the `indexer` section.
