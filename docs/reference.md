@@ -25,6 +25,7 @@ New, which previews the franchise an anime would join before adding it.
 | `SONOKO_SECRET_KEY` | The key that seals stored secrets (at least 32 characters) |
 | `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY`, `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD`, `SONOKO_SHOKO_DEVICE` | The Shoko connection, saved into the database at start |
 | `SONOKO_UI_DIR` | Serve the web UI from this folder instead of the copy built into the binary |
+| `SONOKO_PLUGIN_DIR` | A folder of plugin archives served at `/plugin/repository.json` (the image sets it to its own build; `<config>/plugin` is read too) |
 
 The first start writes `config.yaml` with a new API key. Set `SONOKO_SECRET_KEY` to 32 or more random characters
 (`openssl rand -base64 32`): Sonoko seals the passwords and API keys it stores with it. Without it, Sonoko makes

@@ -88,3 +88,12 @@ listed the plugin, downloaded the v0.1.0 archive from the GitHub release, verifi
 restart, loaded it. (The bible's open question 7, "ship the plugin from the same repository or through Shoko's
 plugin repository", is answered both ways: from this repository, and in a form Shoko's community repository could
 list.)
+
+Sonoko also serves the plugin as a repository of its own: `GET /plugin/repository.json` and `GET /plugin/<archive>`,
+open without the API key (`crates/sonoko-api/src/plugin.rs`). The Docker image builds the plugin in a .NET SDK stage
+and ships the archive in `/usr/share/sonoko/plugin` (`SONOKO_PLUGIN_DIR`); archives dropped into `plugin` in the
+config folder are served too. The manifest is built per request with the checksum and sizes of the archives found.
+Shoko downloads an archive from the address the manifest names as it is (`PluginPackageManager` passes it to
+`HttpClient` unresolved), so the addresses are absolute, built from the request's `Host` (or `X-Forwarded-Host` and
+`X-Forwarded-Proto`) and the URL base. A manifest fetched over http may name http archives; over https, Shoko refuses
+http ones, which is why the forwarded scheme is followed.

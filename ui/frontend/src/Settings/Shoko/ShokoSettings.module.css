@@ -36,3 +36,8 @@
   flex: 0 0 auto;
   color: var(--inkMuted);
 }
+
+.pluginVersions {
+  display: inline-block;
+  padding-top: 7px;
+}

@@ -56,6 +56,13 @@ In Shoko's Web UI, open **Settings > Plugins**, add a plugin repository with thi
 https://raw.githubusercontent.com/atssuroe/sonoko/main/plugin/repository.json
 ```
 
+Or let Sonoko serve the plugin itself, so Shoko never has to reach GitHub: once Sonoko runs (step 2), add
+`http://<sonoko's address>:8995/plugin/repository.json` instead. **Settings > Shoko** in Sonoko shows the address under
+**Plugin Repository**; use the name Shoko knows Sonoko by (such as `http://sonoko:8995` when both are on one Docker
+network). The Docker image carries the plugin of its own version, so updating Sonoko offers Shoko the matching plugin
+update. Without Docker, put a `Sonoko-Plugin-v<version>-any.zip` from a release into the `plugin` folder of Sonoko's
+config folder.
+
 Restart Shoko when it asks. Then turn off **Always download related anime** in Shoko's AniDB settings: the plugin
 fetches only the related anime that belong to a franchise, rather than whole loosely related universes. Shoko offers
 plugin updates as new releases come out.

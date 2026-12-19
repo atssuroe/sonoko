@@ -416,3 +416,14 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
   nothing can search automatically any more.
 - **`available`**: Anime Tosho turned on with `animeToshoAutomatic`, or an enabled Prowlarr indexer with
   `enableAutomaticSearch`. `GET /api/v3/catchup` reports it with the reason, and the run's progress.
+
+## Plugin repository
+
+Sonoko serves the companion plugin as a Shoko plugin repository at `/plugin/repository.json` (`plugin.rs`), so a
+private fork or an offline network needs nothing from GitHub. The package's details and the `Shoko.Abstractions`
+version are constants, which a unit test compares with `plugin/repository.json` and the plugin's csproj. Archives come
+from `SONOKO_PLUGIN_DIR` (the image's own build) and then `<config>/plugin`; a version in both is taken from the
+first, files that are not zips are left out, and only the archives the manifest lists download. The manifest and
+archives are open, like `/ping`: Shoko sends no Sonoko API key, and the archive is the same public build. The page
+address shown in Settings > Shoko is the browser's; the help text says to use the name Shoko reaches Sonoko by.
+`GET /api/v3/plugin` (with the key) lists the versions served and the folders looked in.

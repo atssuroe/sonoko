@@ -3,7 +3,8 @@
 //!
 //! Every `/api` route needs the API key, sent as the `X-Api-Key` header or the `apikey` query parameter. `/ping` is
 //! open, for container health checks. The UI's pages need a session cookie, set by signing in with the API key
-//! (see [`ui`]); its scripts and images are open, as in Sonarr.
+//! (see [`ui`]); its scripts and images are open, as in Sonarr. The plugin repository (`/plugin/repository.json` and
+//! its archives, see [`plugin`]) is open too, for Shoko to install the plugin from.
 
 mod activity;
 mod app;
@@ -18,6 +19,7 @@ mod import;
 mod integrations;
 mod jobs;
 mod notifications;
+pub mod plugin;
 mod profiles;
 mod queue;
 mod research;
@@ -113,6 +115,8 @@ pub struct AppState {
     pub ui: UiSource,
     /// Where posters fetched from Shoko are kept.
     pub media_dir: PathBuf,
+    /// Where the plugin archives served as a Shoko plugin repository are looked for, first first.
+    pub plugin_dirs: Vec<PathBuf>,
     /// Live updates to the browsers.
     pub hub: Hub,
     /// The persistent job queue, its lanes and the scheduled tasks.
@@ -154,6 +158,7 @@ impl AppState {
             session_key: Arc::new(rand::random()),
             save_api_key: None,
             ui: UiSource::default(),
+            plugin_dirs: Vec::new(),
             media_dir,
             hub: Hub::new(),
             run_services: false,
@@ -228,6 +233,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/searchalias", get(search::get_aliases).put(search::put_aliases))
         .route("/api/v3/episode/monitor", put(series::monitor_episodes))
         .route("/api/v3/command", get(jobs::list_commands).post(jobs::start_command))
+        .route("/api/v3/plugin", get(plugin::status))
         .route("/api/v3/catchup", get(catchup::status).delete(catchup::stop))
         .route("/api/v3/command/{id}", get(jobs::get_command).delete(jobs::cancel_command))
         .route("/api/v3/system/task", get(jobs::list_tasks))
@@ -301,6 +307,8 @@ pub fn router(state: AppState) -> Router {
         .route("/initialize.json", get(ui::initialize))
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
         .route("/backup/{kind}/{file}", get(jobs::download_backup))
+        .route("/plugin/repository.json", get(plugin::repository))
+        .route("/plugin/{file}", get(plugin::download))
         .route("/signalr/messages/negotiate", post(hub::negotiate))
         .route("/signalr/messages", get(hub::connect))
         .merge(api)

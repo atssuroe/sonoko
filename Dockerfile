@@ -8,6 +8,15 @@ RUN yarn install --frozen-lockfile --network-timeout 600000
 COPY ui/ ./
 RUN yarn build
 
+# The companion plugin, served by the app as a Shoko plugin repository (/plugin/repository.json), so a Shoko server
+# can install it from Sonoko without reaching GitHub.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS plugin
+WORKDIR /src/plugin
+COPY plugin/ ./
+RUN cd src/Sonoko.Plugin && dotnet tool restore && dotnet shoko-build --configuration Release \
+      --output "/out/Sonoko-Plugin-v{version}-{runtime}.zip" \
+      --url "https://github.com/atssuroe/sonoko/releases/download/v{version}/Sonoko-Plugin-v{version}-{runtime}.zip"
+
 FROM rust:1-alpine AS app
 RUN apk add --no-cache musl-dev
 WORKDIR /src
@@ -20,8 +29,9 @@ RUN cargo build --release --locked -p sonoko && strip target/release/sonoko
 FROM alpine:3.21
 RUN apk add --no-cache su-exec tini
 COPY --from=app /src/target/release/sonoko /usr/local/bin/sonoko
+COPY --from=plugin /out/ /usr/share/sonoko/plugin/
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-ENV SONOKO_CONFIG_DIR=/config PUID=1000 PGID=1000
+ENV SONOKO_CONFIG_DIR=/config SONOKO_PLUGIN_DIR=/usr/share/sonoko/plugin PUID=1000 PGID=1000
 VOLUME /config
 EXPOSE 8995
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD wget -qO /dev/null "http://127.0.0.1:${SONOKO_PORT:-8995}${SONOKO_URL_BASE:-}/ping" || exit 1

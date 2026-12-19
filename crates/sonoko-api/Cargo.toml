@@ -36,10 +36,10 @@ tokio.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 futures-util.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 sqlx.workspace = true
-zip = { workspace = true, features = ["deflate"] }
 sha1.workspace = true
 reqwest.workspace = true
 tokio-tungstenite.workspace = true

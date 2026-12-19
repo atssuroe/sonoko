@@ -1,4 +1,5 @@
-// Sonoko: Settings > Shoko: the connection, Shoko's managed folders, and Shoko's path maps.
+// Sonoko: Settings > Shoko: the connection, the plugin repository Sonoko serves, Shoko's managed folders, and
+// Shoko's path maps.
 import React, { useCallback } from 'react';
 import Alert from 'Components/Alert';
 import DescriptionList from 'Components/DescriptionList/DescriptionList';
@@ -9,6 +10,7 @@ import FormInput from 'Components/Form/FormInput';
 import FormInputHelpText from 'Components/Form/FormInputHelpText';
 import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
+import ClipboardButton from 'Components/Link/ClipboardButton';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import PageContentBody from 'Components/Page/PageContentBody';
@@ -93,6 +95,62 @@ function ShokoStatusList() {
         }
       />
     </DescriptionList>
+  );
+}
+
+interface PluginRepository {
+  path: string;
+  versions: string[];
+  folders: string[];
+}
+
+function noop() {
+  // The address is read-only.
+}
+
+function PluginRepositoryFields() {
+  const { data } = useApiQuery<PluginRepository>({ path: '/plugin' });
+
+  if (!data) {
+    return null;
+  }
+
+  const url = `${window.location.protocol}//${window.location.host}${window.Sonoko.urlBase}${data.path}`;
+
+  return (
+    <FieldSet legend={translate('PluginRepository')}>
+      {data.versions.length ? null : (
+        <Alert kind={kinds.WARNING}>
+          {translate('PluginRepositoryEmpty', {
+            folders: data.folders.join(', '),
+          })}
+        </Alert>
+      )}
+
+      <FormRow>
+        <FormLabel>{translate('Url')}</FormLabel>
+        <FormInputHelpText text={translate('PluginRepositoryHelpText')} />
+        <FormInput
+          type={inputTypes.TEXT}
+          name="pluginRepositoryUrl"
+          value={url}
+          readOnly={true}
+          buttons={[
+            <ClipboardButton key="copy" value={url} kind={kinds.DEFAULT} />,
+          ]}
+          onChange={noop}
+        />
+      </FormRow>
+
+      {data.versions.length ? (
+        <FormRow>
+          <FormLabel>{translate('PluginRepositoryVersions')}</FormLabel>
+          <span className={styles.pluginVersions}>
+            {data.versions.join(', ')}
+          </span>
+        </FormRow>
+      ) : null}
+    </FieldSet>
   );
 }
 
@@ -290,6 +348,8 @@ function ShokoSettings() {
               </FieldSet>
             </Form>
           ) : null}
+
+          <PluginRepositoryFields />
 
           <ShokoFolders />
 

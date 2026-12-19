@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Sonoko serves the plugin to Shoko.** Add `http://<sonoko>:8995/plugin/repository.json` as a plugin repository in
+  Shoko, and Shoko installs and updates the plugin from Sonoko, without reaching GitHub. The Docker image builds and
+  carries the plugin of its own version; without Docker, drop a release's plugin zip into the config folder's
+  `plugin` folder. Settings > Shoko shows the address with a copy button, and the versions served. The GitHub
+  repository keeps working as before.
+
 ## [0.1.10] - 2026-12-19
 
 ### Fixed
