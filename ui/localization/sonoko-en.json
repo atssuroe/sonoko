@@ -37,6 +37,8 @@
   "BackingOff": "Backing off",
   "BatchMinCoverage": "Batch Coverage",
   "BatchMinCoverageHelpText": "A batch is taken when it holds at least this share of the entry's monitored missing episodes; otherwise single episodes are preferred",
+  "CatchupPause": "Search All Missing Pause",
+  "CatchupPauseHelpText": "Seconds between the searches of Search All Missing (5 to 3600). Shorter finishes sooner; longer is gentler on indexers with request limits. A change applies to a run already going",
   "ChooseFiles": "Choose files",
   "ChooseFilesFor": "Choose files - {title}",
   "CompanionPlugin": "Companion Plugin",

@@ -21,7 +21,9 @@ interface ScheduledTaskRowProps {
   lastExecution: string;
   lastStartTime: string;
   lastDuration: string;
-  nextExecution: string;
+  nextExecution: string | null;
+  // Sonoko: a task switched off keeps its interval and has no next run.
+  enabled?: boolean;
 }
 
 function ScheduledTaskRow({
@@ -32,6 +34,7 @@ function ScheduledTaskRow({
   lastStartTime,
   lastDuration,
   nextExecution,
+  enabled = true,
 }: ScheduledTaskRowProps) {
   const executeCommand = useExecuteCommand();
   const { showRelativeDates, longDateFormat, shortDateFormat, timeFormat } =
@@ -42,7 +45,7 @@ function ScheduledTaskRow({
   const runLabel = translate('RunTaskWithName', { name });
   const isQueued = !!(command && command.status === 'queued');
   const isExecuting = isCommandExecuting(command);
-  const isDisabled = interval === 0;
+  const isDisabled = interval === 0 || !enabled || !nextExecution;
   const executeNow = !isDisabled && moment().isAfter(nextExecution);
   const hasNextExecutionTime = !isDisabled && !executeNow;
   const hasLastStartTime = moment(lastStartTime).isAfter('2010-01-01');
@@ -103,7 +106,8 @@ function ScheduledTaskRow({
     <TableRow>
       <TableRowCell>{name}</TableRowCell>
       <TableRowCell className={styles.interval}>
-        {isDisabled ? 'disabled' : duration}
+        {/* Sonoko: a task switched off keeps its interval; only an interval of 0 has none. */}
+        {interval === 0 ? 'disabled' : duration}
       </TableRowCell>
 
       <TableRowCell
@@ -122,7 +126,9 @@ function ScheduledTaskRow({
       )}
 
       {isDisabled ? (
-        <TableRowCell className={styles.nextExecution}>-</TableRowCell>
+        <TableRowCell className={styles.nextExecution}>
+          {translate('Disabled')}
+        </TableRowCell>
       ) : null}
 
       {executeNow && isQueued ? (

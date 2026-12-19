@@ -2,12 +2,20 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Invalid date" on System > Tasks.** A task switched off (Missing Episode Search is, until turned on) has no next
+  run, which the page tried to show as a date. It now reads "Disabled", and keeps showing the task's interval.
+
 ### Added
+
+- **Search All Missing Pause** under Settings > Indexers > Options: seconds between its searches, 5 to 3600
+  (default 30). A change applies to a run already going.
 
 - **Search All Missing.** A button on the Series page's toolbar works through every monitored missing episode, never
   searched first, then searched longest ago. Where an entry has several missing episodes it searches the entry once
-  (batches included); otherwise the episode. It pauses between searches (30 seconds by default, `catchupPause` in
-  the `indexer` settings section), waits while another search or RSS sync is queued or running, and applies every
+  (batches included); otherwise the episode. It pauses between searches (30 seconds by default, Search All Missing
+  Pause), waits while another search or RSS sync is queued or running, and applies every
   rule an automatic search does (quality, audio, blocklist, delay). Progress shows on System > Tasks and on the
   button ("Stop Searching (N to go)"), which stops it. It is only available with automatic search on for at least
   one enabled Prowlarr indexer, or Anime Tosho turned on with its Automatic Search switch; otherwise the button is

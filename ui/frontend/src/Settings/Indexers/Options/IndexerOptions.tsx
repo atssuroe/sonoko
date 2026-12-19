@@ -214,6 +214,21 @@ function IndexerOptions({
             />
           </FormRow>
 
+          {/* Sonoko: Search All Missing's pace. */}
+          <FormRow>
+            <FormLabel>{translate('CatchupPause')}</FormLabel>
+            <FormInputHelpText text={translate('CatchupPauseHelpText')} />
+            <FormInput
+              type={inputTypes.NUMBER}
+              name="catchupPause"
+              min={5}
+              max={3600}
+              unit="seconds"
+              onChange={handleInputChange}
+              {...settings.catchupPause}
+            />
+          </FormRow>
+
           {/* Sonoko: the audio-language rule: the library's default and what counts as a sign of English audio. */}
           <FormRow>
             <FormLabel>{translate('AudioLanguage')}</FormLabel>

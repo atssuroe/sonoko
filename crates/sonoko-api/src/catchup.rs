@@ -175,3 +175,16 @@ pub async fn stop(State(state): State<AppState>) -> Result<Json<Value>, ApiError
     }
     status(State(state)).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pause_is_the_setting_kept_within_bounds() {
+        assert_eq!(pause(&json!({ "catchupPause": 90 })), Duration::from_secs(90));
+        assert_eq!(pause(&json!({})), Duration::from_secs(30), "the default");
+        assert_eq!(pause(&json!({ "catchupPause": 1 })), Duration::from_secs(5), "at least 5 s");
+        assert_eq!(pause(&json!({ "catchupPause": 99999 })), Duration::from_secs(3600), "at most an hour");
+    }
+}
