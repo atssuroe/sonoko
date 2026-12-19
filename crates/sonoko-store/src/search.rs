@@ -62,6 +62,11 @@ pub struct SearchAliasRow {
 /// Grab states that are over: neither queued nor downloading.
 const FINISHED_GRAB_STATES: &str = "'failed', 'removed', 'verified', 'imported'";
 
+/// The episodes a catch-up run covers, and which of them are still due since it began (`?1`).
+const CATCHUP_FROM: &str = "episode_state es JOIN anidb_episode e ON e.eid = es.eid JOIN franchise f ON f.id = es.franchise_id";
+const CATCHUP_DUE: &str = "es.monitored = 1 AND f.monitored = 1 AND es.status = 'missing' AND e.ep_type <= 2
+     AND (es.last_searched_at IS NULL OR es.last_searched_at < ?1)";
+
 impl Store {
     /// AniDB titles of every anime in a franchise that indexers might use, best first for each anime: the main
     /// title, official ones (English first), short titles, synonyms.
@@ -235,6 +240,52 @@ impl Store {
         }
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The next episode a catch-up run searches: monitored, missing, regular or special, in a monitored franchise,
+    /// and not searched since the run began (`started_at`); never searched first, then searched longest ago.
+    /// Answers `(franchise_id, aid, eid)`.
+    pub async fn catchup_next(&self, started_at: &str) -> Result<Option<(i64, i64, i64)>> {
+        let row = sqlx::query(&format!(
+            "SELECT es.franchise_id, e.aid, es.eid FROM {CATCHUP_FROM} WHERE {CATCHUP_DUE}
+             ORDER BY es.last_searched_at IS NOT NULL, es.last_searched_at, es.eid LIMIT 1"
+        ))
+        .bind(started_at)
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(row.map(|row| (row.get(0), row.get(1), row.get(2))))
+    }
+
+    /// The episodes of an entry a catch-up run still has to search.
+    pub async fn catchup_entry(&self, started_at: &str, franchise_id: i64, aid: i64) -> Result<Vec<i64>> {
+        Ok(sqlx::query_scalar(&format!(
+            "SELECT es.eid FROM {CATCHUP_FROM} WHERE {CATCHUP_DUE} AND es.franchise_id = ?2 AND e.aid = ?3 ORDER BY es.eid"
+        ))
+        .bind(started_at)
+        .bind(franchise_id)
+        .bind(aid)
+        .fetch_all(self.pool())
+        .await?)
+    }
+
+    /// How many episodes a catch-up run still has to search.
+    pub async fn catchup_remaining(&self, started_at: &str) -> Result<i64> {
+        Ok(sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {CATCHUP_FROM} WHERE {CATCHUP_DUE}"))
+            .bind(started_at)
+            .fetch_one(self.pool())
+            .await?)
+    }
+
+    /// Queued (and due) or running jobs of these kinds.
+    pub async fn busy_jobs(&self, kinds: &[&str]) -> Result<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT COUNT(*) FROM job WHERE kind IN (SELECT value FROM json_each(?1))
+               AND (status = 'running' OR (status = 'queued' AND (run_after IS NULL OR run_after <= ?2)))",
+        )
+        .bind(serde_json::to_string(kinds).expect("names serialize"))
+        .bind(now())
+        .fetch_one(self.pool())
+        .await?)
     }
 
     /// The franchise an episode is in.

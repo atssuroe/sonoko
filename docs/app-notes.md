@@ -402,3 +402,17 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
   that franchise's `english_groups` (`Rules`), which check 11 counts as English evidence beside the library's dub
   groups, and those releases are decided again. Up to 10 groups per search; each file's tracks are cached for 7 days
   (1 h when Shoko has no media info yet). `learnDubGroups` (default on) in the `indexer` section.
+
+## Search All Missing
+
+- **`MissingCatchup`** (`catchup.rs`): the command starts a run (`begin`: refused unless `available`, one run at a
+  time) recorded in the `catchup` settings section (start time, total, searched, grabbed, last outcome). Each job
+  is one step in the indexer lane: it takes the next due episode (`catchup_next`: monitored, missing, regular or
+  special, in a monitored franchise, not searched since the run began; never searched first), searches its entry
+  when more than one of the entry's episodes is due, else the episode (`run_automatic`), marks them searched
+  whatever happened, and queues the next step after `catchupPause` seconds (5 to 3600, default 30) with the dedupe
+  key `catchup`. A step waits while an `EpisodeSearch`, `SeasonSearch`, `SeriesSearch`, `MissingEpisodeSearch` or
+  `RssSync` job is due or running. It ends when nothing is due, when stopped (`DELETE /api/v3/catchup`), or when
+  nothing can search automatically any more.
+- **`available`**: Anime Tosho turned on with `animeToshoAutomatic`, or an enabled Prowlarr indexer with
+  `enableAutomaticSearch`. `GET /api/v3/catchup` reports it with the reason, and the run's progress.

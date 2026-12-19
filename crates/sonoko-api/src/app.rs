@@ -105,6 +105,8 @@ fn default_section(section: &str) -> Option<Value> {
             "verifyAudioTracks": true,
             // Learn a franchise's dub groups from the audio of its files in Shoko.
             "learnDubGroups": true,
+            // Seconds between the steps of Search All Missing (it pauses so indexers are not flooded).
+            "catchupPause": 30,
         })),
         _ => None,
     }

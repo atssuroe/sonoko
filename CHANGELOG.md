@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Search All Missing.** A button on the Series page's toolbar works through every monitored missing episode, never
+  searched first, then searched longest ago. Where an entry has several missing episodes it searches the entry once
+  (batches included); otherwise the episode. It pauses between searches (30 seconds by default, `catchupPause` in
+  the `indexer` settings section), waits while another search or RSS sync is queued or running, and applies every
+  rule an automatic search does (quality, audio, blocklist, delay). Progress shows on System > Tasks and on the
+  button ("Stop Searching (N to go)"), which stops it. It is only available with automatic search on for at least
+  one enabled Prowlarr indexer, or Anime Tosho turned on with its Automatic Search switch; otherwise the button is
+  disabled and says why, and the server refuses the command.
+
 ## [0.1.9] - 2026-12-19
 
 ### Fixed

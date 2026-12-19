@@ -37,6 +37,7 @@ fn title(kind: &str) -> String {
         "SeasonSearch" => "Season Search".into(),
         "SeriesSearch" => "Series Search".into(),
         "MissingEpisodeSearch" => "Missing Episode Search".into(),
+        "MissingCatchup" => "Search All Missing".into(),
         "ClientPoll" => "Download Client Poll".into(),
         "HandOff" => "Hand-off to Shoko".into(),
         "RssSync" => "RSS Sync".into(),
@@ -84,6 +85,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     });
 
     crate::search::register(state);
+    crate::catchup::register(state);
     crate::queue::register(state);
     crate::rss::register(state);
     crate::research::register(state);
@@ -334,6 +336,11 @@ pub async fn start_command(State(state): State<AppState>, Json(body): Json<Value
     let mut job = NewJob::new(name.clone()).payload(payload);
     if is_task {
         job = job.dedupe(format!("task:{name}"));
+    }
+    // Sonoko: Search All Missing needs something to search with, and one run at a time.
+    if name == crate::catchup::KIND {
+        crate::catchup::begin(&state).await?;
+        job = job.dedupe("catchup");
     }
     let (job, _) = state.jobs.enqueue(job).await.map_err(|error| match error {
         sonoko_jobs::JobsError::Unknown(_) => ApiError::bad_request(error.to_string()),

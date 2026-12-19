@@ -8,6 +8,7 @@
 mod activity;
 mod app;
 pub mod auth;
+mod catchup;
 pub mod events;
 mod files;
 mod grab;
@@ -227,6 +228,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/searchalias", get(search::get_aliases).put(search::put_aliases))
         .route("/api/v3/episode/monitor", put(series::monitor_episodes))
         .route("/api/v3/command", get(jobs::list_commands).post(jobs::start_command))
+        .route("/api/v3/catchup", get(catchup::status).delete(catchup::stop))
         .route("/api/v3/command/{id}", get(jobs::get_command).delete(jobs::cancel_command))
         .route("/api/v3/system/task", get(jobs::list_tasks))
         .route("/api/v3/system/task/{id}", get(jobs::get_task).put(jobs::edit_task))

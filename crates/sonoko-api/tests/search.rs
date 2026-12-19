@@ -382,3 +382,61 @@ async fn a_search_before_the_indexer_list_arrives_reads_it_first() {
     assert_eq!(found.status, 200, "{}", found.body);
     assert_eq!(found.body.as_array().unwrap().len(), 3, "{}", found.body);
 }
+
+/// Search All Missing: refused until something can search automatically; then each step searches one entry (or one
+/// episode) and queues the next; it can be stopped.
+#[tokio::test]
+async fn search_all_missing_needs_an_automatic_indexer_and_works_through_entries() {
+    let state = state().await;
+    seed(&state).await;
+    api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    let server = prowlarr().await;
+    api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "verifyAudioTracks": false }))).await;
+    for _ in 0..200 {
+        if state.store.prowlarr_indexers().await.unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    for id in [1, 2] {
+        api(&state, "PUT", &format!("/api/v3/indexer/{id}"), Some(json!({ "enableAutomaticSearch": false }))).await;
+    }
+
+    // Interactive-only indexers and no Anime Tosho: refused, and the status says why.
+    let refused = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "MissingCatchup" }))).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert!(refused.body["message"].as_str().unwrap().contains("automatic search on for at least one Prowlarr indexer"));
+    let status = api(&state, "GET", "/api/v3/catchup", None).await.body;
+    assert_eq!((status["available"].as_bool(), status["running"].as_bool()), (Some(false), Some(false)), "{status}");
+
+    // One indexer for automatic search: it runs. The first step takes the first due episode's entry, Kaiju Gakuen,
+    // and searches its 11 missing episodes at once.
+    api(&state, "PUT", "/api/v3/indexer/1", Some(json!({ "enableAutomaticSearch": true }))).await;
+    let started = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "MissingCatchup" }))).await;
+    assert_eq!(started.status, 201, "{}", started.body);
+    let again = api(&state, "POST", "/api/v3/command", Some(json!({ "name": "MissingCatchup" }))).await;
+    assert_eq!(again.status, 400, "one run at a time: {}", again.body);
+    let done = common::finished_command(&state, started.body["id"].as_i64().unwrap()).await;
+    assert!(done["message"].as_str().unwrap().contains("11 searched, 13 to go"), "{done}");
+    let status = api(&state, "GET", "/api/v3/catchup", None).await.body;
+    assert_eq!((status["running"].as_bool(), status["remaining"].as_i64()), (Some(true), Some(13)), "{status}");
+    assert_eq!(status["run"]["total"], 24);
+    let queries: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/v1/search")
+        .filter_map(|request| request.url.query_pairs().find(|(name, _)| name == "query").map(|(_, value)| value.into_owned()))
+        .collect();
+    assert!(queries.iter().any(|query| query.contains("batch")), "an entry search looks for batches: {queries:?}");
+    assert!(
+        server.received_requests().await.unwrap().iter().all(|request| !request.url.query().unwrap_or("").contains("indexerIds=2")),
+        "only the automatic indexer"
+    );
+
+    // Stopped: the next step ends at once.
+    let stopped = api(&state, "DELETE", "/api/v3/catchup", None).await.body;
+    assert_eq!(stopped["running"], false, "{stopped}");
+}

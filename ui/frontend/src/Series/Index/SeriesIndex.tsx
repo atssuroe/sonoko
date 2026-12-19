@@ -12,7 +12,9 @@ import PageContentBody from 'Components/Page/PageContentBody';
 import PageJumpBar, { PageJumpBarItems } from 'Components/Page/PageJumpBar';
 import { OverflowDivider } from 'Components/Page/Toolbar/Overflow';
 import PageToolbar from 'Components/Page/Toolbar/PageToolbar';
-import { PageToolbarButtonProps } from 'Components/Page/Toolbar/PageToolbarButton';
+import PageToolbarButton, {
+  PageToolbarButtonProps,
+} from 'Components/Page/Toolbar/PageToolbarButton';
 import PageToolbarSeparator from 'Components/Page/Toolbar/PageToolbarSeparator';
 import PageToolbarSpacer from 'Components/Page/Toolbar/PageToolbarSpacer';
 import ToolbarItem from 'Components/Page/Toolbar/ToolbarItem';
@@ -46,6 +48,7 @@ import SeriesIndexSelectModeMenuItem from './Select/SeriesIndexSelectModeMenuIte
 import SeriesIndexFooter from './SeriesIndexFooter';
 import SeriesIndexTable from './Table/SeriesIndexTable';
 import SeriesIndexTableOptions from './Table/SeriesIndexTableOptions';
+import useCatchup from './useCatchup';
 import styles from './SeriesIndex.module.css';
 
 function getViewComponent(view: string) {
@@ -103,6 +106,18 @@ function SeriesIndexBody({ seriesIndex }: SeriesIndexBodyProps) {
   );
   const [isSelectMode, setIsSelectMode] = useState(false);
   const { anySelected, getSelectedIds } = useSelect<Series>();
+  // Sonoko: Search All Missing, allowed only with an indexer (or Anime Tosho) on for automatic searches.
+  const catchup = useCatchup();
+  const catchupRunning = !!catchup.status?.running;
+  const catchupLabel = catchupRunning
+    ? translate('StopSearchAllMissing', {
+        remaining: catchup.status?.remaining ?? 0,
+      })
+    : translate('SearchAllMissing');
+  const catchupTitle =
+    !catchupRunning && catchup.status && !catchup.status.available
+      ? catchup.status.reason ?? catchupLabel
+      : catchupLabel;
 
   let refreshLabel = translate('UpdateAll');
 
@@ -204,6 +219,28 @@ function SeriesIndexBody({ seriesIndex }: SeriesIndexBodyProps) {
   const isLoaded = !!(!error && isFetched && data.length);
   const hasNoSeries = !totalItems;
 
+  const handleCatchupPress = useCallback(() => {
+    if (catchupRunning) {
+      catchup.stop();
+    } else {
+      catchup.start();
+    }
+  }, [catchup, catchupRunning]);
+
+  const renderCatchupButton = useCallback(
+    ({ label, iconName }: PageToolbarButtonProps) => (
+      <PageToolbarButton
+        label={label}
+        iconName={iconName}
+        title={catchupTitle}
+        isSpinning={catchup.isBusy}
+        isDisabled={!catchupRunning && !catchup.status?.available}
+        onPress={handleCatchupPress}
+      />
+    ),
+    [catchupTitle, catchup, catchupRunning, handleCatchupPress]
+  );
+
   const renderSelectButton = useCallback(
     ({ label, iconName }: PageToolbarButtonProps) => (
       <SeriesIndexSelectModeButton
@@ -293,6 +330,16 @@ function SeriesIndexBody({ seriesIndex }: SeriesIndexBodyProps) {
           isSpinning={isRefreshingSeries}
           isDisabled={hasNoSeries}
           onPress={handleRefreshSeriesPress}
+        />
+
+        <ToolbarItem
+          id="searchAllMissing"
+          priority={1}
+          groupId="left-a"
+          label={catchupLabel}
+          iconName={catchupRunning ? icons.CLOSE : icons.SEARCH}
+          renderButton={renderCatchupButton}
+          onPress={handleCatchupPress}
         />
 
         <OverflowDivider groupId="left-a">
