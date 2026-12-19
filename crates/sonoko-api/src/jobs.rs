@@ -360,8 +360,13 @@ pub async fn cancel_command(State(state): State<AppState>, Path(id): Path<i64>) 
 
 // ── /system/task ────────────────────────────────────────────────────────────
 
+/// The tasks that can be switched off. The rest keep downloads moving (the client poll, the hand-off), the library in
+/// step with Shoko, or the database tidy, so the API refuses to switch them off.
+const OPTIONAL_TASKS: [&str; 4] = ["MissingEpisodeSearch", "RssSync", "DeletedEpisodeSearch", "Backup"];
+
 fn task_resource(index: usize, def_title: &str, task: &TaskRow) -> Value {
     json!({
+        "canDisable": OPTIONAL_TASKS.contains(&task.name.as_str()),
         "id": index + 1,
         "name": def_title,
         "taskName": task.name,
@@ -410,6 +415,12 @@ pub async fn edit_task(State(state): State<AppState>, Path(id): Path<i64>, Json(
     }
     let task = tasks_with_ids(&state).await?.into_iter().find(|task| task["id"] == id).ok_or_else(ApiError::not_found)?;
     let name = task["taskName"].as_str().unwrap_or_default().to_string();
+    if !body.enabled && !OPTIONAL_TASKS.contains(&name.as_str()) {
+        return Err(ApiError::bad_request(format!(
+            "{} keeps Sonoko working and cannot be switched off",
+            task["name"].as_str().unwrap_or(&name)
+        )));
+    }
     let next = format_time(state.jobs.next_run(&name, body.interval));
     state.store.edit_task(&name, body.interval, body.enabled, &next).await?;
     state.jobs.reschedule();

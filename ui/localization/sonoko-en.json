@@ -73,6 +73,7 @@
   "EditPathMap": "Edit Path Map",
   "EnableRssSync": "RSS Sync",
   "EnableRssSyncHelpText": "Every RSS sync interval, grab releases from RSS-enabled indexers for monitored episodes of entries that are airing",
+  "EnableTaskWithName": "Run {name} on its schedule",
   "Entries": "Entries",
   "EntryActions": "Actions for {title}",
   "EntryInformation": "Entry information",

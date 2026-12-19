@@ -1,11 +1,15 @@
+import { useQueryClient } from '@tanstack/react-query';
 import moment from 'moment-timezone';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useCommand, useExecuteCommand } from 'Commands/useCommands';
+import CheckInput from 'Components/Form/CheckInput';
 import SpinnerIconButton from 'Components/Link/SpinnerIconButton';
 import TableRowCell from 'Components/Table/Cells/TableRowCell';
 import TableRow from 'Components/Table/TableRow';
+import useApiMutation from 'Helpers/Hooks/useApiMutation';
 import { icons } from 'Helpers/Props';
 import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
+import { CheckInputChanged } from 'typings/inputs';
 import { isCommandExecuting } from 'Utilities/Command';
 import formatDate from 'Utilities/Date/formatDate';
 import formatDateTime from 'Utilities/Date/formatDateTime';
@@ -24,9 +28,11 @@ interface ScheduledTaskRowProps {
   nextExecution: string | null;
   // Sonoko: a task switched off keeps its interval and has no next run.
   enabled?: boolean;
+  canDisable?: boolean;
 }
 
 function ScheduledTaskRow({
+  id,
   taskName,
   name,
   interval,
@@ -35,6 +41,7 @@ function ScheduledTaskRow({
   lastDuration,
   nextExecution,
   enabled = true,
+  canDisable = false,
 }: ScheduledTaskRowProps) {
   const executeCommand = useExecuteCommand();
   const { showRelativeDates, longDateFormat, shortDateFormat, timeFormat } =
@@ -89,6 +96,28 @@ function ScheduledTaskRow({
     showRelativeDates,
     shortDateFormat,
   ]);
+
+  // Sonoko: switching a task on or off keeps its interval.
+  const queryClient = useQueryClient();
+  const { mutate: saveTask, isPending: isSaving } = useApiMutation<
+    unknown,
+    { interval: number; enabled: boolean }
+  >({
+    path: `/system/task/${id}`,
+    method: 'PUT',
+    mutationOptions: {
+      onSettled: () => {
+        queryClient.invalidateQueries({ queryKey: ['/system/task'] });
+      },
+    },
+  });
+
+  const handleEnabledChange = useCallback(
+    ({ value }: CheckInputChanged) => {
+      saveTask({ interval, enabled: value });
+    },
+    [interval, saveTask]
+  );
 
   const handleExecutePress = useCallback(() => {
     executeCommand({ name: taskName });
@@ -149,6 +178,18 @@ function ScheduledTaskRow({
           {nextExecutionTime}
         </TableRowCell>
       ) : null}
+
+      <TableRowCell className={styles.enabled}>
+        {canDisable ? (
+          <CheckInput
+            name={`task-${taskName}-enabled`}
+            ariaLabel={translate('EnableTaskWithName', { name })}
+            value={enabled}
+            isDisabled={isSaving}
+            onChange={handleEnabledChange}
+          />
+        ) : null}
+      </TableRowCell>
 
       <TableRowCell className={styles.actions}>
         <SpinnerIconButton

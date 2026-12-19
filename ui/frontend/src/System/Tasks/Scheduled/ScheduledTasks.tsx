@@ -34,6 +34,12 @@ const columns: Column[] = [
     label: () => translate('NextExecution'),
     isVisible: true,
   },
+  // Sonoko: switch optional tasks on and off.
+  {
+    name: 'enabled',
+    label: () => translate('Enabled'),
+    isVisible: true,
+  },
   {
     name: 'actions',
     label: '',

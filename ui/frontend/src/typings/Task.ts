@@ -9,6 +9,8 @@ interface Task extends ModelBase {
   // Sonoko: null when the task is switched off (it keeps its interval).
   nextExecution: string | null;
   enabled?: boolean;
+  // Sonoko: whether the task can be switched off.
+  canDisable?: boolean;
   lastDuration: string;
 }
 

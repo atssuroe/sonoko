@@ -35,10 +35,25 @@ async fn scheduled_tasks_are_listed_and_editable() {
     assert_eq!(tasks[2]["interval"], 7 * 1440);
     assert_eq!((tasks[5]["enabled"].as_bool(), tasks[5]["interval"].as_i64()), (Some(false), Some(1440)));
 
-    let edited = api(&state, "PUT", "/api/v3/system/task/2", Some(json!({ "interval": 720, "enabled": false }))).await;
+    // Only the optional tasks can be switched off; the others can still change their interval.
+    let optional: Vec<&str> =
+        tasks.as_array().unwrap().iter().filter(|task| task["canDisable"] == true).map(|task| task["taskName"].as_str().unwrap()).collect();
+    assert_eq!(optional, ["Backup", "MissingEpisodeSearch", "RssSync", "DeletedEpisodeSearch"]);
+    let edited = api(&state, "PUT", "/api/v3/system/task/3", Some(json!({ "interval": 720, "enabled": false }))).await;
     assert_eq!(edited.status, StatusCode::OK);
     assert_eq!((edited.body["interval"].as_i64(), edited.body["enabled"].as_bool()), (Some(720), Some(false)));
     assert!(edited.body["nextExecution"].is_null());
+    let refused = api(&state, "PUT", "/api/v3/system/task/2", Some(json!({ "interval": 720, "enabled": false }))).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused.body["message"], "Housekeeping keeps Sonoko working and cannot be switched off");
+    let edited = api(&state, "PUT", "/api/v3/system/task/2", Some(json!({ "interval": 720 }))).await;
+    assert_eq!((edited.status, edited.body["interval"].as_i64()), (StatusCode::OK, Some(720)));
+    // Switching Missing Episode Search on gives it a next run.
+    let on = api(&state, "PUT", "/api/v3/system/task/6", Some(json!({ "interval": 1440, "enabled": true }))).await.body;
+    assert_eq!(
+        (on["taskName"].as_str(), on["enabled"].as_bool(), on["nextExecution"].is_string()),
+        (Some("MissingEpisodeSearch"), Some(true), true)
+    );
     assert_eq!(api(&state, "PUT", "/api/v3/system/task/2", Some(json!({ "interval": 1 }))).await.status, StatusCode::BAD_REQUEST);
     assert_eq!(api(&state, "GET", "/api/v3/system/task/99", None).await.status, StatusCode::NOT_FOUND);
 }

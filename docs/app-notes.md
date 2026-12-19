@@ -427,3 +427,11 @@ first, files that are not zips are left out, and only the archives the manifest 
 archives are open, like `/ping`: Shoko sends no Sonoko API key, and the archive is the same public build. The page
 address shown in Settings > Shoko is the browser's; the help text says to use the name Shoko reaches Sonoko by.
 `GET /api/v3/plugin` (with the key) lists the versions served and the folders looked in.
+
+## Switching tasks off
+
+`GET /system/task` marks each task `canDisable`; `PUT /system/task/{id}` refuses `enabled: false` for the rest. The
+optional ones are Missing Episode Search, RSS Sync, Re-search Deleted Episodes and Backup (`OPTIONAL_TASKS` in
+`jobs.rs`). The others keep downloads moving (Download Client Poll), the library in step with Shoko, the indexer list
+and health current, or the database tidy. RSS sync and automatic search also have their own switches in Settings >
+Indexers; the task switch stops the schedule, not the feature. System > Tasks shows the checkbox only where it applies.

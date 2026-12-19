@@ -63,8 +63,8 @@ flowchart LR
 - **Anime Tosho by AniDB ID** (optional, no account needed): looks up wanted episodes by their AniDB anime and episode
   IDs, so releases are matched exactly, whatever they are called. Works without Prowlarr too.
 - **Interactive search** shows every release with the reasons it was accepted or rejected; grab any of them.
-- **Automatic search**: RSS sync for new releases, re-searching when a file is deleted, and **Search All Missing** on
-  the Series page, which works through every monitored missing episode at a pace you set, so indexers with request
+- **Automatic search**: RSS sync for new releases, a daily Missing Episode Search you can switch on, re-searching
+  when a file is deleted, and **Search All Missing** on the Series page, which works through every monitored missing episode at a pace you set, so indexers with request
   limits are not flooded.
 - A release-name parser built for anime naming (absolute numbers, fansub groups, batches, CRCs), with search queries
   that follow the franchise's own titles.
@@ -200,6 +200,8 @@ sees folders under other paths than Sonoko does, add a path map there.
 - **Audio Language** (Settings > Indexers > Options) sets the library's audio rule; a franchise's **Edit** window can
   override it.
 - **Notifications** (Settings > Connect): a webhook or Discord.
+- **Missing Episode Search** (System > Tasks): tick **Enabled** to search for monitored missing episodes once a day,
+  oldest-searched first. It is off by default.
 
 ### 8. Start downloading
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Switch scheduled tasks on and off** on System > Tasks. Missing Episode Search (off by default), RSS Sync,
+  Re-search Deleted Episodes and Backup have an **Enabled** checkbox. Until now Missing Episode Search could only be
+  turned on through the API. The tasks Sonoko needs to work (the Shoko re-sync, the download client poll, health
+  checks and the rest) cannot be switched off.
+
 ## [0.1.11] - 2026-12-19
 
 ### Added
