@@ -77,6 +77,17 @@ impl<T: Clone> SearchCache<T> {
 /// Anime Tosho's results by lookup.
 pub type ToshoCache = SearchCache<sonoko_tosho::ToshoEntry>;
 
+/// A franchise's audio rule: its own, else the library's.
+pub(crate) async fn audio_rule(state: &AppState, franchise_id: i64) -> Result<sonoko_decision::language::AudioRule, ApiError> {
+    use sonoko_decision::language::AudioRule;
+    let own = state.store.franchise(franchise_id).await?.and_then(|franchise| franchise.audio_language);
+    if let Some(own) = own {
+        return Ok(AudioRule::parse(&own));
+    }
+    let section = crate::app::read_section(state, "indexer").await?;
+    Ok(AudioRule::parse(section["audioLanguage"].as_str().unwrap_or("any")))
+}
+
 /// How many releases one search checks the audio tracks of.
 const AUDIO_CHECKS: usize = 15;
 /// How long a release's known audio tracks are kept, and how long "not known yet" is.

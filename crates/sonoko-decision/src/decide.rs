@@ -489,22 +489,21 @@ fn audio_language(context: &Context, rules: &Rules, decision: &Decision, parsed:
     let title = &decision.release.title;
     // The audio tracks themselves, when known, outweigh the name. A track of unknown language could be the one
     // wanted, so with one the name decides.
-    if let Some(tracks) = decision.release.audio_languages.as_ref().filter(|tracks| !tracks.is_empty()) {
-        let wanted = match rules.audio {
-            AudioRule::Any => return None,
-            AudioRule::English => "english",
-            AudioRule::Japanese => "japanese",
-        };
-        if tracks.iter().any(|track| track == wanted) {
-            return None;
-        }
-        if !tracks.iter().any(|track| track == "unknown") {
-            let (code, word) =
-                if wanted == "english" { ("audioTracksWithoutEnglish", "English") } else { ("audioTracksWithoutJapanese", "Japanese") };
-            return Some(permanent(
-                code,
-                format!("Its audio tracks are {} (from the files' MediaInfo); this franchise wants {word} audio", tracks.join(", ")),
-            ));
+    if let Some(tracks) = decision.release.audio_languages.as_ref() {
+        match crate::language::tracks_verdict(rules.audio, tracks) {
+            Some(true) => return None,
+            Some(false) => {
+                let (code, word) = if rules.audio == AudioRule::English {
+                    ("audioTracksWithoutEnglish", "English")
+                } else {
+                    ("audioTracksWithoutJapanese", "Japanese")
+                };
+                return Some(permanent(
+                    code,
+                    format!("Its audio tracks are {} (from the files' MediaInfo); this franchise wants {word} audio", tracks.join(", ")),
+                ));
+            }
+            None => {}
         }
     }
     match rules.audio {

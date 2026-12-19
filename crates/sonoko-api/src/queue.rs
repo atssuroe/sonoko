@@ -158,6 +158,9 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
             _ => {}
         }
     }
+    // Layer three of the audio rule: verified files whose audio is not known yet, and the warning for wrong ones.
+    crate::handoff::recheck_imported_audio(state).await;
+    crate::handoff::refresh_audio_health(state).await;
     notify(state).await;
     Ok(if notes.is_empty() {
         format!("{} download(s) followed", downloading.len())

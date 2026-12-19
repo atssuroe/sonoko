@@ -388,4 +388,10 @@ asked for them by ID (`feed.animetosho.net/json?eids=…` and `?aids=…`, also 
   name to decide. At most 15 releases per search, 4 at a time; answers are cached 24 h (1 h for "not known yet");
   failed lookups are not cached. `verifyAudioTracks` (default on) in the `indexer` section; Anime Tosho's URL is
   `animeToshoUrl` whether or not it is searched. Usenet releases without an info hash are not checked.
-- **Not yet:** checking after import (Shoko's media info).
+- **Layer three, after import** (`check_imported_audio` in `handoff.rs`): when a grab is verified, Sonoko asks
+  Shoko for each of its files with `GET /api/v3/File/{id}?include=MediaInfo` and reads the audio streams'
+  `LanguageCode` (`eng`, `jpn`, `unk`), through the same `tracks_verdict` as layer two. The grab records
+  `audio_check` (`ok`, `wrong`, `unknown`) and the tracks (migration 0016). `wrong` adds a `wrongAudio` history event
+  and the `AudioLanguage` health warning, which lists flagged grabs whose files are still in Shoko and clears when
+  they leave. `unknown` (no media info yet) is checked again each poll for six hours after verification. Nothing is
+  ever deleted or blocklisted by it.

@@ -445,11 +445,97 @@ pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, 
     if settings.remove_replaced_files && other.is_empty() {
         remove_replaced(state, grab, &files).await;
     }
+    if let Ok(Some(grab)) = state.store.grab(grab.id).await {
+        check_imported_audio(state, &grab).await;
+    }
     Ok(Some(if other.is_empty() {
         format!("Verified: Shoko linked it to {} episode(s)", linked.len())
     } else {
         format!("Shoko linked it to episodes the grab did not target: {other:?}. Check it in Review")
     }))
+}
+
+/// Layer three of the audio rule: once Shoko has verified a grab, reads its files' audio tracks from Shoko's media
+/// info and checks them against the franchise's rule. A file without the wanted audio is flagged ("wrong audio" in
+/// history, and a health warning while it stays in Shoko), never removed. With no media info yet, it is "unknown"
+/// and checked again on later polls (see `recheck_imported_audio`).
+pub async fn check_imported_audio(state: &AppState, grab: &GrabRow) {
+    let (Some(franchise_id), Some(shoko)) = (grab.franchise_id, state.shoko.client()) else { return };
+    let Ok(rule) = crate::search::audio_rule(state, franchise_id).await else { return };
+    if rule == sonoko_decision::language::AudioRule::Any || grab.shoko_file_ids.is_empty() {
+        return;
+    }
+    let mut tracks: Vec<String> = Vec::new();
+    let mut known = false;
+    for file in &grab.shoko_file_ids {
+        match shoko.file_media(*file).await {
+            Ok(Some(media)) => {
+                if let Some(info) = media.media_info {
+                    known = true;
+                    for language in info.audio_languages() {
+                        if !tracks.contains(&language) {
+                            tracks.push(language);
+                        }
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::debug!(%error, file, "could not read a file's media info from Shoko");
+                return;
+            }
+        }
+    }
+    let verdict = if known { sonoko_decision::language::tracks_verdict(rule, &tracks) } else { None };
+    let check = match verdict {
+        Some(true) => "ok",
+        Some(false) => "wrong",
+        None => "unknown",
+    };
+    if state.store.set_grab_audio(grab.id, check, &tracks).await.is_err() {
+        return;
+    }
+    if check == "wrong" {
+        history(
+            state,
+            "wrongAudio",
+            grab.franchise_id,
+            &grab.eids,
+            json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "audioTracks": tracks, "wanted": rule }),
+        )
+        .await;
+        refresh_audio_health(state).await;
+    }
+}
+
+/// Verified grabs from the last six hours whose audio is not known yet, checked again: Shoko may read a file's media
+/// info after it identifies it.
+pub async fn recheck_imported_audio(state: &AppState) {
+    let Ok(grabs) = state.store.grabs_awaiting_audio(6).await else { return };
+    for grab in grabs {
+        check_imported_audio(state, &grab).await;
+    }
+}
+
+/// The health warning for downloaded files without the audio their franchise wants, while they stay in Shoko.
+pub async fn refresh_audio_health(state: &AppState) {
+    let Ok(wrong) = state.store.wrong_audio_grabs().await else { return };
+    let checks = if wrong.is_empty() {
+        Vec::new()
+    } else {
+        let titles: Vec<&str> = wrong.iter().take(3).map(|grab| grab.release_title.as_str()).collect();
+        let more = if wrong.len() > 3 { format!(" and {} more", wrong.len() - 3) } else { String::new() };
+        vec![crate::integrations::finding(
+            "AudioLanguage",
+            sonoko_mirror::HealthLevel::Warning,
+            format!(
+                "{} downloaded file(s) lack the audio their franchise wants (from Shoko's media info): {}{more}. See History for their audio tracks",
+                wrong.len(),
+                titles.join(", ")
+            ),
+        )]
+    };
+    state.health.set("audio", checks);
 }
 
 /// "Remove replaced file after verification": other files of the same episodes go, through Shoko.

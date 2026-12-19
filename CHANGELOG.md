@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Audio rule, layer three: checked after import.** Once Shoko verifies a grabbed file, Sonoko reads its audio
+  tracks from Shoko's media info and checks them against the franchise's audio rule. A file without the wanted audio
+  is flagged, never removed: a "wrong audio" event in History with the tracks found, and a warning on System > Status
+  for as long as the file stays in Shoko (it clears when you delete or replace the file). When Shoko has not read
+  the file's media info yet, Sonoko checks again on later polls, for up to six hours.
+
 ## [0.1.7] - 2026-12-19
 
 ### Added

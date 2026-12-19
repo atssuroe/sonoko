@@ -107,6 +107,7 @@
   "HistoryReplacedRemovedTooltip": "A replaced file was deleted through Shoko",
   "HistoryShokoNotifiedTooltip": "Shoko was told about it again",
   "HistoryUnrecognizedTooltip": "Shoko did not identify it in time",
+  "HistoryWrongAudioTooltip": "Imported, but Shoko's media info shows its audio tracks lack the language the franchise wants. The file was kept",
   "ImportBackup": "Import Backup",
   "ImportCounts": "{added} added, {updated} updated, {skipped} skipped",
   "ImportFromSonarr": "Import from Sonarr",

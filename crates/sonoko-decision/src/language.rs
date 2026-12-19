@@ -33,6 +33,21 @@ impl AudioRule {
 pub const DEFAULT_DUB_TERMS: [&str; 5] =
     [r"/\bdual[ ._-]?audio\b/i", r"/\bmulti[ ._-]?audio\b/i", r"/\b(eng(lish)?[ ._-]?)?dub(bed|s)?\b/i", "english audio", "eng audio"];
 
+/// What known audio tracks say about a rule: `Some(true)` when the wanted language is among them, `Some(false)` when
+/// it is not and every track's language is known, `None` when it cannot be told (no tracks, a track of unknown
+/// language, or no rule).
+pub fn tracks_verdict(rule: AudioRule, tracks: &[String]) -> Option<bool> {
+    let wanted = match rule {
+        AudioRule::Any => return None,
+        AudioRule::English => "english",
+        AudioRule::Japanese => "japanese",
+    };
+    if tracks.iter().any(|track| track == wanted) {
+        return Some(true);
+    }
+    (!tracks.is_empty() && !tracks.iter().any(|track| track == "unknown")).then_some(false)
+}
+
 /// Whether the name says it carries Japanese audio as well (dual or multi audio).
 pub fn dual_audio(parsed: &AnimeRelease, title: &str) -> bool {
     parsed.audio.iter().any(|audio| audio == "Dual Audio" || audio == "Multi Audio")

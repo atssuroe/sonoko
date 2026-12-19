@@ -224,6 +224,11 @@ impl ShokoClient {
         self.get_optional(&format!("api/v3/File/{file_id}"), &[("include", FILE_INCLUDE.into())]).await
     }
 
+    /// `GET /api/v3/File/{id}?include=MediaInfo`: a file's media information, or `None` when Shoko no longer has it.
+    pub async fn file_media(&self, file_id: i64) -> Result<Option<FileMedia>, ShokoError> {
+        self.get_optional(&format!("api/v3/File/{file_id}"), &[("include", "MediaInfo".to_string())]).await
+    }
+
     /// `GET /api/v3/ManagedFolder`: Shoko's managed folders.
     pub async fn managed_folders(&self) -> Result<Vec<ManagedFolder>, ShokoError> {
         self.get("api/v3/ManagedFolder", &[]).await

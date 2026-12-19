@@ -219,12 +219,14 @@ async fn a_franchise_that_wants_english_audio_rejects_releases_without_a_sign_of
     let series_id = added.body["id"].as_i64().unwrap();
     let server = prowlarr().await;
     api(&state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": server.uri(), "apiKey": "pk" }))).await;
+    // The name rule alone: no audio-track lookups (they would reach the real Anime Tosho).
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "verifyAudioTracks": false }))).await;
 
     // Library default: any audio.
     let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
     let subsplease = |body: &Value| {
         body.as_array()
-            .unwrap()
+            .unwrap_or_else(|| panic!("not a list of releases: {body}"))
             .iter()
             .find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]"))
             .unwrap()

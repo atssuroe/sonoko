@@ -1223,3 +1223,83 @@ async fn a_live_qbittorrent_grab_is_hardlinked_into_shoko() {
     let _ = std::fs::remove_dir_all(&drop);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Layer three of the audio rule: a verified file whose audio tracks (from Shoko's media info) lack what its franchise
+/// wants is flagged, never removed: a "wrong audio" history event and a health warning while the file stays in Shoko.
+/// With no media info yet, it is checked again on later polls.
+#[tokio::test]
+async fn a_verified_file_without_the_wanted_audio_is_flagged() {
+    let dir = scratch("audio");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    api(&state, "PUT", &format!("/api/v3/series/{series}"), Some(json!({ "audioLanguage": "english" }))).await;
+    let shoko = MockServer::start().await;
+    let media = |audio: Value| json!({ "ID": 77, "MediaInfo": { "Audio": audio } });
+    let japanese_only = Mock::given(method("GET"))
+        .and(path("/api/v3/File/77"))
+        .and(query_param("include", "MediaInfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ID": 77, "MediaInfo": null })))
+        .mount_as_scoped(&shoko)
+        .await;
+    let saved = api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+
+    // A grab Shoko verified, its file in the mirror.
+    let mut tx = state.store.begin().await.unwrap();
+    let file = FileRow {
+        shoko_file_id: 77,
+        size: 1000,
+        release_group: None,
+        group: None,
+        crc32: None,
+        version: Some(1),
+        locations: vec![LocationRow { location_id: 77, managed_folder_id: 1, relative_path: "a.mkv".into(), path: "/drop/a.mkv".into() }],
+        episodes: vec![FileEpisodeRow { eid: 105, aid: 1, percent: 100, shoko_episode_id: Some(5) }],
+    };
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+    let grab = sonoko_store::GrabRow {
+        franchise_id: Some(series),
+        eids: vec![105],
+        release_title: "[Group] Kaiju Gakuen - 05 [Dual Audio] (1080p)".into(),
+        protocol: "torrent".into(),
+        client_id: 1,
+        trigger: "manual".into(),
+        ..sonoko_store::GrabRow::default()
+    };
+    let id = state.store.insert_grab(&grab).await.unwrap();
+    state.store.set_grab_shoko_files(id, &[77]).await.unwrap();
+    state.store.set_grab_state(id, "verified", None).await.unwrap();
+
+    // No media info yet: unknown, nothing flagged.
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let checked = state.store.grab(id).await.unwrap().unwrap();
+    assert_eq!(checked.audio_check.as_deref(), Some("unknown"), "{checked:?}");
+    drop(japanese_only);
+
+    // Shoko has read it: a Japanese track only. Flagged on the next poll, with the tracks.
+    Mock::given(method("GET"))
+        .and(path("/api/v3/File/77"))
+        .and(query_param("include", "MediaInfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(media(json!([{ "LanguageCode": "jpn", "Language": "Japanese" }]))))
+        .mount(&shoko)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let checked = state.store.grab(id).await.unwrap().unwrap();
+    assert_eq!((checked.audio_check.as_deref(), checked.audio_tracks.clone()), (Some("wrong"), vec!["japanese".to_string()]));
+    let history = api(&state, "GET", "/api/v3/history?page=1&pageSize=20", None).await.body;
+    assert!(history.to_string().contains("wrongAudio"), "{history}");
+    let health = api(&state, "GET", "/api/v3/health", None).await.body;
+    let warning = health.as_array().unwrap().iter().find(|check| check["source"] == "AudioLanguage").expect("a warning").clone();
+    assert!(warning["message"].as_str().unwrap().contains("Kaiju Gakuen - 05"), "{warning}");
+    assert!(!shoko.received_requests().await.unwrap().iter().any(|request| request.method.as_str() == "DELETE"));
+
+    // The file leaves Shoko (replaced by hand): the warning goes.
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::delete_file(&mut tx, 77).await.unwrap();
+    tx.commit().await.unwrap();
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let health = api(&state, "GET", "/api/v3/health", None).await.body;
+    assert!(!health.to_string().contains("AudioLanguage"), "{health}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

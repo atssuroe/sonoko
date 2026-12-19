@@ -39,7 +39,7 @@ impl HealthBoard {
     }
 }
 
-fn finding(source: &str, level: HealthLevel, message: impl Into<String>) -> HealthCheck {
+pub(crate) fn finding(source: &str, level: HealthLevel, message: impl Into<String>) -> HealthCheck {
     HealthCheck { source: source.into(), level, message: message.into() }
 }
 

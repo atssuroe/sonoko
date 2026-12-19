@@ -192,6 +192,51 @@ pub struct AnidbEpisode {
     pub titles: Option<Vec<Title>>,
 }
 
+/// A file's media information: `GET /api/v3/File/{id}?include=MediaInfo`, the parts Sonoko reads.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct FileMedia {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    /// Absent until Shoko has read the file's media information.
+    pub media_info: Option<MediaInfo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct MediaInfo {
+    #[serde(default)]
+    pub audio: Vec<AudioStream>,
+}
+
+/// One audio stream: its three-letter language code (`eng`, `jpn`, `unk`) and Shoko's language name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AudioStream {
+    pub language_code: Option<String>,
+    pub language: Option<String>,
+}
+
+impl MediaInfo {
+    /// The audio streams' languages, lower case (`english`, `japanese`), `unknown` for a stream with none, each once.
+    pub fn audio_languages(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for stream in &self.audio {
+            let code = stream.language_code.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+            let language = match code.as_str() {
+                "eng" | "en" => "english".to_string(),
+                "jpn" | "ja" => "japanese".to_string(),
+                "" | "unk" | "und" | "mis" | "zxx" => "unknown".to_string(),
+                _ => stream.language.as_deref().map(str::to_lowercase).filter(|name| !name.is_empty() && name != "none").unwrap_or(code),
+            };
+            if !out.contains(&language) {
+                out.push(language);
+            }
+        }
+        out
+    }
+}
+
 /// A file Shoko knows: `GET /api/v3/File?include=XRefs,AbsolutePaths,ReleaseInfo`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]

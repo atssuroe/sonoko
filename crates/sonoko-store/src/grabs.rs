@@ -49,12 +49,17 @@ pub struct GrabRow {
     pub hashed_at: Option<String>,
     pub client_removed: bool,
     pub files_chosen: bool,
+    /// ok | wrong | unknown: the audio rule checked against Shoko's media info after verification.
+    pub audio_check: Option<String>,
+    /// The audio tracks' languages Shoko reported.
+    pub audio_tracks: Vec<String>,
 }
 
 const COLUMNS: &str = "id, franchise_id, eids_json, release_title, protocol, prowlarr_indexer_id, indexer, guid, info_hash, size,
     client_id, client_item_id, state, target_folder_id, placed_paths_json, shoko_file_ids_json, failure_reason, grabbed_at,
     completed_at, placed_at, verified_at, quality_id, custom_format_score, release_group, crc32, version, grab_trigger,
-    client_status, progress, size_left, eta_seconds, output_path, seeding, last_progress_at, hashed_at, client_removed, files_chosen";
+    client_status, progress, size_left, eta_seconds, output_path, seeding, last_progress_at, hashed_at, client_removed, files_chosen,
+    audio_check, audio_tracks_json";
 
 fn json_list<T: serde::de::DeserializeOwned>(text: Option<String>) -> Vec<T> {
     text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
@@ -99,6 +104,8 @@ fn grab_row(row: &SqliteRow) -> GrabRow {
         hashed_at: row.get(34),
         client_removed: row.get(35),
         files_chosen: row.get(36),
+        audio_check: row.get(37),
+        audio_tracks: json_list(row.get(38)),
     }
 }
 
@@ -276,6 +283,43 @@ impl Store {
             .execute(self.pool())
             .await?;
         self.set_grab_state(id, "placed", None).await
+    }
+
+    /// Records the audio check of a verified grab.
+    pub async fn set_grab_audio(&self, id: i64, check: &str, tracks: &[String]) -> Result<()> {
+        sqlx::query("UPDATE grab SET audio_check = ?, audio_tracks_json = ? WHERE id = ?")
+            .bind(check)
+            .bind(serde_json::to_string(tracks).expect("a list serializes"))
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Verified grabs whose files lacked the wanted audio and are still in Shoko.
+    pub async fn wrong_audio_grabs(&self) -> Result<Vec<GrabRow>> {
+        let rows = sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM grab WHERE audio_check = 'wrong'
+               AND EXISTS (SELECT 1 FROM local_file lf WHERE lf.shoko_file_id IN (SELECT value FROM json_each(grab.shoko_file_ids_json)))
+             ORDER BY id"
+        ))
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.iter().map(grab_row).collect())
+    }
+
+    /// Verified grabs in the last `hours` whose audio is not known yet: checked again until Shoko has read their
+    /// media info.
+    pub async fn grabs_awaiting_audio(&self, hours: i64) -> Result<Vec<GrabRow>> {
+        let since = crate::format_time(time::OffsetDateTime::now_utc() - time::Duration::hours(hours));
+        let rows = sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM grab WHERE state IN ('verified', 'verified_other')
+               AND (audio_check IS NULL OR audio_check = 'unknown') AND verified_at >= ? ORDER BY id"
+        ))
+        .bind(since)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.iter().map(grab_row).collect())
     }
 
     pub async fn set_grab_shoko_files(&self, id: i64, files: &[i64]) -> Result<()> {
