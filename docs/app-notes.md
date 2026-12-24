@@ -228,8 +228,19 @@ duplicate, late or reordered events are harmless.
 - **Paths:** a client's output path goes through that client's path map; Shoko's folder paths through the Shoko path
   map; the path Shoko is told is the Shoko map read backwards. With no maps, paths are taken as they are.
 - **Verification without new events:** the mirror already re-reads a file on `file:hashed` and `release:saved`, so
-  the poll reads the mirror. A placed file is found by its placed path; if Shoko moved it before the poll saw it, by
-  its exact size among files first seen since it was placed (only when that finds one file).
+  the poll reads the mirror. Each placed file is found by its placed path; if Shoko moved it before the poll saw it,
+  by its exact size (kept per file in `placed_sizes_json`) among files seen since it was placed and not taken by
+  another placed file (only when that finds one file, or one the grab already had). A grab is verified only once
+  every placed file is found and linked, so a batch is not verified on its first file. At the identify timeout, what
+  Shoko has linked is verified and the rest of the grab's episodes go back to missing (`complete: false` in history).
+- **Leftovers:** "Remove completed" deletes a usenet job's data with it (SABnzbd `del_files=1`): its video files were
+  moved to Shoko, so only samples, `.nfo` and `.par2` files are left. Unrecognized usenet jobs are removed the same way.
+  A moved torrent (Move, or Seed, then move) leaves qBittorrent after its video files are in Shoko's folder, not
+  before, and with its data (`deleteFiles=true`): what is left is only what was not handed off. If a handed-off file
+  is somehow still in the download folder, the data is kept. The clients do the deleting, so Sonoko still writes
+  nothing outside a Shoko managed folder. Hardlinked torrents are unchanged: they keep their data.
+- **Logs:** hand-offs, blocked and failed hand-offs, verification, unrecognized downloads and copies made where a
+  hardlink was not possible are logged, besides history.
 - **Removing from the queue:** Sonarr's dialog's "Change category" is not something Sonoko does; it leaves the item
   in the client, as "Ignore" does. Removing a verified grab only takes it out of the client.
 - **Settings:** the hand-off options are the settings section `handoff` (`placeNextToExisting`,
@@ -250,7 +261,8 @@ duplicate, late or reordered events are harmless.
   being covered by Shoko's files. It does not fire when Sonoko itself deletes a replaced or duplicate file, because the
   episode still has a file then.
 - **Torrent file choice** is made once per grab (`files_chosen`), on the first poll after the file list arrives (a
-  magnet link fetches it first). By hand, at least one file must stay chosen.
+  magnet link fetches it first), and only while the torrent is still downloading: a torrent already finished keeps
+  every file, and the hand-off takes all its video files. By hand, at least one file must stay chosen.
 - **Unknown items show by default**: this Sonarr UI's queue sends `includeUnknownSeriesItems` only for its "Exclude
   unknown" filter, so `/queue` includes them unless told not to. An item is unknown when no grab, however old, has
   its client ID. Mapping is refused for episodes outside the chosen franchise.
@@ -531,6 +543,6 @@ the magnet link), never through Prowlarr.
 Seeding limits go to qBittorrent with each add (`ratioLimit`, `seedingTimeLimit`): the feed's own, else the client's
 `seedRatio` (text; empty for none) and `seedTime` (minutes; 0 for none). With `torrentTransfer: seedThenMove`, the
 queue (`queue::waits_to_move`) holds a finished torrent while qBittorrent reports it seeding; once it is stopped
-(`stoppedUP`/`pausedUP`), the hand-off removes it from the client (keeping its data) and moves its files, as Move
-does. The queue shows it as "Seeding" meanwhile. Hardlink and Move are unchanged and apply to feed torrents as to any
+(`stoppedUP`/`pausedUP`), the hand-off moves its files, then removes it from the client with what is left of its
+data, as Move does. The queue shows it as "Seeding" meanwhile. Hardlink and Move are unchanged and apply to feed torrents as to any
 other.

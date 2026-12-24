@@ -30,6 +30,8 @@ pub struct GrabRow {
     pub state: String,
     pub target_folder_id: Option<i64>,
     pub placed_paths: Vec<String>,
+    /// The size of each placed file, in the order of `placed_paths` (empty for grabs placed before it was kept).
+    pub placed_sizes: Vec<i64>,
     pub shoko_file_ids: Vec<i64>,
     pub failure_reason: Option<String>,
     pub grabbed_at: Option<String>,
@@ -62,7 +64,7 @@ const COLUMNS: &str = "id, franchise_id, eids_json, release_title, protocol, pro
     client_id, client_item_id, state, target_folder_id, placed_paths_json, shoko_file_ids_json, failure_reason, grabbed_at,
     completed_at, placed_at, verified_at, quality_id, custom_format_score, release_group, crc32, version, grab_trigger,
     client_status, progress, size_left, eta_seconds, output_path, seeding, last_progress_at, hashed_at, client_removed, files_chosen,
-    audio_check, audio_tracks_json";
+    audio_check, audio_tracks_json, placed_sizes_json";
 
 fn json_list<T: serde::de::DeserializeOwned>(text: Option<String>) -> Vec<T> {
     text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
@@ -109,6 +111,7 @@ fn grab_row(row: &SqliteRow) -> GrabRow {
         files_chosen: row.get(36),
         audio_check: row.get(37),
         audio_tracks: json_list(row.get(38)),
+        placed_sizes: json_list(row.get(39)),
     }
 }
 
@@ -202,11 +205,12 @@ impl Store {
         Ok(rows.iter().map(grab_row).collect())
     }
 
-    /// Finished grabs still in their client: for "Remove completed".
+    /// Finished grabs still in their client: for "Remove completed". `unrecognized` ones too: their files reached
+    /// Shoko, so what is left in the download folder of a usenet job is only its leftovers.
     pub async fn finished_grabs_on_client(&self, client_id: i64) -> Result<Vec<GrabRow>> {
         let rows = sqlx::query(&format!(
             "SELECT {COLUMNS} FROM grab WHERE client_id = ? AND client_removed = 0
-               AND state IN ('verified', 'verified_other', 'orphaned_language', 'orphaned_duplicate') ORDER BY id"
+               AND state IN ('verified', 'verified_other', 'unrecognized', 'orphaned_language', 'orphaned_duplicate') ORDER BY id"
         ))
         .bind(client_id)
         .fetch_all(self.pool())
@@ -302,10 +306,11 @@ impl Store {
         Ok(())
     }
 
-    pub async fn set_grab_placed(&self, id: i64, folder_id: i64, paths: &[String]) -> Result<()> {
-        sqlx::query("UPDATE grab SET target_folder_id = ?, placed_paths_json = ? WHERE id = ?")
+    pub async fn set_grab_placed(&self, id: i64, folder_id: i64, paths: &[String], sizes: &[i64]) -> Result<()> {
+        sqlx::query("UPDATE grab SET target_folder_id = ?, placed_paths_json = ?, placed_sizes_json = ? WHERE id = ?")
             .bind(folder_id)
             .bind(serde_json::to_string(paths).expect("a list serializes"))
+            .bind(serde_json::to_string(sizes).expect("a list serializes"))
             .bind(id)
             .execute(self.pool())
             .await?;

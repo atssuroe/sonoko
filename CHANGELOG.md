@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Batches are followed to the last file.** A season pack or batch was marked imported as soon as Shoko had
+  identified its first file, and its other episodes went back to missing (and could be searched again). Sonoko now
+  waits until Shoko has every file it placed, finding the ones Shoko has already moved by their size.
+- **No more leftovers from usenet jobs.** With Remove Completed on, SABnzbd now deletes a finished job's folder (its
+  samples, `.nfo` and `.par2` files) when the job leaves its history, since its video files are already in Shoko's
+  folder. Jobs Shoko did not identify are cleaned up too.
+- **No more leftovers from moved torrents.** With Move or Seed, then move, a torrent now leaves qBittorrent after its
+  files are in Shoko's folder, and qBittorrent deletes what is left of it. A hand-off that stops half way keeps the
+  torrent in qBittorrent. Hardlinked torrents are unchanged: they keep seeding and keep their files.
+- **A torrent that finished before Sonoko chose its files keeps them all**, and every video file in it goes to
+  Shoko, instead of one episode's file with the rest left in the download folder.
+
+### Changed
+
+- Hand-offs, verification and unrecognized downloads are written to the log, not only to history, and a warning is
+  logged when a hardlink was not possible and the file was copied.
+
 ## [0.1.18] - 2026-12-24
 
 ### Added

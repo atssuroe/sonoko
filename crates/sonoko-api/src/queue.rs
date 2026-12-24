@@ -207,10 +207,12 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             },
         )
         .await?;
-    // A multi-file torrent: download only the grab's video files, once its file list is known.
+    // A multi-file torrent: download only the grab's video files, once its file list is known. Not once it has
+    // finished: its files are all there, and leaving some out now would only leave them behind in the download folder.
     if grab.protocol == "torrent"
         && !grab.files_chosen
-        && item.status != ItemStatus::Failed
+        && !matches!(item.status, ItemStatus::Failed | ItemStatus::Completed)
+        && item.progress < 1.0
         && let Err(error) = crate::files::choose_for(state, grab).await
     {
         tracing::warn!(error = %error.message(), grab = grab.id, "could not choose the torrent's files");
@@ -315,20 +317,27 @@ pub async fn fail_grab(state: &AppState, grab: &GrabRow, reason: &str) -> Result
 }
 
 /// "Remove completed": verified downloads leave the client; torrents once their seeding limits are met (the client
-/// stops them), usenet at once (its files were moved).
+/// stops them), usenet at once. A usenet job's video files were moved to Shoko, so its folder holds only leftovers
+/// (samples, .nfo and .par2 files): SABnzbd deletes them with the job. Unrecognized usenet jobs go too, since their
+/// files are in Shoko's folder either way. Hardlinked torrents keep their data (it is the other name of Shoko's file),
+/// and moved torrents already left the client at the hand-off.
 async fn clean_up(state: &AppState, client_id: i64, client: &sonoko_clients::DownloadClient, items: &[ClientItem]) {
     let Ok(grabs) = state.store.finished_grabs_on_client(client_id).await else { return };
     for grab in grabs {
+        let usenet = grab.protocol == "usenet";
+        if !usenet && grab.state == "unrecognized" {
+            continue;
+        }
         let Some(id) = grab.client_item_id.as_deref() else { continue };
         let item = items.iter().find(|item| item.id.eq_ignore_ascii_case(id));
         let done_seeding = match item {
             None => true,
-            Some(item) => grab.protocol == "usenet" || !item.seeding,
+            Some(item) => usenet || !item.seeding,
         };
         if !done_seeding {
             continue;
         }
-        if item.is_some() && client.remove(id, false).await.is_err() {
+        if item.is_some() && client.remove(id, usenet).await.is_err() {
             continue;
         }
         let _ = state.store.set_grab_client_removed(grab.id).await;
