@@ -88,6 +88,56 @@ pub async fn settings(state: &AppState) -> Settings {
 
 // ── Wrong audio ─────────────────────────────────────────────────────────────
 
+/// Which files the audio checks judge (`audioCheckScope` in the indexer settings). Openings, endings and other extras
+/// often exist only in Japanese, so by default they are never listed or moved for their audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioScope {
+    /// Every file.
+    All,
+    /// Not files that hold only credits (openings and endings), trailers, parodies or other extras.
+    SkipExtras,
+    /// Not those, nor files that hold only specials.
+    SkipExtrasAndSpecials,
+}
+
+impl AudioScope {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "all" => Self::All,
+            "skipExtrasAndSpecials" => Self::SkipExtrasAndSpecials,
+            _ => Self::SkipExtras,
+        }
+    }
+
+    /// Whether a file holding episodes of these AniDB types is left out of the audio checks: every one of them must
+    /// be an exempt type.
+    pub fn exempt(self, types: &[i64]) -> bool {
+        let exempt_type = |kind: i64| match self {
+            Self::All => false,
+            Self::SkipExtras => (3..=6).contains(&kind),
+            Self::SkipExtrasAndSpecials => (2..=6).contains(&kind),
+        };
+        !types.is_empty() && types.iter().all(|kind| exempt_type(*kind))
+    }
+}
+
+pub async fn audio_scope(state: &AppState) -> AudioScope {
+    match crate::app::read_section(state, "indexer").await {
+        Ok(section) => AudioScope::parse(section["audioCheckScope"].as_str().unwrap_or("skipExtras")),
+        Err(_) => AudioScope::SkipExtras,
+    }
+}
+
+/// The library files the audio checks leave out under the current setting.
+pub async fn exempt_files(state: &AppState) -> HashSet<i64> {
+    let scope = audio_scope(state).await;
+    if scope == AudioScope::All {
+        return HashSet::new();
+    }
+    let types = state.store.file_episode_types().await.unwrap_or_default();
+    types.into_iter().filter(|(_, kinds)| scope.exempt(kinds)).map(|(file, _)| file).collect()
+}
+
 /// A library file without the audio its franchise wants.
 #[derive(Debug, Clone)]
 pub struct WrongFile {
@@ -116,9 +166,10 @@ impl Rules {
 pub async fn wrong_files(state: &AppState) -> Result<Vec<WrongFile>, ApiError> {
     let audio = state.store.file_audio().await?;
     let franchises = state.store.file_franchises().await?;
+    let exempt = exempt_files(state).await;
     let mut rules = Rules::default();
     let mut out = Vec::new();
-    for file in audio.into_iter().filter(|file| !file.kept) {
+    for file in audio.into_iter().filter(|file| !file.kept && !exempt.contains(&file.shoko_file_id)) {
         for franchise_id in franchises.get(&file.shoko_file_id).into_iter().flatten() {
             let rule = rules.of(state, *franchise_id).await;
             if tracks_verdict(rule, &file.tracks) == Some(false) {
@@ -531,6 +582,9 @@ pub async fn move_files(state: &AppState, files: &[i64], reason: Reason) -> Move
 
 async fn read_missing_audio(state: &AppState) -> usize {
     let (Some(shoko), Ok(files)) = (state.shoko.client(), state.store.files_without_audio().await) else { return 0 };
+    // Exempt files are not read; they are read on a later run if the setting changes.
+    let exempt = exempt_files(state).await;
+    let files: Vec<(i64, Vec<i64>)> = files.into_iter().filter(|(file, _)| !exempt.contains(file)).collect();
     let mut rules = Rules::default();
     let mut read = 0;
     let mut tried = 0;
@@ -631,6 +685,17 @@ mod tests {
         let groups = vec![(1, vec![(10, true), (30, false)]), (2, vec![(30, true), (31, false)])];
         let file_eids: HashMap<i64, Vec<i64>> = [(10, vec![1]), (30, vec![1, 2]), (31, vec![2])].into_iter().collect();
         assert_eq!(duplicate_moves(&groups, &file_eids), [31]);
+    }
+
+    #[test]
+    fn extras_are_exempt_by_default() {
+        let (regular, special, credit, other) = (1, 2, 3, 6);
+        let default = AudioScope::parse("");
+        assert_eq!(default, AudioScope::SkipExtras);
+        assert!(default.exempt(&[credit]) && default.exempt(&[credit, other]));
+        assert!(!default.exempt(&[special]) && !default.exempt(&[regular]) && !default.exempt(&[credit, regular]) && !default.exempt(&[]));
+        assert!(AudioScope::parse("skipExtrasAndSpecials").exempt(&[special, credit]));
+        assert!(!AudioScope::parse("all").exempt(&[credit]));
     }
 
     #[test]

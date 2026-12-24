@@ -101,6 +101,22 @@ impl Store {
         Ok(out)
     }
 
+    /// Every library file's AniDB episode types (1 regular, 2 special, 3 credit, 4 trailer, 5 parody, 6 other), by
+    /// Shoko file ID. An episode Sonoko has no record of counts as regular.
+    pub async fn file_episode_types(&self) -> Result<std::collections::HashMap<i64, Vec<i64>>> {
+        let rows = sqlx::query(
+            "SELECT lfe.shoko_file_id, COALESCE(ae.ep_type, 1) FROM local_file_episode lfe
+             LEFT JOIN anidb_episode ae ON ae.eid = lfe.eid ORDER BY lfe.shoko_file_id",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        let mut out: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::new();
+        for row in &rows {
+            out.entry(row.get(0)).or_default().push(row.get(1));
+        }
+        Ok(out)
+    }
+
     /// A file location in the library.
     pub async fn library_location(&self, location_id: i64) -> Result<Option<LibraryLocation>> {
         let row = sqlx::query("SELECT shoko_file_id, shoko_location_id, path, size FROM local_file WHERE shoko_location_id = ?")

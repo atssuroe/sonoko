@@ -176,6 +176,7 @@ The indexers you set up in Prowlarr, listed by Sonoko. You don't add indexers he
 | **Dub Groups** | Release groups whose releases count as English audio even without a dub term in the name. |
 | **Check Audio Tracks** | On by default. For franchises with a rule, Sonoko reads a release's real audio tracks from Anime Tosho before grabbing it. Known tracks outweigh the name. Releases Anime Tosho doesn't know fall back to the name. |
 | **Learn Dub Groups From Your Files** | On by default. When a release's name shows no English audio, Sonoko checks your files from the same group in the same franchise; if Shoko found an English track in them, that group counts as a dub group for that franchise. |
+| **Audio Check Scope** | Which library files are checked for the wanted audio, listed on Activity > Wrong Audio and moved for it. **Skip openings, endings and other extras** (default): files holding only openings, endings, trailers, parodies or other extras are never checked, listed or moved, since they are often only in Japanese. **Skip extras and specials**: specials too. **Check every file**. A file is skipped only when every episode it holds is of a skipped type. This doesn't change which releases are grabbed. |
 
 #### Anime Tosho
 
@@ -332,7 +333,7 @@ Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs t
 | **Download Client Poll** | Every minute | Follows downloads, hands finished ones to Shoko, and checks what Shoko identified. |
 | **RSS Sync** | Every 5 minutes | Reads new releases from RSS indexers (grabbing only if RSS Sync is on in Settings > Indexers > Options). Can be switched off. |
 | **Re-search Deleted Episodes** | Every 5 minutes | Searches again for episodes whose files were deleted (if Re-search on Delete is on). Can be switched off. |
-| **Check Library Files** | Every 6 hours | Reads the audio tracks of files in franchises with an audio rule, then moves wrong-audio files and extra duplicates if the automatic moves are on. Can be switched off. |
+| **Check Library Files** | Every 6 hours | Reads the audio tracks of files in franchises with an audio rule (except those Audio Check Scope skips), then moves wrong-audio files and extra duplicates if the automatic moves are on. Can be switched off. |
 
 ## Buttons that start work
 

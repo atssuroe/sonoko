@@ -105,6 +105,9 @@ fn default_section(section: &str) -> Option<Value> {
             "animeToshoAutomatic": false,
             // Sonoko: the audio-language rule's library default (english, japanese or any) and its evidence.
             "audioLanguage": "any",
+            // Sonoko: which files the audio checks judge: all, skipExtras (not openings, endings and other extras) or
+            // skipExtrasAndSpecials.
+            "audioCheckScope": "skipExtras",
             "dubTerms": sonoko_decision::language::DEFAULT_DUB_TERMS,
             "dubGroups": [],
             // Check releases' audio tracks with Anime Tosho's MediaInfo (franchises with an audio rule only).

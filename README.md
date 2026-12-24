@@ -415,6 +415,7 @@ The most useful settings are below. [docs/features.md](docs/features.md) explain
 | Settings > Indexers > Options | **Audio Language** | The audio rule for the whole library. A franchise's **Edit** window can set its own. Files are only checked for wrong audio when a rule is set. |
 | Settings > Indexers > Options | **Dub Terms**, **Dub Groups** | Words and release groups that mean "English audio" in a release name. |
 | Settings > Indexers > Options | **Check Audio Tracks**, **Learn Dub Groups From Your Files** | Check real audio tracks on Anime Tosho before grabbing, and learn dub groups from your own files. |
+| Settings > Indexers > Options | **Audio Check Scope** | Leave openings, endings and other extras (and, if you like, specials) out of the wrong-audio checks and moves. On by default. |
 | Settings > Indexers > Options | **Search All Missing Pause** | Seconds between searches when you use Search All Missing (5 to 3600). |
 | Settings > Indexers > Options | **Automatic Grab Confidence**, **Minimum Seeders**, **Batch Coverage** | How careful automatic grabs are. |
 | Settings > Download Clients | **Torrents: Hardlink or Move** | Keep seeding (hardlink) or take finished torrents out of qBittorrent (move). |

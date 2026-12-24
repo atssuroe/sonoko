@@ -24,6 +24,7 @@ export interface IndexerSettingsModel {
   dubGroups: string[];
   verifyAudioTracks: boolean;
   learnDubGroups: boolean;
+  audioCheckScope: string;
   catchupPause: number;
   researchOnDelete: boolean;
 }

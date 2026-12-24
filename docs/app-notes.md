@@ -468,3 +468,8 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
   at a time): every file on the Wrong Audio list, or `duplicate_moves`' plan. Without the folder, or with a folder the
   container lacks, the job fails before moving anything; when every move fails it fails with the first reason, and a
   partial run completes with the failures counted in its message.
+- **Audio Check Scope.** `audioCheckScope` in the indexer section: `skipExtras` (default), `skipExtrasAndSpecials`
+  or `all`. A file is exempt when every episode it holds has an exempt AniDB type (3 credit, 4 trailer, 5 parody, 6
+  other; plus 2 special); an episode Sonoko has no record of counts as regular. Exempt files are not read by Check
+  Library Files, never listed, never moved, and left out of the hand-off check (a grab of only exempt files is
+  marked `exempt`). It applies to the library clean-up only; the decision engine's audio rule is unchanged.

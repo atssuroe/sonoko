@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Audio Check Scope** (Settings > Indexers > Options): which library files are checked for the wanted audio, listed
+  on Activity > Wrong Audio and moved for it. **Skip openings, endings and other extras** (the default), **Skip
+  extras and specials**, or **Check every file**. Openings and endings are often only in Japanese, so they were
+  listed as wrong audio and could be moved. A file is skipped only when every episode it holds is of a skipped
+  type (AniDB's credit, trailer, parody and other types; specials too with the second choice). Releases are still
+  judged by the audio rule as before.
+
 ## [0.1.14] - 2026-12-24
 
 ### Added

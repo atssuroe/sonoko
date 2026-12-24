@@ -290,6 +290,29 @@ function IndexerOptions({
             />
           </FormRow>
 
+          {/* Sonoko: which files Check Library Files and the hand-off check judge for their audio. */}
+          <FormRow>
+            <FormLabel>{translate('AudioCheckScope')}</FormLabel>
+            <FormInputHelpText text={translate('AudioCheckScopeHelpText')} />
+            <FormInput
+              type={inputTypes.SELECT}
+              name="audioCheckScope"
+              values={[
+                {
+                  key: 'skipExtras',
+                  value: translate('AudioCheckScopeSkipExtras'),
+                },
+                {
+                  key: 'skipExtrasAndSpecials',
+                  value: translate('AudioCheckScopeSkipExtrasAndSpecials'),
+                },
+                { key: 'all', value: translate('AudioCheckScopeAll') },
+              ]}
+              onChange={handleInputChange}
+              {...settings.audioCheckScope}
+            />
+          </FormRow>
+
           {/* Sonoko: Anime Tosho, the one indexer looked up directly, by AniDB anime and episode IDs. */}
           <FormRow>
             <FormLabel>{translate('AnimeToshoEnabled')}</FormLabel>

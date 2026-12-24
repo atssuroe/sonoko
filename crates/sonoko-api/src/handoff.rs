@@ -465,11 +465,18 @@ pub async fn check_imported_audio(state: &AppState, grab: &GrabRow) {
     if rule == sonoko_decision::language::AudioRule::Any || grab.shoko_file_ids.is_empty() {
         return;
     }
+    // Openings, endings and other extras are left out (Settings > Indexers > Options > Audio Check Scope).
+    let exempt = crate::cleanup::exempt_files(state).await;
+    let files: Vec<i64> = grab.shoko_file_ids.iter().copied().filter(|file| !exempt.contains(file)).collect();
+    if files.is_empty() {
+        let _ = state.store.set_grab_audio(grab.id, "exempt", &[]).await;
+        return;
+    }
     let mut tracks: Vec<String> = Vec::new();
     let mut known = false;
     // Each file's own tracks, for Activity > Wrong Audio.
     let mut per_file: Vec<(i64, Vec<String>)> = Vec::new();
-    for file in &grab.shoko_file_ids {
+    for file in &files {
         match shoko.file_media(*file).await {
             Ok(Some(media)) => {
                 if let Some(info) = media.media_info {

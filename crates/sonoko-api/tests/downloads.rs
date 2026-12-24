@@ -1352,12 +1352,20 @@ async fn files_without_the_wanted_audio_are_listed_and_moved_out_for_checking() 
     library_file(&state, 82, &library.join("[B] Kaiju Gakuen - 02 [Dual Audio].mkv"), &[102]).await;
     library_file(&state, 83, &library.join("[C] Kaiju Gakuen - 03.mkv"), &[103]).await;
     library_file(&state, 84, &library.join("[D] Kaiju Gakuen - 04.mkv"), &[104]).await;
+    // 88: the opening (an AniDB credit), Japanese only: exempt by default.
+    let mut tx = state.store.begin().await.unwrap();
+    let opening =
+        EpisodeRow { eid: 150, aid: 1, ep_type: 3, ep_number: 1, title_en: Some("Opening".into()), title_romaji: None, air_date: None };
+    sonoko_store::upsert_episode(&mut tx, &opening).await.unwrap();
+    tx.commit().await.unwrap();
+    library_file(&state, 88, &library.join("[A] Kaiju Gakuen - OP1.mkv"), &[150]).await;
     let shoko = MockServer::start().await;
     for (id, audio) in [
         (81, json!({ "Audio": [{ "LanguageCode": "ja-JP", "Language": "Japanese" }] })),
         (82, json!({ "Audio": [{ "LanguageCode": "en-US", "Language": "None" }, { "LanguageCode": "ja-JP", "Language": "Japanese" }] })),
         (83, Value::Null),
         (84, json!({ "Audio": [{ "LanguageCode": "jpn", "Language": "Japanese" }] })),
+        (88, json!({ "Audio": [{ "LanguageCode": "jpn", "Language": "Japanese" }] })),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/api/v3/File/{id}")))
@@ -1368,6 +1376,7 @@ async fn files_without_the_wanted_audio_are_listed_and_moved_out_for_checking() 
     }
     Mock::given(method("DELETE")).and(path("/api/v3/File/Location/81")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
     Mock::given(method("DELETE")).and(path("/api/v3/File/Location/84")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    Mock::given(method("DELETE")).and(path("/api/v3/File/Location/88")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
     api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
 
     let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
@@ -1434,6 +1443,16 @@ async fn files_without_the_wanted_audio_are_listed_and_moved_out_for_checking() 
     assert_eq!(api(&state, "GET", "/api/v3/wrongaudio", None).await.body, json!([]));
     let health = api(&state, "GET", "/api/v3/health", None).await.body;
     assert!(!health.to_string().contains("AudioLanguage"), "{health}");
+    assert!(library.join("[A] Kaiju Gakuen - OP1.mkv").is_file(), "the opening is exempt, so it stayed");
+
+    // Checking every file: the opening is read, and moves like any other.
+    let mut section = api(&state, "GET", "/api/v3/settings/indexer", None).await.body;
+    section["audioCheckScope"] = json!("all");
+    assert_eq!(api(&state, "PUT", "/api/v3/settings/indexer", Some(section)).await.status, 200);
+    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    let message = done["message"].as_str().unwrap();
+    assert!(message.starts_with("Read the audio of 1 file(s)") && message.contains("moved 1 wrong-audio file(s)"), "{done}");
+    assert!(quarantine.join("Kaiju Gakuen").join("[A] Kaiju Gakuen - OP1.mkv").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
