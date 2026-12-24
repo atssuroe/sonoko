@@ -6,7 +6,7 @@
     <OutputType>Library</OutputType>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version>0.1.13</Version>
+    <Version>0.1.14</Version>
   </PropertyGroup>
 
   <PropertyGroup Label="Plugin">
