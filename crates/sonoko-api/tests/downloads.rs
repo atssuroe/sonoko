@@ -336,9 +336,19 @@ async fn a_usenet_grab_goes_from_search_to_verified() {
     assert_eq!(verified["episodeFile"]["path"], placed.display().to_string());
     assert_eq!(payloads.len(), 2, "only the triggers asked for: {payloads:?}");
 
-    // "Remove completed": the finished job leaves SABnzbd's history.
+    // "Remove completed": the finished job leaves SABnzbd's history, and SABnzbd deletes what is left of it (the
+    // sample): its video file is already in Shoko's folder.
     command(&state, json!({ "name": "ClientPoll" })).await;
     assert!(state.store.grab(grab.id).await.unwrap().unwrap().client_removed);
+    let deletes: Vec<String> = sab
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|request| request.url.query().map(str::to_string))
+        .filter(|query| query.contains("name=delete"))
+        .collect();
+    assert!(!deletes.is_empty() && deletes.iter().all(|query| query.contains("del_files=1")), "{deletes:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -902,7 +912,7 @@ async fn torrents_can_be_moved_instead_of_hardlinked() {
     assert!(Path::new(&placed.placed_paths[0]).exists());
     let deleted =
         qbit.received_requests().await.unwrap().into_iter().find(|request| request.url.path() == "/api/v2/torrents/delete").unwrap();
-    assert!(String::from_utf8_lossy(&deleted.body).contains("deleteFiles=false"), "its data kept for the move");
+    assert!(String::from_utf8_lossy(&deleted.body).contains("deleteFiles=true"), "taken out after the move, with what is left of its data");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1688,5 +1698,180 @@ async fn a_torrent_feed_grab_seeds_to_its_limits_then_moves() {
     assert_eq!(placed.state, "placed", "{placed:?}");
     assert!(placed.client_removed && !finished.exists());
     assert!(Path::new(&placed.placed_paths[0]).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A batch is verified only once Shoko has every file it placed, not on the first one; files Shoko has already moved
+/// out of the drop source are found by their size. Then "Remove completed" has SABnzbd delete the job's leftovers.
+#[tokio::test]
+async fn a_batch_is_verified_once_shoko_has_every_file() {
+    let dir = scratch("batch-verify");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    let sab = MockServer::start().await;
+    let finished = dir.join("downloads/complete/Kaiju.Gakuen.01-03.1080p");
+    let names = ["Kaiju.Gakuen.E01.1080p.mkv", "Kaiju.Gakuen.E02.1080p.mkv", "Kaiju.Gakuen.E03.1080p.mkv"];
+    for (index, name) in names.iter().enumerate() {
+        video(&finished.join(name), 50 + index as u64);
+    }
+    video(&finished.join("sample.mkv"), 5);
+    std::fs::write(finished.join("Kaiju.nfo"), "nfo").unwrap();
+    let history = json!({ "history": { "slots": [{ "nzo_id": "SABnzbd_nzo_batch", "name": "Kaiju.Gakuen.01-03.1080p", "status": "Completed",
+        "bytes": 160_000_000, "storage": finished.display().to_string(), "fail_message": "" }] } });
+    sab_answers(&sab, json!({ "queue": { "slots": [] } }), history).await;
+    let client_id = add_client(&state, "Sabnzbd", &sab, json!({ "apiKey": "k" }), json!({})).await;
+    let row = sonoko_store::GrabRow {
+        franchise_id: Some(series),
+        eids: vec![101, 102, 103],
+        release_title: "Kaiju.Gakuen.01-03.1080p".into(),
+        protocol: "usenet".into(),
+        size: 160_000_000,
+        client_id,
+        client_item_id: Some("SABnzbd_nzo_batch".into()),
+        trigger: "manual".into(),
+        ..Default::default()
+    };
+    let id = state.store.insert_grab(&row).await.unwrap();
+    state.store.set_grab_state(id, "downloading", None).await.unwrap();
+
+    // Finished: every video file moves to the drop source, with its size kept.
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let mut grab = state.store.grab(id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if grab.state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        grab = state.store.grab(id).await.unwrap().unwrap();
+    }
+    assert_eq!(grab.state, "placed", "{grab:?}");
+    assert_eq!(grab.placed_paths.len(), 3);
+    let mb = |n: i64| n * 1024 * 1024;
+    assert_eq!(grab.placed_sizes, vec![mb(50), mb(51), mb(52)]);
+    assert!(finished.join("sample.mkv").exists(), "leftovers stay until the job is cleaned up");
+
+    // Shoko has hashed and linked the first file only: the grab waits for the rest.
+    let shoko_file = |id: i64, path: &str, size: i64, eid: i64| FileRow {
+        shoko_file_id: id,
+        size,
+        release_group: None,
+        group: None,
+        crc32: None,
+        version: Some(1),
+        locations: vec![LocationRow { location_id: id, managed_folder_id: 1, relative_path: "x.mkv".into(), path: path.into() }],
+        episodes: vec![FileEpisodeRow { eid, aid: 1, percent: 100, shoko_episode_id: Some(eid) }],
+    };
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::upsert_file(&mut tx, &shoko_file(601, &grab.placed_paths[0], mb(50), 101)).await.unwrap();
+    tx.commit().await.unwrap();
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let waiting = state.store.grab(id).await.unwrap().unwrap();
+    assert_eq!((waiting.state.as_str(), waiting.shoko_file_ids.clone()), ("hashing", vec![601]));
+
+    // Shoko finishes the other two and moves them to the series' folder before Sonoko sees them at the drop path.
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::upsert_file(&mut tx, &shoko_file(602, "/library/Kaiju Gakuen/Kaiju Gakuen - 02.mkv", mb(51), 102)).await.unwrap();
+    sonoko_store::upsert_file(&mut tx, &shoko_file(603, "/library/Kaiju Gakuen/Kaiju Gakuen - 03.mkv", mb(52), 103)).await.unwrap();
+    tx.commit().await.unwrap();
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let verified = state.store.grab(id).await.unwrap().unwrap();
+    assert_eq!((verified.state.as_str(), verified.shoko_file_ids.clone()), ("verified", vec![601, 602, 603]));
+    for eid in [101, 102, 103] {
+        assert_ne!(episode_status(&state, series, eid).await, "missing", "episode {eid}");
+    }
+
+    // "Remove completed": SABnzbd deletes the job with what is left of it.
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    assert!(state.store.grab(id).await.unwrap().unwrap().client_removed);
+    let deletes: Vec<String> = sab
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|request| request.url.query().map(str::to_string))
+        .filter(|query| query.contains("name=delete"))
+        .collect();
+    assert!(deletes.iter().any(|query| query.contains("mode=history") && query.contains("del_files=1")), "{deletes:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A torrent already finished when Sonoko first sees its file list keeps every file: choosing files then would only
+/// leave the others behind in the download folder.
+#[tokio::test]
+async fn a_finished_torrent_hands_off_every_video_file() {
+    let dir = scratch("finished-torrent");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _prowlarr = prowlarr(&state).await;
+    let qbit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    for route in ["/api/v2/torrents/add", "/api/v2/torrents/filePrio", "/api/v2/torrents/delete"] {
+        Mock::given(method("POST")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_string("Ok.")).mount(&qbit).await;
+    }
+    add_client(&state, "QBittorrent", &qbit, json!({ "password": "pw" }), json!({ "username": "admin" })).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = found
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|release| release["release"]["title"].as_str().unwrap().starts_with("[SubsPlease]"))
+        .unwrap()
+        .clone();
+    let grabbed =
+        api(&state, "POST", "/api/v3/release", Some(json!({ "guid": release["guid"], "indexerId": release["release"]["indexerId"] })))
+            .await;
+    assert_eq!(grabbed.status, 200, "{}", grabbed.body);
+    let hash = grabbed.body["downloadClientId"].as_str().unwrap().to_string();
+    let base = dir.join("downloads/Kaiju");
+    let names = [
+        "[SubsPlease] Kaiju Gakuen - 04 (1080p).mkv",
+        "[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv",
+        "[SubsPlease] Kaiju Gakuen - 06 (1080p).mkv",
+    ];
+    let files: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(
+            |(index, name)| json!({ "index": index, "name": format!("Kaiju/{name}"), "size": 700_000_000, "progress": 1.0, "priority": 1 }),
+        )
+        .collect();
+    for name in names {
+        video(&base.join(name), 45);
+    }
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/files"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(files))
+        .mount(&qbit)
+        .await;
+    let torrents = json!([{ "hash": hash, "name": "Kaiju", "state": "stalledUP", "progress": 1.0, "eta": 8640000, "size": 2100000000u64, "amount_left": 0,
+        "content_path": base.display().to_string(), "num_seeds": 9, "category": "sonoko" }]);
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(torrents))
+        .mount(&qbit)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    settle(&state).await;
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    let mut placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if placed.state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    }
+    assert_eq!(placed.state, "placed", "{placed:?}");
+    assert_eq!(placed.placed_paths.len(), 3, "{:?}", placed.placed_paths);
+    let requests = qbit.received_requests().await.unwrap();
+    assert!(!requests.iter().any(|request| request.url.path() == "/api/v2/torrents/filePrio"), "no files left out");
+    // Hardlinked: the torrent keeps its files and stays in the client to seed.
+    assert!(!requests.iter().any(|request| request.url.path() == "/api/v2/torrents/delete"));
+    assert!(names.iter().all(|name| base.join(name).exists()));
     let _ = std::fs::remove_dir_all(&dir);
 }

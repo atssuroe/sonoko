@@ -285,27 +285,17 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
             return fail(state, grab, &reason).await;
         }
     }
-    // Torrents are hardlinked so they keep seeding, unless the setting says to move them. Moved, a torrent first
-    // leaves its client (its data kept), so the client does not report its files missing.
+    // Torrents are hardlinked so they keep seeding, unless the setting says to move them. A moved torrent leaves its
+    // client once every file is in Shoko's folder (below), not before: a hand-off stopped half way keeps it there.
     let keep_source = grab.protocol == "torrent" && !settings.move_torrents;
-    if grab.protocol == "torrent"
-        && settings.move_torrents
-        && !grab.client_removed
-        && let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?)
-    {
-        let client = crate::grab::client_for(state, &row).await?;
-        if let Err(error) = client.remove(item, false).await {
-            return blocked(state, grab, &format!("Could not take the torrent out of {} before moving it: {error}", row.name)).await;
-        }
-        state.store.set_grab_client_removed(grab.id).await?;
-    }
     let mut placed = Vec::new();
+    let mut sizes = Vec::new();
     let mut how = "moved";
     let root = to_local(&maps, "shoko", None, &folder.path);
     for file in &files {
         let destination = directory.join(file.file_name().unwrap_or_default());
         let (source, target_path, folder_path, root) = (file.clone(), destination.clone(), directory.clone(), root.clone());
-        let done = tokio::task::spawn_blocking(move || -> std::io::Result<&'static str> {
+        let done = tokio::task::spawn_blocking(move || -> std::io::Result<(&'static str, u64)> {
             std::fs::create_dir_all(&folder_path)?;
             // Bible, "Security": every write is resolved and checked to sit inside a Shoko managed folder.
             if !inside(&root, &folder_path)? {
@@ -315,19 +305,30 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
                     root.display()
                 )));
             }
-            transfer(&source, &target_path, keep_source)
+            let how = transfer(&source, &target_path, keep_source)?;
+            Ok((how, std::fs::metadata(&target_path)?.len()))
         })
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
         match done {
-            Ok(done) => how = done,
+            Ok((done, size)) => {
+                how = done;
+                sizes.push(i64::try_from(size).unwrap_or(i64::MAX));
+            }
             Err(error) => {
                 return blocked(state, grab, &format!("Could not place {} in {}: {error}", file.display(), directory.display())).await;
             }
         }
+        if how == "copied" {
+            tracing::warn!(grab = grab.id, file = %file.display(), "a hardlink was not possible, so the file was copied: it now takes twice the space");
+        }
         placed.push(to_shoko(&maps, &destination));
     }
-    state.store.set_grab_placed(grab.id, folder.id, &placed).await?;
+    if grab.protocol == "torrent" && settings.move_torrents && !grab.client_removed {
+        remove_moved_torrent(state, grab, &files).await?;
+    }
+    state.store.set_grab_placed(grab.id, folder.id, &placed, &sizes).await?;
+    tracing::info!(grab = grab.id, release = %grab.release_title, files = placed.len(), how, folder = %folder.name, "placed a finished download in Shoko's folder");
     state.events.publish(Event::HandoffPlaced { grab: GrabRef::from(grab), folder: folder.name.clone(), paths: placed.clone() });
     let mut notified = 0;
     if let Some(shoko) = state.shoko.client() {
@@ -349,11 +350,31 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     Ok(format!("Placed {} file(s) in {} ({how}); Shoko notified of {notified}", placed.len(), folder.name))
 }
 
+/// A moved torrent (Move, or Seed, then move) leaves its client once its video files are in Shoko's folder, with its
+/// data: what is still in the download folder by then is only what was not handed off (samples, extras, files left
+/// out of the download). The client deletes it, so Sonoko writes nothing outside a managed folder. If a handed-off
+/// file is somehow still there, the data is kept. A client that does not answer leaves the torrent in place.
+async fn remove_moved_torrent(state: &AppState, grab: &GrabRow, files: &[PathBuf]) -> Result<(), ApiError> {
+    let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?) else {
+        return Ok(());
+    };
+    let still_there = files.iter().any(|file| file.exists());
+    let client = crate::grab::client_for(state, &row).await?;
+    match client.remove(item, !still_there).await {
+        Ok(()) => state.store.set_grab_client_removed(grab.id).await?,
+        Err(error) => tracing::warn!(%error, grab = grab.id, client = %row.name, "could not take a moved torrent out of its client"),
+    }
+    Ok(())
+}
+
 /// A hand-off stopped by Sonoko's setup (path maps, folder permissions), not by the release: the download stays in
 /// its client, is not blocklisted and is not searched again. The poll tries the hand-off again until it works or the
 /// download is removed from the queue.
 async fn blocked(state: &AppState, grab: &GrabRow, reason: &str) -> Result<String, ApiError> {
     let first = grab.state != "import_blocked";
+    if first {
+        tracing::warn!(grab = grab.id, release = %grab.release_title, reason, "a finished download is waiting to be handed to Shoko");
+    }
     state.store.set_grab_state(grab.id, "import_blocked", Some(reason)).await?;
     if first {
         history(
@@ -369,64 +390,110 @@ async fn blocked(state: &AppState, grab: &GrabRow, reason: &str) -> Result<Strin
 }
 
 async fn fail(state: &AppState, grab: &GrabRow, reason: &str) -> Result<String, ApiError> {
+    tracing::warn!(grab = grab.id, release = %grab.release_title, reason, "a finished download failed its hand-off");
     crate::queue::fail_grab(state, grab, reason).await?;
     Ok(format!("Failed: {reason}"))
 }
 
 // ── Verification ────────────────────────────────────────────────────────────
 
-/// Follows placed grabs through Shoko: hashing once Shoko has the file, verified once it links it to the grab's
-/// episodes (or `verified_other` to others), unrecognized after the timeout.
-pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, ApiError> {
-    let settings = settings(state).await?;
-    let mut files: Vec<i64> = grab.shoko_file_ids.clone();
-    if files.is_empty() {
-        files = state.store.files_at_paths(&grab.placed_paths).await?.into_iter().map(|(file, _, _)| file).collect();
-    }
-    if files.is_empty() && grab.placed_paths.len() == 1 && grab.size > 0 {
-        // Shoko may already have moved it: a file of the grab's size seen since it was placed.
-        if let Some(placed_at) = &grab.placed_at {
-            let candidates = state.store.files_by_size_since(grab.size, placed_at).await?;
-            if candidates.len() == 1 {
-                files = candidates;
+/// The Shoko files of a placed grab: each placed path found at its path or, once Shoko has moved the file out of the
+/// drop source, by its size (a file of that size seen since it was placed, and not taken by another path). Files found
+/// on earlier polls are kept. Answers the files and whether every placed file is accounted for.
+async fn placed_files(state: &AppState, grab: &GrabRow) -> Result<(Vec<i64>, bool), ApiError> {
+    let known: BTreeSet<i64> = grab.shoko_file_ids.iter().copied().collect();
+    let sizes: Vec<i64> = if grab.placed_sizes.len() == grab.placed_paths.len() {
+        grab.placed_sizes.clone()
+    } else if grab.placed_paths.len() == 1 {
+        // Placed before sizes were kept: the release's size is the file's.
+        vec![grab.size]
+    } else {
+        vec![0; grab.placed_paths.len()]
+    };
+    let mut taken: BTreeSet<i64> = BTreeSet::new();
+    let mut missing = 0usize;
+    for (path, size) in grab.placed_paths.iter().zip(sizes) {
+        let at_path = state.store.files_at_paths(std::slice::from_ref(path)).await?;
+        if let Some((file, _, _)) = at_path.into_iter().find(|(file, _, _)| !taken.contains(file)) {
+            taken.insert(file);
+            continue;
+        }
+        if size > 0
+            && let Some(placed_at) = grab.placed_at.as_deref()
+        {
+            let candidates: Vec<i64> =
+                state.store.files_by_size_since(size, placed_at).await?.into_iter().filter(|file| !taken.contains(file)).collect();
+            let ours: Vec<i64> = candidates.iter().copied().filter(|file| known.contains(file)).collect();
+            let pick = match (candidates.as_slice(), ours.as_slice()) {
+                ([only], _) | (_, [only]) => Some(*only),
+                _ => None,
+            };
+            if let Some(file) = pick {
+                taken.insert(file);
+                continue;
             }
         }
+        missing += 1;
     }
+    // A file found on an earlier poll still counts for a path this poll could not place.
+    let earlier = known.difference(&taken).count();
+    let mut files: Vec<i64> = known.union(&taken).copied().collect();
     files.sort_unstable();
-    files.dedup();
+    Ok((files, missing <= earlier))
+}
+
+/// Follows placed grabs through Shoko: hashing once Shoko has a file, verified once it has every placed file and has
+/// linked each to AniDB episodes (or `verified_other` to others), unrecognized after the timeout with none linked. A
+/// batch is not verified on its first file: until the timeout, it waits for the rest. At the timeout, what Shoko has
+/// linked by then is verified and the episodes it has not go back to missing.
+pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, ApiError> {
+    let settings = settings(state).await?;
+    let (files, all_found) = placed_files(state, grab).await?;
     if !files.is_empty() && files != grab.shoko_file_ids {
         state.store.set_grab_shoko_files(grab.id, &files).await?;
     }
     let links = state.store.file_episode_links(&files).await?;
-    if links.is_empty() {
+    let linked_files: BTreeSet<i64> = links.iter().map(|(file, _)| *file).collect();
+    let complete = all_found && !files.is_empty() && files.iter().all(|file| linked_files.contains(file));
+    let since = grab.placed_at.as_deref().and_then(|at| at.parse::<jiff::Timestamp>().ok());
+    let waited = since.map_or(0, |since| (jiff::Timestamp::now().as_second() - since.as_second()) / 60);
+    let timed_out = waited >= settings.identify_timeout_minutes;
+    if !complete && !timed_out {
         if !files.is_empty() && grab.state == "placed" {
             state.store.set_grab_state(grab.id, "hashing", None).await?;
-            return Ok(Some("Shoko has the file and is identifying it".into()));
-        }
-        let since = grab.placed_at.as_deref().and_then(|at| at.parse::<jiff::Timestamp>().ok());
-        let waited = since.map_or(0, |since| (jiff::Timestamp::now().as_second() - since.as_second()) / 60);
-        if waited >= settings.identify_timeout_minutes {
-            let reason =
-                format!("Shoko did not identify it within {} min. AniDB may still be catching up", settings.identify_timeout_minutes);
-            state.store.set_grab_state(grab.id, "unrecognized", Some(&reason)).await?;
-            state.events.publish(Event::HandoffUnrecognized { grab: GrabRef::from(grab), reason: reason.clone() });
-            history(
-                state,
-                "unrecognized",
-                grab.franchise_id,
-                &grab.eids,
-                json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "reason": reason }),
-            )
-            .await;
-            return Ok(Some(reason));
+            return Ok(Some(if grab.placed_paths.len() > 1 {
+                format!(
+                    "Shoko has {} of {} file(s) and is identifying them",
+                    files.len().min(grab.placed_paths.len()),
+                    grab.placed_paths.len()
+                )
+            } else {
+                "Shoko has the file and is identifying it".into()
+            }));
         }
         return Ok(None);
+    }
+    if links.is_empty() {
+        let reason = format!("Shoko did not identify it within {} min. AniDB may still be catching up", settings.identify_timeout_minutes);
+        state.store.set_grab_state(grab.id, "unrecognized", Some(&reason)).await?;
+        state.events.publish(Event::HandoffUnrecognized { grab: GrabRef::from(grab), reason: reason.clone() });
+        tracing::warn!(grab = grab.id, release = %grab.release_title, "Shoko did not identify a placed download in time");
+        history(
+            state,
+            "unrecognized",
+            grab.franchise_id,
+            &grab.eids,
+            json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "reason": reason }),
+        )
+        .await;
+        return Ok(Some(reason));
     }
     let linked: BTreeSet<i64> = links.iter().map(|(_, eid)| *eid).collect();
     let expected: BTreeSet<i64> = grab.eids.iter().copied().collect();
     let other: Vec<i64> = linked.difference(&expected).copied().collect();
     let state_name = if other.is_empty() { "verified" } else { "verified_other" };
     state.store.set_grab_state(grab.id, state_name, None).await?;
+    tracing::info!(grab = grab.id, release = %grab.release_title, files = files.len(), episodes = linked.len(), complete, "Shoko identified a placed download");
     state.events.publish(Event::HandoffVerified { grab: GrabRef::from(grab), shoko_file_ids: files.clone(), other_eids: other.clone() });
     // Episodes the grab targeted but Shoko did not link go back to missing; the linked ones are `have` once the
     // mirror's status refresh runs.
@@ -440,7 +507,8 @@ pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, 
         if other.is_empty() { "importVerified" } else { "importOtherEpisodes" },
         grab.franchise_id,
         &grab.eids,
-        json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "shokoFileIds": files, "linkedEids": linked, "otherEids": other }),
+        json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "shokoFileIds": files, "linkedEids": linked, "otherEids": other,
+            "placedFiles": grab.placed_paths.len(), "complete": complete }),
     )
     .await;
     if settings.remove_replaced_files && other.is_empty() {
