@@ -202,7 +202,7 @@ pub struct SeriesResource {
     pub waiting_for: Option<Vec<sonoko_library::Waiting>>,
 }
 
-fn year_of(date: Option<&str>) -> Option<i64> {
+pub(crate) fn year_of(date: Option<&str>) -> Option<i64> {
     date.and_then(|date| date.get(..4)).and_then(|year| year.parse().ok())
 }
 
@@ -888,7 +888,7 @@ pub struct EpisodeResource {
     pub shoko_episode_id: Option<i64>,
 }
 
-fn episode_type(ep_type: i64) -> &'static str {
+pub(crate) fn episode_type(ep_type: i64) -> &'static str {
     match ep_type {
         1 => "regular",
         2 => "special",

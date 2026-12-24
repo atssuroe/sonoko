@@ -6,6 +6,7 @@ import History from 'Activity/History/History';
 import Queue from 'Activity/Queue/Queue';
 import WrongAudio from 'Activity/WrongAudio/WrongAudio';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
+import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
 import SeriesIndex from 'Series/Index/SeriesIndex';
@@ -24,7 +25,7 @@ import Backups from 'System/Backup/Backups';
 import Status from 'System/Status/Status';
 import Tasks from 'System/Tasks/Tasks';
 
-// Sonoko serves the pages it has a job for. Sonarr's other pages (calendar, wanted, library import,
+// Sonoko serves the pages it has a job for. Sonarr's other pages (wanted, library import,
 // media management, import lists, updates, logs) stay in the tree, unrouted, to keep merges from upstream
 // simple. Sonoko: Profiles, Quality, Custom Formats, Download Clients, Tasks and Backups came back with M2; Activity
 // with M4; Connect (webhook and Discord) after it.
@@ -52,6 +53,12 @@ export function appRouteElements() {
       />
 
       <Route path="/series/:titleSlug" element={<SeriesDetailsPage />} />
+
+      {/*
+        Calendar: the franchises' episodes by release date (Sonoko: AniDB, Shoko or AnimeSchedule.net).
+      */}
+
+      <Route path="/calendar" element={<CalendarPage />} />
 
       {/*
         Activity (M4). Duplicates and Wrong Audio are Sonoko's own pages.

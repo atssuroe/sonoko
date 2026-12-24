@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Seasonal anime on Add New.** A **Subbed / Dubbed** switch and a season list sit above the search bar, and below it
+  a grid of the season's posters from [AnimeSchedule.net](https://animeschedule.net). Select one to add it. Anime
+  already in your library are left out: those in a franchise, in Shoko's collection, or related by AniDB to an anime
+  in a franchise. **Dubbed** shows only anime with an English dub. It needs an AnimeSchedule.net application token
+  (Settings > General > AnimeSchedule.net).
+- **The calendar** (sidebar > Calendar): your franchises' episodes by week, month, day, forecast or agenda. Franchises
+  whose audio rule is English follow AnimeSchedule.net's dub release times. The others take subbed times from
+  Shoko's airing calendar or AnimeSchedule.net (**Subbed Episode Times**), and fall back to the AniDB air date.
+- `SONOKO_ANIMESCHEDULE_URL` points Sonoko at another address for AnimeSchedule.net's API (for a relay or a test
+  stand-in).
+
 ## [0.1.16] - 2026-12-24
 
 ### Changed

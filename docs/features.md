@@ -21,6 +21,7 @@ Defaults are given where they matter. "Automatic search" means a search Sonoko s
 - [Settings > UI](#settings--ui)
 - [A franchise's Edit window](#a-franchises-edit-window)
 - [System > Tasks](#system--tasks)
+- [Add New and the Calendar](#add-new-and-the-calendar)
 - [Buttons that start work](#buttons-that-start-work)
 
 ## Settings > Shoko
@@ -286,6 +287,17 @@ each tag and what uses it; unused tags can be deleted. Tags are added to franchi
 Importing copies tags, quality definitions, custom formats, quality, release and delay profiles, and qBittorrent and
 SABnzbd clients. Series are not copied: franchises come from Shoko. Running it again updates what it copied.
 
+### AnimeSchedule.net
+
+[AnimeSchedule.net](https://animeschedule.net) supplies **Add New**'s seasonal anime and the calendar's English dub
+release times. It needs an application token: sign in there, create an application on the API tab of your account
+settings (any redirect address will do; Sonoko does not use it), and copy its application token.
+
+| Setting | Effect |
+| --- | --- |
+| **Application Token** | AnimeSchedule.net's application token. Kept encrypted, and shown as dots once saved. Without it, Add New shows no seasonal anime and the calendar uses AniDB air dates for every franchise. Saving it empty removes it. |
+| **Subbed Episode Times** | Where the calendar takes subbed episodes' release times from: **Shoko's airing calendar** (the default; the times of the airing schedules Shoko knows) or **AnimeSchedule.net** (its English sub release times, or the Japanese airing when there is no separate sub). Franchises whose audio rule is English always use AnimeSchedule.net's dub times. An episode the chosen source does not list keeps its AniDB air date, shown as **Date only**. |
+
 ## Settings > UI
 
 | Setting | Effect |
@@ -335,12 +347,25 @@ Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs t
 | **Re-search Deleted Episodes** | Every 5 minutes | Searches again for episodes whose files were deleted (if Re-search on Delete is on). Can be switched off. |
 | **Check Library Files** | Every 6 hours | Reads the audio tracks of files in franchises with an audio rule (except those Audio Check Scope skips), then moves wrong-audio files and extra duplicates if the automatic moves are on. Can be switched off. |
 
+## Add New and the Calendar
+
+These are pages, not settings, but their choices change what they show.
+
+| Where | Choice | Effect |
+| --- | --- | --- |
+| Series > Add New | **Subbed** / **Dubbed** | **Subbed** lists every anime of the season; **Dubbed** only those with an English dub, with the dub's first date. Until you pick one, it follows the library's audio rule (Settings > Indexers > Options): **Dubbed** when that is English. The browser remembers your pick. |
+| Series > Add New | Season | The season shown: the next one, the current one, or one of the two years before. The current season is the default. |
+| Series > Add New | A poster | Opens the usual add window for that anime. Anime already in your library are not listed: those in a franchise, those in Shoko's collection, and those AniDB lists as directly related to an anime in a franchise (a new sequel appears on the franchise's page instead). Searching by title or AniDB ID hides the posters while the search is shown. Season lists are kept for six hours. |
+| Calendar | Week, month, day, forecast, agenda | Your franchises' episodes by release date. English-audio franchises show the dub's release (marked **Dub**) and leave out episodes with no dub date; the others show the time from **Subbed Episode Times**, or the AniDB date. **Filter** includes unmonitored franchises and episodes, specials, or only some tags. |
+
 ## Buttons that start work
 
 | Where | Button | Effect |
 | --- | --- | --- |
 | A franchise's page | **Search Monitored** | Searches for every monitored missing episode of the franchise. |
 | An episode or entry | **Search** / the person icon | Automatic search, or interactive search to pick a release yourself. |
+| Calendar | **Search for Missing** | Searches for the missing episodes shown in the calendar's range that have already aired. |
+| Calendar | **RSS Sync** | Reads the indexers' newest releases now. |
 | Series page | **Search All Missing** | Works through every monitored missing episode in the library, one search at a time with the pause from Settings > Indexers > Options. Needs Anime Tosho with automatic search on, or an indexer with automatic search on. Press again to stop. |
 | Activity > Queue | Remove, map, choose files | Remove a download (and optionally blocklist it), match an unknown download to episodes, or pick which files of a torrent to download. |
 | Activity > Wrong Audio | **Keep**, **Move**, **Delete**, **Move All** | Keep a file off the list, move one or every file into the Wrong Audio Folder, or delete one through Shoko. |

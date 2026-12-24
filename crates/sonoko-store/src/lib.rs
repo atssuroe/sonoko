@@ -11,6 +11,7 @@ mod library;
 mod mirror;
 mod notifications;
 mod profiles;
+mod schedule;
 mod search;
 mod secret;
 mod settings;

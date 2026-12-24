@@ -398,3 +398,50 @@ mod tests {
         assert_eq!(info.audio_languages(), ["english", "japanese", "french", "unknown"]);
     }
 }
+
+// ── Airing calendar (`GET /api/v3/AiringSchedule/Calendar`) ────────────────
+
+/// One day of Shoko's airing calendar.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AiringCalendarDay {
+    #[serde(default)]
+    pub episodes: Vec<AiringCalendarEpisode>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AiringCalendarEpisode {
+    /// The preferred airing of the episode that day.
+    pub lead: AiringCalendarEntry,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AiringCalendarEntry {
+    /// When it airs, with an offset in the requested time zone.
+    pub time: String,
+    #[serde(default)]
+    pub is_all_day: bool,
+    pub airing: EpisodeAiring,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct EpisodeAiring {
+    #[serde(default)]
+    pub is_date_only: bool,
+    #[serde(default)]
+    pub is_estimated: bool,
+    #[serde(rename = "IDs", default)]
+    pub ids: AiringIds,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AiringIds {
+    #[serde(default)]
+    pub anidb_episode: Option<i64>,
+    #[serde(default)]
+    pub anidb_anime: Option<i64>,
+}

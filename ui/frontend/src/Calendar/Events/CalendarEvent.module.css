@@ -212,3 +212,15 @@
     }
   }
 }
+
+/* Sonoko: the English dub's release. */
+.dubBadge {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--paperWarm);
+  color: var(--inkSoft);
+  font-weight: 600;
+  font-size: 10px;
+  line-height: 16px;
+}

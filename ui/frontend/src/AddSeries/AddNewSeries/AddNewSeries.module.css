@@ -1,3 +1,10 @@
+.seasonBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 .searchSticky {
   position: sticky;
   top: 0;

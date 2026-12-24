@@ -17,9 +17,8 @@ import SeriesPoster from 'Series/SeriesPoster';
 import { useSingleSeries } from 'Series/useSeries';
 import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
 import formatDateTime from 'Utilities/Date/formatDateTime';
-import formatTime from 'Utilities/Date/formatTime';
-import padNumber from 'Utilities/Number/padNumber';
 import translate from 'Utilities/String/translate';
+import { airTimeLabel, episodeLabel } from '../sonokoCalendar';
 import styles from './AgendaEvent.module.css';
 
 interface AgendaEventProps {
@@ -36,6 +35,11 @@ interface AgendaEventProps {
   finaleType?: string;
   hasFile: boolean;
   grabbed?: boolean;
+  // Sonoko
+  seasonTitle?: string;
+  episodeType?: string;
+  airTimeKnown?: boolean;
+  dub?: boolean;
 }
 
 function AgendaEvent(props: AgendaEventProps) {
@@ -46,13 +50,16 @@ function AgendaEvent(props: AgendaEventProps) {
     title,
     seasonNumber,
     episodeNumber,
-    absoluteEpisodeNumber,
     airDateUtc,
     monitored,
     unverifiedSceneNumbering,
     finaleType,
     hasFile,
     grabbed,
+    seasonTitle,
+    episodeType,
+    airTimeKnown,
+    dub,
   } = props;
 
   const series = useSingleSeries(seriesId)!;
@@ -81,11 +88,11 @@ function AgendaEvent(props: AgendaEventProps) {
     endTime,
     isMonitored
   );
-  const missingAbsoluteNumber =
-    series.seriesType === 'anime' && seasonNumber > 0 && !absoluteEpisodeNumber;
+  // Sonoko: AniDB numbers episodes per anime, so there is no absolute number to miss.
+  const missingAbsoluteNumber = false;
   const eventLabel = translate('CalendarOpenEpisodeDetails', {
     series: series.title,
-    episode: `${seasonNumber}x${padNumber(episodeNumber, 2)}`,
+    episode: episodeLabel(seasonTitle, episodeNumber),
     title,
     airDate: formatDateTime(airDateUtc, longDateFormat, timeFormat),
     status: getCalendarStatusLabel(statusStyle),
@@ -120,22 +127,15 @@ function AgendaEvent(props: AgendaEventProps) {
       <div className={styles.overlay}>
         <div className={classNames(styles.eventWrapper, styles[statusStyle])}>
           <div className={styles.time}>
-            {formatTime(airDateUtc, timeFormat)} -{' '}
-            {formatTime(endTime.toISOString(), timeFormat, {
-              includeMinuteZero: true,
-            })}
+            {airTimeLabel(airDateUtc, airTimeKnown, timeFormat)}
+            {dub ? ` · ${translate('Dub')}` : null}
           </div>
 
           <div className={styles.seriesTitle}>{series.title}</div>
 
           {showEpisodeInformation ? (
             <div className={styles.seasonEpisodeNumber}>
-              {seasonNumber}x{padNumber(episodeNumber, 2)}
-              {series.seriesType === 'anime' && absoluteEpisodeNumber && (
-                <span className={styles.absoluteEpisodeNumber}>
-                  ({absoluteEpisodeNumber})
-                </span>
-              )}
+              {episodeLabel(seasonTitle, episodeNumber)}
               <div className={styles.episodeSeparator}> - </div>
             </div>
           ) : null}
@@ -213,7 +213,7 @@ function AgendaEvent(props: AgendaEventProps) {
             />
           ) : null}
 
-          {showSpecialIcon && (episodeNumber === 0 || seasonNumber === 0) ? (
+          {showSpecialIcon && episodeType === 'special' ? (
             <Icon
               className={styles.statusIcon}
               name={icons.SPECIAL}

@@ -119,6 +119,9 @@ Sonoko never renames your files or decides where they live in your library. That
   split it off into its own franchise, pull one in, put it on or off the main line, or rename the franchise. Your
   changes are kept.
 - **Add New.** Before you add an anime, Sonoko shows which franchise it would join.
+- **This season's anime.** Add New also shows a grid of the season's posters, subbed or dubbed, from
+  AnimeSchedule.net. Pick another season from the list. Anything already in your library, or related to a franchise
+  you have, is left out. Select a poster to add it.
 - **Monitoring.** Choose which franchises, seasons and episodes you want. Choose whether new seasons and movies are
   watched for automatically when AniDB adds them.
 - **What you have and what you're missing.** Each franchise, season and episode shows what you have, what is
@@ -191,6 +194,9 @@ Sonoko never renames your files or decides where they live in your library. That
 ### Keeping track
 
 - **Queue, History and Blocklist** pages, like Sonarr's.
+- **Calendar.** Your franchises' upcoming and recent episodes by week, month or agenda. Franchises you want in
+  English show the dub's release time. The others show subbed times from Shoko or AnimeSchedule.net, or the AniDB
+  air date.
 - **Health checks** warn you when something needs attention: Shoko can't be reached, a folder is missing, files lack
   the wanted audio, and so on.
 - **Notifications** by webhook or Discord when something is grabbed, downloaded or fails, when you need to step in,
@@ -219,6 +225,7 @@ Sonoko never renames your files or decides where they live in your library. That
 | **Prowlarr**, **Anime Tosho**, or both | Finding releases | Anime Tosho needs no account. It just has to be reachable at `feed.animetosho.net`. |
 | **qBittorrent** or **SABnzbd** | Downloading | Tested with qBittorrent 4.6 and 5.3, and SABnzbd 4.2 and 5.2. |
 | **Shared folders** | Moving files around | Sonoko must see the downloader's finished downloads and Shoko's drop folder. |
+| **An AnimeSchedule.net token** (optional) | Seasonal anime on Add New, and dub dates on the calendar | Free. Create an application on the API tab of your AnimeSchedule.net account settings and paste its token in Settings > General. |
 
 The Sonoko plugin is strongly recommended. Without it, Sonoko asks Shoko about related anime one at a time, so
 franchises fill in slowly. The audio checks need Shoko to have read your files' media info, which it does on its
@@ -424,6 +431,7 @@ The most useful settings are below. [docs/features.md](docs/features.md) explain
 | Settings > Download Clients | **Remove Replaced Files** | Delete the old file through Shoko after an upgrade arrives. |
 | Settings > Download Clients | **Library Clean-up** | The check folders, and whether files move there automatically. |
 | Settings > General | **Import from Sonarr** | Copy your Sonarr settings in one step. |
+| Settings > General | **AnimeSchedule.net** | The token for Add New's seasonal anime and the calendar's dub dates, and where subbed episode times come from. |
 | Settings > Connect | **Notifications** | Webhook or Discord. |
 | System > Tasks | **Enabled** | Switch scheduled jobs on or off: Missing Episode Search (off at first), RSS Sync, Re-search Deleted Episodes, Backup and Check Library Files. |
 

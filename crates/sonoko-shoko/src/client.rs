@@ -253,6 +253,23 @@ impl ShokoClient {
         Ok(page.list)
     }
 
+    /// `GET /api/v3/AiringSchedule/Calendar`: the original and subtitled airings between two times (RFC 3339), one per
+    /// episode, by UTC day, for every anime Shoko knows (in the collection or not). Date-only AniDB entries are left
+    /// out: Sonoko has those dates itself.
+    pub async fn airing_calendar(&self, from: &str, to: &str) -> Result<Vec<crate::models::AiringCalendarDay>, ShokoError> {
+        let query = [
+            ("from", from.to_string()),
+            ("to", to.to_string()),
+            ("timeZone", "UTC".into()),
+            ("everyChannel", "false".into()),
+            ("kind", "Original,Subtitled".into()),
+            ("inCollection", "true".into()),
+            ("includeDateOnly", "false".into()),
+            ("preferredOnly", "true".into()),
+        ];
+        self.get("api/v3/AiringSchedule/Calendar", &query).await
+    }
+
     /// `POST /api/plugin/sonoko/v1/fetch?aid=`: asks the companion plugin to fetch an anime from AniDB, within Shoko's
     /// own rate limits. Answers `false` when the plugin is not installed.
     pub async fn plugin_fetch(&self, aid: i64) -> Result<bool, ShokoError> {

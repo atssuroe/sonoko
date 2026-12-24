@@ -1,4 +1,4 @@
-// Sonoko: Settings > General: the API key, and the one-time settings import from Sonarr (bible, "Importing settings
+// Sonoko: Settings > General: the API key, AnimeSchedule.net, and the one-time settings import from Sonarr (bible, "Importing settings
 // from Sonarr"). Sonarr's own General page (host, proxy, updates, ...) has nothing for Sonoko to set.
 import { useMutation } from '@tanstack/react-query';
 import React, { useCallback, useState } from 'react';
@@ -20,6 +20,7 @@ import { FileInputChanged, InputChanged } from 'typings/inputs';
 import { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
+import ScheduleSettings from './ScheduleSettings';
 import SecuritySettings from './SecuritySettings';
 import styles from './GeneralSettings.module.css';
 
@@ -127,6 +128,8 @@ function GeneralSettings() {
           />
 
           <SecuritySettings />
+
+          <ScheduleSettings />
 
           <FieldSet legend={translate('ImportFromSonarr')}>
             <Alert kind={kinds.INFO}>{translate('ImportFromSonarrInfo')}</Alert>

@@ -18,9 +18,9 @@ import { icons, kinds } from 'Helpers/Props';
 import { useSingleSeries } from 'Series/useSeries';
 import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
 import { CalendarItem } from 'typings/Calendar';
-import formatTime from 'Utilities/Date/formatTime';
-import padNumber from 'Utilities/Number/padNumber';
 import translate from 'Utilities/String/translate';
+// Sonoko: entry titles for season numbers, and "Date only" for AniDB dates.
+import { airTimeLabel, episodeLabel } from '../sonokoCalendar';
 import CalendarEvent from './CalendarEvent';
 import getCalendarStatusLabel from './getCalendarStatusLabel';
 import styles from './CalendarEventGroup.module.css';
@@ -230,24 +230,16 @@ function CalendarEventGroup({
 
       <div className={styles.airingInfo}>
         <div className={styles.airTime}>
-          {formatTime(airDateUtc, timeFormat)} -{' '}
-          {formatTime(endTime.toISOString(), timeFormat, {
-            includeMinuteZero: true,
-          })}
+          {airTimeLabel(airDateUtc, firstEpisode.airTimeKnown, timeFormat)}
         </div>
 
         {showEpisodeInformation ? (
           <div className={styles.episodeInfo}>
-            {seasonNumber}x{padNumber(firstEpisode.episodeNumber, 2)}-
-            {padNumber(lastEpisode.episodeNumber, 2)}
-            {series.seriesType === 'anime' &&
-            firstEpisode.absoluteEpisodeNumber &&
-            lastEpisode.absoluteEpisodeNumber ? (
-              <span className={styles.absoluteEpisodeNumber}>
-                ({firstEpisode.absoluteEpisodeNumber}-
-                {lastEpisode.absoluteEpisodeNumber})
-              </span>
-            ) : null}
+            {episodeLabel(
+              firstEpisode.seasonTitle,
+              firstEpisode.episodeNumber,
+              lastEpisode.episodeNumber
+            )}
           </div>
         ) : (
           <Link

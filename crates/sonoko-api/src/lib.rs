@@ -9,6 +9,7 @@
 mod activity;
 mod app;
 pub mod auth;
+mod calendar;
 mod catchup;
 mod cleanup;
 pub mod events;
@@ -25,6 +26,7 @@ mod profiles;
 mod queue;
 mod research;
 mod rss;
+mod schedule;
 mod search;
 mod series;
 mod settings;
@@ -49,6 +51,8 @@ use sonoko_mirror::{HealthCheck, HealthLevel, ServiceOptions, ShokoLink, StatusB
 use sonoko_store::{SecretBox, Store};
 use tokio::task::JoinHandle;
 use tower_http::trace::TraceLayer;
+
+pub use schedule::ScheduleState;
 
 pub use hub::Hub;
 pub use jobs::start_jobs;
@@ -141,6 +145,8 @@ pub struct AppState {
     pub rss: rss::RssState,
     /// The internal event bus (`/api/v3/ws` streams it).
     pub events: events::EventBus,
+    /// AnimeSchedule.net's address and its cached season lists and timetables.
+    pub schedule: ScheduleState,
 }
 
 impl AppState {
@@ -173,6 +179,7 @@ impl AppState {
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),
             events: events::EventBus::default(),
+            schedule: ScheduleState::default(),
         }
     }
 }
@@ -300,6 +307,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/duplicates", get(activity::duplicates))
         .route("/api/v3/duplicates/location/{id}", delete(activity::delete_location))
         .route("/api/v3/duplicates/location/{id}/move", post(cleanup::move_duplicate))
+        .route("/api/v3/season", get(schedule::season))
+        .route("/api/v3/calendar", get(calendar::calendar))
         .route("/api/v3/wrongaudio", get(cleanup::list))
         .route("/api/v3/wrongaudio/{id}", put(cleanup::keep))
         .route("/api/v3/wrongaudio/location/{id}", delete(cleanup::delete))
@@ -312,6 +321,7 @@ pub fn router(state: AppState) -> Router {
         .route("/logout", get(ui::logout))
         .route("/initialize.json", get(ui::initialize))
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
+        .route("/MediaCover/animeschedule/{*path}", get(schedule::poster))
         .route("/backup/{kind}/{file}", get(jobs::download_backup))
         .route("/plugin/repository.json", get(plugin::repository))
         .route("/plugin/{file}", get(plugin::download))

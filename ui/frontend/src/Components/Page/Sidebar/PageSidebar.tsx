@@ -75,6 +75,12 @@ const GROUPS: SidebarGroup[] = [
           },
         ],
       },
+      // Sonoko: the calendar, with dub dates for franchises that want English audio.
+      {
+        iconName: icons.CALENDAR,
+        title: () => translate('Calendar'),
+        to: '/calendar',
+      },
       // Sonoko (M4): the queue, history, blocklist and duplicates.
       {
         iconName: icons.ACTIVITY,

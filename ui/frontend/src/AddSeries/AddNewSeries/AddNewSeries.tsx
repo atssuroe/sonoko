@@ -10,12 +10,24 @@ import useDebounce from 'Helpers/Hooks/useDebounce';
 import useQueryParams from 'Helpers/Hooks/useQueryParams';
 import { icons } from 'Helpers/Props';
 import { useHasSeries } from 'Series/useSeries';
+import { useIndexerSettings } from 'Settings/Indexers/Options/useIndexerSettings';
 import { InputChanged } from 'typings/inputs';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 import AddNewSeriesSearchResult from './AddNewSeriesSearchResult';
+import SeasonAnime, { AudioSwitch, SeasonSelect } from './Season/SeasonAnime';
+import { SeasonAudio, SeasonChoice, seasonOf } from './Season/useSeasonAnime';
 import { useLookupSeries } from './useAddSeries';
 import styles from './AddNewSeries.module.css';
+
+// Sonoko: the Subbed / Dubbed choice is kept in the browser; until one is made, it follows the library's audio rule.
+const AUDIO_KEY = 'sonoko.addNew.audio';
+
+function storedAudio(): SeasonAudio | null {
+  const stored = window.localStorage.getItem(AUDIO_KEY);
+
+  return stored === 'sub' || stored === 'dub' ? stored : null;
+}
 
 function AddNewSeries() {
   const { term: initialTerm = '' } = useQueryParams<{ term: string }>();
@@ -24,6 +36,21 @@ function AddNewSeries() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isFetching, setIsFetching] = useState(false);
   const query = useDebounce(term, term ? 300 : 0);
+  const { data: indexerSettings } = useIndexerSettings();
+  const [chosenAudio, setChosenAudio] = useState<SeasonAudio | null>(
+    storedAudio
+  );
+  const [season, setSeason] = useState<SeasonChoice>(() =>
+    seasonOf(new Date())
+  );
+  const audio: SeasonAudio =
+    chosenAudio ??
+    (indexerSettings.audioLanguage === 'english' ? 'dub' : 'sub');
+
+  const handleAudioChange = useCallback((value: SeasonAudio) => {
+    window.localStorage.setItem(AUDIO_KEY, value);
+    setChosenAudio(value);
+  }, []);
 
   const handleSearchInputChange = useCallback(
     ({ value }: InputChanged<string>) => {
@@ -56,6 +83,11 @@ function AddNewSeries() {
           scope={translate('Media')}
           title={translate('AddNewSeries')}
         />
+
+        <div className={styles.seasonBar}>
+          <AudioSwitch audio={audio} onChange={handleAudioChange} />
+          <SeasonSelect choice={season} onChange={setSeason} />
+        </div>
 
         <div className={styles.searchSticky}>
           <div className={styles.searchWrap}>
@@ -120,23 +152,15 @@ function AddNewSeries() {
         ) : null}
 
         {term ? null : (
-          <div className={styles.emptyState}>
-            <div className={styles.emptyTitle}>
-              {translate('AddNewSeriesHelpText')}
-            </div>
-            <div className={styles.emptyBody}>
-              {translate('SearchByAniDbId')}
-            </div>
-
+          <>
             {hasSeries ? null : (
-              <>
-                <div className={styles.emptyDivider} />
-                <div className={styles.emptyNoLibrary}>
-                  {translate('NoSeriesHaveBeenAdded')}
-                </div>
-              </>
+              <div className={styles.emptyNoLibrary}>
+                {translate('NoSeriesHaveBeenAdded')}
+              </div>
             )}
-          </div>
+
+            <SeasonAnime choice={season} audio={audio} />
+          </>
         )}
       </PageContentBody>
     </PageContent>

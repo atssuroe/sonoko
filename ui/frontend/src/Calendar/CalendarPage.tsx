@@ -11,9 +11,7 @@ import { useCommandExecuting, useExecuteCommand } from 'Commands/useCommands';
 import FilterMenu from 'Components/Menu/FilterMenu';
 import PageContent from 'Components/Page/PageContent';
 import PageContentBody from 'Components/Page/PageContentBody';
-import { OverflowDivider } from 'Components/Page/Toolbar/Overflow';
 import PageToolbar from 'Components/Page/Toolbar/PageToolbar';
-import PageToolbarSeparator from 'Components/Page/Toolbar/PageToolbarSeparator';
 import PageToolbarSpacer from 'Components/Page/Toolbar/PageToolbarSpacer';
 import ToolbarItem from 'Components/Page/Toolbar/ToolbarItem';
 import Episode from 'Episode/Episode';
@@ -29,7 +27,6 @@ import Calendar from './Calendar';
 import CalendarFilterModal from './CalendarFilterModal';
 import CalendarMissingEpisodeSearchButton from './CalendarMissingEpisodeSearchButton';
 import { setCalendarOption, useCalendarOption } from './calendarOptionsStore';
-import CalendarLinkModal from './iCal/CalendarLinkModal';
 import Legend from './Legend/Legend';
 import CalendarOptionsModal from './Options/CalendarOptionsModal';
 import useCalendar, {
@@ -54,19 +51,10 @@ function CalendarPage() {
   const hasSeries = useHasSeries();
 
   const [pageContentRef, { width }] = useMeasure();
-  const [isCalendarLinkModalOpen, setIsCalendarLinkModalOpen] = useState(false);
   const [isOptionsModalOpen, setIsOptionsModalOpen] = useState(false);
 
   const isMeasured = width > 0;
   const PageComponent = hasSeries ? Calendar : NoSeries;
-
-  const handleGetCalendarLinkPress = useCallback(() => {
-    setIsCalendarLinkModalOpen(true);
-  }, []);
-
-  const handleGetCalendarLinkModalClose = useCallback(() => {
-    setIsCalendarLinkModalOpen(false);
-  }, []);
 
   const handleOptionsPress = useCallback(() => {
     setIsOptionsModalOpen(true);
@@ -114,19 +102,7 @@ function CalendarPage() {
     >
       <PageContent title={translate('Calendar')}>
         <PageToolbar>
-          <ToolbarItem
-            id="ical-link"
-            priority={1}
-            groupId="left-a"
-            label={translate('ICalLink')}
-            iconName={icons.CALENDAR}
-            onPress={handleGetCalendarLinkPress}
-          />
-
-          <OverflowDivider groupId="left-a">
-            <PageToolbarSeparator />
-          </OverflowDivider>
-
+          {/* Sonoko: no iCal feed yet. */}
           <ToolbarItem
             id="rss-sync"
             priority={1}
@@ -173,11 +149,6 @@ function CalendarPage() {
           {isMeasured ? <PageComponent totalItems={0} /> : <div />}
           {hasSeries && <Legend />}
         </PageContentBody>
-
-        <CalendarLinkModal
-          isOpen={isCalendarLinkModalOpen}
-          onModalClose={handleGetCalendarLinkModalClose}
-        />
 
         <CalendarOptionsModal
           isOpen={isOptionsModalOpen}

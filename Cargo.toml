@@ -24,6 +24,7 @@ sonoko-clients = { path = "crates/sonoko-clients" }
 sonoko-sonarr = { path = "crates/sonoko-sonarr" }
 sonoko-notify = { path = "crates/sonoko-notify" }
 sonoko-tosho = { path = "crates/sonoko-tosho" }
+sonoko-animeschedule = { path = "crates/sonoko-animeschedule" }
 
 aes-gcm = "0.10"
 anyhow = "1"

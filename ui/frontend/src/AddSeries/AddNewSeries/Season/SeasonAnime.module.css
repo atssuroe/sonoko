@@ -1,0 +1,152 @@
+.season {
+  margin-top: 8px;
+}
+
+.resultsLabel {
+  composes: resultsLabel from '../AddNewSeries.module.css';
+}
+
+.summary {
+  margin-bottom: 16px;
+  color: var(--inkMuted);
+  font-size: 13px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 22px 18px;
+}
+
+.card {
+  min-width: 0;
+}
+
+.cardLink {
+  display: block;
+  padding: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+
+  &:hover .posterFrame {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  &:focus-visible {
+    outline: 0;
+  }
+
+  &:focus-visible .posterFrame {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+}
+
+.posterFrame {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: var(--paperWarm);
+  aspect-ratio: 2 / 3;
+
+  transition: box-shadow 120ms ease;
+}
+
+.poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cardTitle {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.cardSubtitle {
+  overflow: hidden;
+  color: var(--inkSoft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.cardMeta {
+  color: var(--inkMuted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.empty {
+  padding: 32px 0;
+  color: var(--inkMuted);
+  text-align: center;
+  font-size: 14px;
+}
+
+.credit {
+  margin-top: 28px;
+  color: var(--inkFaint);
+  text-align: center;
+  font-size: 12px;
+}
+
+.switch {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--hairlineStrong);
+  border-radius: 8px;
+  background: var(--paperCard);
+}
+
+.switchButton {
+  padding: 7px 16px;
+  border: 0;
+  background: none;
+  color: var(--inkSoft);
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 0;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+}
+
+.switchOn {
+  composes: switchButton;
+
+  background: var(--primaryBackgroundColor);
+  color: var(--primaryButtonColor);
+}
+
+.switchOff {
+  composes: switchButton;
+
+  &:hover {
+    background: var(--paperWarm);
+    color: var(--ink);
+  }
+}
+
+.seasonSelect {
+  composes: select from 'Components/Form/SelectInput.module.css';
+
+  min-width: 150px;
+
+  width: auto;
+}

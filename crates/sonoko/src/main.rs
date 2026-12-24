@@ -155,6 +155,13 @@ async fn main() -> Result<()> {
     // The plugin archives served as a Shoko plugin repository: the image's (SONOKO_PLUGIN_DIR), then any dropped
     // into the config folder's `plugin` folder.
     state.plugin_dirs = std::env::var_os("SONOKO_PLUGIN_DIR").map(PathBuf::from).into_iter().chain([dir.join("plugin")]).collect();
+    // AnimeSchedule.net's API, for a stand-in or a relay (SONOKO_ANIMESCHEDULE_URL); posters then come from its `img/`.
+    if let Some(url) = std::env::var("SONOKO_ANIMESCHEDULE_URL").ok().filter(|url| !url.trim().is_empty()) {
+        match url.trim().parse() {
+            Ok(url) => state.schedule = sonoko_api::ScheduleState::new(url),
+            Err(error) => tracing::warn!(%error, "SONOKO_ANIMESCHEDULE_URL is not a URL; using AnimeSchedule.net"),
+        }
+    }
     state.run_services = true;
     state.jobs = sonoko_jobs::Jobs::new(store.clone(), sonoko_jobs::JobOptions::default());
     info!(time_zone = %state.jobs.time_zone_name(), "scheduled tasks follow this time zone (set TZ to change it)");

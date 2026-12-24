@@ -486,3 +486,28 @@ colour for its palette expression (`var(--t-*)` or a `color-mix` of them), and w
 it the same way, and `themeKind()` answers light or dark for the few places that pick an image by it. Every theme has its own name; where its colours follow a published colour
 scheme (Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night, Rosé Pine, Kanagawa, Everforest, Monokai, One Dark, Darcula,
 Flexoki, Miasma), a comment in the script says which. The rest were sampled from a reference screenshot.
+
+## Seasonal anime and the calendar (AnimeSchedule.net)
+
+`crates/sonoko-animeschedule` reads AnimeSchedule.net's API v3 with an application token (a bearer token; the
+recorded answers are in `fixtures/animeschedule-v3`). Without a token the season lists still answer, but they leave out
+each anime's `websites.anidb`, and the timetables answer 401, so Sonoko asks for the token before showing anything.
+The token is a sealed field of the `schedule` settings section (`SECRET_FIELDS` in `app.rs`): it reads back as
+`********`, and `********` in a body keeps it.
+
+`GET /api/v3/season?year=&season=&audio=sub|dub` reads up to 12 pages of 18 (`dub-exists=1` for dubbed), kept six hours
+per (year, season, audio). It leaves out anime without an AniDB link and anime the library has (`library_anime`: in a
+franchise entry, with a Shoko series, or with an AniDB relation in either direction to a franchise entry's anime).
+Each answer is shaped like Add New's lookup result, so a poster opens the same add window. Every season read records
+the anime's route against its AniDB ID in `animeschedule_link`. Posters go through `/MediaCover/animeschedule/{path}`
+(signed-in browsers only; only `anime/...` paths), kept on disk like Shoko's.
+
+`GET /api/v3/calendar?start=&end=` (Sonarr's calendar page) starts every regular episode (and special, with
+`includeSpecials`) from its AniDB air date at noon UTC (`airTimeKnown: false`; the UI shows "Date only"). English-audio
+franchises then take AnimeSchedule.net's dub timetable for each ISO week of the range and keep only episodes it lists
+(`dub: true`); if a week cannot be read they fall back to AniDB dates. The others take Shoko's
+`AiringSchedule/Calendar` (original and subtitled airings, preferred one per episode, any series Shoko knows) or
+AnimeSchedule.net's sub timetable, per `subSchedule`. Timetable entries carry only the route: the franchise anime that
+may air in the range are looked up by AniDB ID (`/anime?anidb-ids=…&mt=any`, 18 a request, at most 90 a request,
+"not found" believed for 7 days) and remembered in `animeschedule_link`. Timetables are kept one hour. The range is at
+most 120 days. AnimeSchedule.net's terms ask for a visible credit; Add New shows one under the posters.

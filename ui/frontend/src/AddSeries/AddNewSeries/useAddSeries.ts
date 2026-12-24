@@ -107,6 +107,9 @@ export const useAddSeries = () => {
     method: 'POST',
     mutationOptions: {
       onSuccess: (added) => {
+        // Sonoko: an added anime leaves Add New's seasonal list.
+        queryClient.invalidateQueries({ queryKey: ['/season'] });
+
         if ('id' in added) {
           queryClient.setQueryData<Series[]>(['/series'], (oldSeries = []) =>
             addOrUpdateQueryClientItem(oldSeries, added, 'id')

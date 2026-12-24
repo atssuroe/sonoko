@@ -367,3 +367,38 @@ async fn notifies_shoko_of_placed_files_and_deletes_locations() {
     assert!(client.notify_change_detected("/elsewhere/x.mkv").await.is_err());
     client.delete_file_location(78).await.unwrap();
 }
+
+/// Shoko 6.0.1's `AiringCalendarDay`, as its model (`Shoko.Server/API/v3/Models/Airing`) serializes it: no recording
+/// exists yet, so this is built from the model's property names. Only the parts Sonoko reads are filled in.
+#[tokio::test]
+async fn reads_the_airing_calendar() {
+    let server = MockServer::start().await;
+    let day = serde_json::json!([{
+        "Date": "2026-12-16",
+        "Episodes": [
+            { "Lead": { "Time": "2026-12-16T15:30:00+00:00", "IsAllDay": false, "MovedFrom": null, "MovedTo": null,
+                        "Airing": { "ID": "7d1d4f1e-0000-0000-0000-000000000001", "IsDateOnly": false, "IsEstimated": true,
+                                    "IDs": { "ShokoEpisode": null, "AnidbEpisode": 17789112, "ShokoSeries": null, "AnidbAnime": 17789 } } },
+              "Others": [] },
+            { "Lead": { "Time": "2026-12-16T00:00:00+00:00", "IsAllDay": true,
+                        "Airing": { "IsDateOnly": true, "IDs": { "AnidbEpisode": 500, "AnidbAnime": 5 } } },
+              "Others": [] }
+        ]
+    }]);
+    Mock::given(method("GET"))
+        .and(path("/api/v3/AiringSchedule/Calendar"))
+        .and(query_param("timeZone", "UTC"))
+        .and(query_param("kind", "Original,Subtitled"))
+        .and(query_param("inCollection", "true"))
+        .and(query_param("from", "2026-12-14T00:00:00Z"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(day))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+    let days = client.airing_calendar("2026-12-14T00:00:00Z", "2026-12-21T00:00:00Z").await.unwrap();
+    let leads: Vec<_> = days[0].episodes.iter().map(|episode| &episode.lead).collect();
+    assert_eq!(leads[0].time, "2026-12-16T15:30:00+00:00");
+    assert_eq!((leads[0].airing.ids.anidb_episode, leads[0].airing.ids.anidb_anime), (Some(17789112), Some(17789)));
+    assert!(leads[0].airing.is_estimated && !leads[0].is_all_day);
+    assert!(leads[1].is_all_day && leads[1].airing.is_date_only);
+}

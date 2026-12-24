@@ -33,6 +33,10 @@ interface Episode extends ModelBase {
   status?: string;
   fileCount?: number;
   shokoEpisodeId?: number | null;
+  // Sonoko (calendar): whether the release time is known, where it came from, and whether it is the English dub's.
+  airTimeKnown?: boolean;
+  airSource?: string;
+  dub?: boolean;
 }
 
 export default Episode;

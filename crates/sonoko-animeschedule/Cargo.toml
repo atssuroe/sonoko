@@ -1,0 +1,21 @@
+[package]
+name = "sonoko-animeschedule"
+description = "Adapter for AnimeSchedule.net's API v3: seasonal anime with their AniDB IDs, and the sub and dub timetables"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

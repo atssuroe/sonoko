@@ -117,11 +117,39 @@ fn default_section(section: &str) -> Option<Value> {
             // Seconds between the steps of Search All Missing (it pauses so indexers are not flooded).
             "catchupPause": 30,
         })),
+        // Sonoko: AnimeSchedule.net, for Add New's seasonal anime and the calendar. The token is sealed when stored and
+        // reads back as `********`. `subSchedule` says where subbed episodes' dates come from: `shoko` (Shoko's
+        // airing calendar) or `animeschedule`; dubbed ones always come from AnimeSchedule.
+        "schedule" => Some(json!({
+            "animeScheduleToken": "",
+            "subSchedule": "shoko",
+        })),
         _ => None,
     }
 }
 
-pub(crate) async fn read_section(state: &AppState, section: &str) -> Result<Value, ApiError> {
+/// Fields stored sealed, by section: they read back as `********`, and `********` in a body keeps the stored value.
+const SECRET_FIELDS: &[(&str, &str)] = &[("schedule", "animeScheduleToken")];
+
+fn is_secret(section: &str, key: &str) -> bool {
+    SECRET_FIELDS.iter().any(|(s, k)| *s == section && *k == key)
+}
+
+/// A sealed field's value, opened: `None` when it is empty or cannot be opened.
+pub(crate) async fn section_secret(state: &AppState, section: &str, key: &str) -> Result<Option<String>, ApiError> {
+    let Some(stored) = state.store.setting(section).await? else { return Ok(None) };
+    let Ok(stored) = serde_json::from_str::<Value>(&stored) else { return Ok(None) };
+    let Some(sealed) = stored[key].as_str().filter(|sealed| !sealed.is_empty()) else { return Ok(None) };
+    match state.secrets.open(sealed) {
+        Ok(plain) => Ok(Some(plain).filter(|plain| !plain.trim().is_empty())),
+        Err(error) => {
+            tracing::warn!(%error, section, key, "a stored secret could not be opened");
+            Ok(None)
+        }
+    }
+}
+
+async fn stored_section(state: &AppState, section: &str) -> Result<Map<String, Value>, ApiError> {
     let mut value = default_section(section).ok_or_else(ApiError::not_found)?;
     if let Some(stored) = state.store.setting(section).await?
         && let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&stored)
@@ -129,6 +157,20 @@ pub(crate) async fn read_section(state: &AppState, section: &str) -> Result<Valu
     {
         fields.extend(stored);
     }
+    match value {
+        Value::Object(fields) => Ok(fields),
+        _ => Ok(Map::new()),
+    }
+}
+
+pub(crate) async fn read_section(state: &AppState, section: &str) -> Result<Value, ApiError> {
+    let mut fields = stored_section(state, section).await?;
+    for (key, value) in fields.iter_mut() {
+        if is_secret(section, key) && value.as_str().is_some_and(|sealed| !sealed.is_empty()) {
+            *value = json!(crate::settings::MASK);
+        }
+    }
+    let mut value = Value::Object(fields);
     value["id"] = json!(1);
     Ok(value)
 }
@@ -145,15 +187,20 @@ pub async fn put_section(
 ) -> Result<Json<Value>, ApiError> {
     let Some(Value::Object(defaults)) = default_section(&section) else { return Err(ApiError::not_found()) };
     let Value::Object(body) = body else { return Err(ApiError::bad_request("expected an object")) };
-    let mut current = match read_section(&state, &section).await? {
-        Value::Object(current) => current,
-        _ => Map::new(),
-    };
+    let mut current = stored_section(&state, &section).await?;
     for (key, value) in body {
         if let Some(default) = defaults.get(&key) {
             let same_kind = std::mem::discriminant(default) == std::mem::discriminant(&value);
             if !same_kind {
                 return Err(ApiError::bad_request(format!("{key} has the wrong type")));
+            }
+            if is_secret(&section, &key) {
+                let given = value.as_str().unwrap_or_default().trim();
+                if given == crate::settings::MASK {
+                    continue;
+                }
+                current.insert(key, json!(state.secrets.seal_optional(given).unwrap_or_default()));
+                continue;
             }
             current.insert(key, value);
         }

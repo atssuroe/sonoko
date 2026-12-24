@@ -14,9 +14,8 @@ import { icons, kinds } from 'Helpers/Props';
 import { useSingleSeries } from 'Series/useSeries';
 import { useUiSettingsValues } from 'Settings/UI/useUiSettings';
 import formatDateTime from 'Utilities/Date/formatDateTime';
-import formatTime from 'Utilities/Date/formatTime';
-import padNumber from 'Utilities/Number/padNumber';
 import translate from 'Utilities/String/translate';
+import { airTimeLabel, episodeLabel } from '../sonokoCalendar';
 import CalendarEventQueueDetails from './CalendarEventQueueDetails';
 import getCalendarStatusLabel from './getCalendarStatusLabel';
 import styles from './CalendarEvent.module.css';
@@ -36,6 +35,11 @@ interface CalendarEventProps {
   finaleType?: string;
   hasFile: boolean;
   grabbed?: boolean;
+  // Sonoko
+  seasonTitle?: string;
+  episodeType?: string;
+  airTimeKnown?: boolean;
+  dub?: boolean;
   onEventModalOpenToggle: (isOpen: boolean) => void;
 }
 
@@ -47,13 +51,16 @@ function CalendarEvent(props: CalendarEventProps) {
     title,
     seasonNumber,
     episodeNumber,
-    absoluteEpisodeNumber,
     airDateUtc,
     monitored,
     unverifiedSceneNumbering,
     finaleType,
     hasFile,
     grabbed,
+    seasonTitle,
+    episodeType,
+    airTimeKnown,
+    dub,
     onEventModalOpenToggle,
   } = props;
 
@@ -98,11 +105,11 @@ function CalendarEvent(props: CalendarEventProps) {
     endTime,
     isMonitored
   );
-  const missingAbsoluteNumber =
-    series.seriesType === 'anime' && seasonNumber > 0 && !absoluteEpisodeNumber;
+  // Sonoko: AniDB numbers episodes per anime, so there is no absolute number to miss.
+  const missingAbsoluteNumber = false;
   const eventLabel = translate('CalendarOpenEpisodeDetails', {
     series: series.title,
-    episode: `${seasonNumber}x${padNumber(episodeNumber, 2)}`,
+    episode: episodeLabel(seasonTitle, episodeNumber),
     title,
     airDate: formatDateTime(airDateUtc, longDateFormat, timeFormat),
     status: getCalendarStatusLabel(statusStyle),
@@ -201,7 +208,11 @@ function CalendarEvent(props: CalendarEventProps) {
               />
             ) : null}
 
-            {showSpecialIcon && (episodeNumber === 0 || seasonNumber === 0) ? (
+            {dub ? (
+              <span className={styles.dubBadge}>{translate('Dub')}</span>
+            ) : null}
+
+            {showSpecialIcon && episodeType === 'special' ? (
               <Icon
                 className={styles.statusIcon}
                 name={icons.SPECIAL}
@@ -216,22 +227,12 @@ function CalendarEvent(props: CalendarEventProps) {
           <div className={styles.episodeInfo}>
             <div className={styles.episodeTitle}>{title}</div>
 
-            <div>
-              {seasonNumber}x{padNumber(episodeNumber, 2)}
-              {series.seriesType === 'anime' && absoluteEpisodeNumber ? (
-                <span className={styles.absoluteEpisodeNumber}>
-                  ({absoluteEpisodeNumber})
-                </span>
-              ) : null}
-            </div>
+            <div>{episodeLabel(seasonTitle, episodeNumber)}</div>
           </div>
         ) : null}
 
         <div className={styles.airTime}>
-          {formatTime(airDateUtc, timeFormat)} -{' '}
-          {formatTime(endTime.toISOString(), timeFormat, {
-            includeMinuteZero: true,
-          })}
+          {airTimeLabel(airDateUtc, airTimeKnown, timeFormat)}
         </div>
       </div>
 
