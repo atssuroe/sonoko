@@ -379,26 +379,6 @@ pub struct PluginStatus {
     pub enabled: bool,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Shoko passes MediaInfo's language tag through, region and all.
-    #[test]
-    fn audio_languages_read_regions_and_names() {
-        let info: MediaInfo = serde_json::from_value(serde_json::json!({ "Audio": [
-            { "LanguageCode": "en-US", "Language": "None" },
-            { "LanguageCode": "ja-JP", "Language": "Japanese" },
-            { "LanguageCode": "jpn", "Language": "Japanese" },
-            { "LanguageCode": null, "Language": "English" },
-            { "LanguageCode": "fr", "Language": "French" },
-            { "LanguageCode": "und", "Language": "Unknown" },
-        ] }))
-        .unwrap();
-        assert_eq!(info.audio_languages(), ["english", "japanese", "french", "unknown"]);
-    }
-}
-
 // ── Airing calendar (`GET /api/v3/AiringSchedule/Calendar`) ────────────────
 
 /// One day of Shoko's airing calendar.
@@ -444,4 +424,24 @@ pub struct AiringIds {
     pub anidb_episode: Option<i64>,
     #[serde(default)]
     pub anidb_anime: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shoko passes MediaInfo's language tag through, region and all.
+    #[test]
+    fn audio_languages_read_regions_and_names() {
+        let info: MediaInfo = serde_json::from_value(serde_json::json!({ "Audio": [
+            { "LanguageCode": "en-US", "Language": "None" },
+            { "LanguageCode": "ja-JP", "Language": "Japanese" },
+            { "LanguageCode": "jpn", "Language": "Japanese" },
+            { "LanguageCode": null, "Language": "English" },
+            { "LanguageCode": "fr", "Language": "French" },
+            { "LanguageCode": "und", "Language": "Unknown" },
+        ] }))
+        .unwrap();
+        assert_eq!(info.audio_languages(), ["english", "japanese", "french", "unknown"]);
+    }
 }
