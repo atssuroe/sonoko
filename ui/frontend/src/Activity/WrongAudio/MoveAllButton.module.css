@@ -1,0 +1,19 @@
+.moveAll {
+  margin-bottom: 16px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  margin-bottom: 10px;
+}
+
+.icon {
+  margin-right: 8px;
+}
+
+.hint {
+  color: var(--inkMuted);
+}

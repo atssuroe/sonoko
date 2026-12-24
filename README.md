@@ -177,7 +177,8 @@ Sonoko never renames your files or decides where they live in your library. That
   This includes files Sonoko didn't download. The Check Library Files task reads each file's audio tracks from
   Shoko.
 - **Activity > Duplicates** lists episodes you have in more than one file, and marks the best one to keep.
-- For each file you can **keep** it, **delete** it, or **move** it into a check folder.
+- For each file you can **keep** it, **delete** it, or **move** it into a check folder. **Move All** moves every
+  file on the page at once.
 - **Check folders.** Set a wrong-audio folder and a duplicates folder. A moved file goes into
   `<folder>/<franchise name>/`, and Shoko forgets about it without deleting it. You can then look at Shoko and your
   library before deciding what to do with the file. Sonoko does nothing more with it.
@@ -391,8 +392,10 @@ page.
    `/data/check/wronglanguage` and `/data/check/duplicates` (Option 2).
 2. In **Settings > Download Clients > Library Clean-up**, enter them as Sonoko sees them: `/data/check/wronglanguage`
    and `/data/check/duplicates`.
-3. If you want Sonoko to move files without asking, turn on **Move Wrong Audio Automatically** and/or **Move
-   Duplicates Automatically**. Otherwise, use the buttons on Activity > Wrong Audio and Activity > Duplicates.
+3. Move files whenever you like with **Move All** on Activity > Wrong Audio and Activity > Duplicates (or one file
+   at a time with the folder icon on its row). To have Sonoko move them without asking, turn on **Move Wrong Audio
+   Automatically** and/or **Move Duplicates Automatically**: the Check Library Files task (System > Tasks) then moves
+   what it finds every time it runs.
 
 Files that land in these folders are yours to check. Sonoko doesn't touch them again.
 

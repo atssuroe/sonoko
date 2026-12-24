@@ -417,12 +417,52 @@ pub fn task() -> TaskDef {
     }
 }
 
+/// The Move All commands of Activity > Wrong Audio and Activity > Duplicates.
+pub const MOVE_WRONG_AUDIO: &str = "MoveWrongAudio";
+pub const MOVE_DUPLICATES: &str = "MoveDuplicates";
+
 pub fn register(state: &AppState) {
     let job_state = state.clone();
     state.jobs.register(TASK, Lane::Housekeeping, move |_| {
         let state = job_state.clone();
         async move { check_library(&state).await }
     });
+    for (kind, reason) in [(MOVE_WRONG_AUDIO, Reason::WrongAudio), (MOVE_DUPLICATES, Reason::Duplicate)] {
+        let job_state = state.clone();
+        state.jobs.register(kind, Lane::Housekeeping, move |_| {
+            let state = job_state.clone();
+            async move { move_all(&state, reason).await }
+        });
+    }
+}
+
+/// Move All: every file on the Wrong Audio list, or every duplicate the "keep best" rule would move (never the only
+/// copy of an episode), into its folder.
+async fn move_all(state: &AppState, reason: Reason) -> Result<String, JobError> {
+    let settings = settings(state).await;
+    let folder = settings
+        .folder(reason)
+        .ok_or_else(|| JobError::Fail(format!("Set the {} in Settings > Download Clients first", reason.folder_name())))?;
+    if !folder.is_dir() {
+        return Err(JobError::Fail(format!("The {} {} does not exist in Sonoko's container", reason.folder_name(), folder.display())));
+    }
+    let message = |error: ApiError| JobError::Retry(error.body["message"].as_str().unwrap_or("the store failed").to_string());
+    let files: Vec<i64> = match reason {
+        Reason::WrongAudio => wrong_files(state).await.map_err(message)?.iter().map(|file| file.shoko_file_id).collect(),
+        Reason::Duplicate => planned_duplicate_moves(state).await.map_err(message)?,
+    };
+    if files.is_empty() {
+        return Ok("Nothing to move".into());
+    }
+    let summary = move_files(state, &files, reason).await;
+    refresh_health(state).await;
+    let mut chars = summary.text.chars();
+    let text = chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
+    // Nothing moved at all: the job failed, and says why.
+    if summary.done == 0 && summary.failures > 0 {
+        return Err(JobError::Fail(text));
+    }
+    Ok(text)
 }
 
 /// Reads the audio of files not read yet (in franchises with an audio rule), then moves what the settings say to.
@@ -437,21 +477,28 @@ async fn check_library(state: &AppState) -> Result<String, JobError> {
             .iter()
             .map(|file| file.shoko_file_id)
             .collect();
-        parts.push(move_files(state, &files, Reason::WrongAudio).await);
+        parts.push(move_files(state, &files, Reason::WrongAudio).await.text);
     }
     if settings.move_duplicates && settings.duplicates_folder.is_some() {
         let files = planned_duplicate_moves(state)
             .await
             .map_err(|error| JobError::Retry(error.body["message"].as_str().unwrap_or("the store failed").to_string()))?;
-        parts.push(move_files(state, &files, Reason::Duplicate).await);
+        parts.push(move_files(state, &files, Reason::Duplicate).await.text);
     }
     refresh_health(state).await;
     Ok(parts.join("; "))
 }
 
+/// What a batch of moves did.
+pub struct MoveSummary {
+    pub text: String,
+    pub done: usize,
+    pub failures: usize,
+}
+
 /// Takes every location of the files out of the library. Returns a summary: how many moved, how many hardlinks were
 /// removed, and the first failure.
-pub async fn move_files(state: &AppState, files: &[i64], reason: Reason) -> String {
+pub async fn move_files(state: &AppState, files: &[i64], reason: Reason) -> MoveSummary {
     let (mut moved, mut unlinked, mut failures, mut first) = (0, 0, 0, String::new());
     for file in files {
         for location in state.store.file_locations(*file).await.unwrap_or_default() {
@@ -479,7 +526,7 @@ pub async fn move_files(state: &AppState, files: &[i64], reason: Reason) -> Stri
     if failures > 0 {
         text.push_str(&format!(" ({failures} could not move: {first})"));
     }
-    text
+    MoveSummary { text, done: moved + unlinked, failures }
 }
 
 async fn read_missing_audio(state: &AppState) -> usize {

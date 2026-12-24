@@ -20,6 +20,7 @@ import { icons, kinds } from 'Helpers/Props';
 import { ApiError } from 'Utilities/Fetch/fetchJson';
 import formatBytes from 'Utilities/Number/formatBytes';
 import translate from 'Utilities/String/translate';
+import MoveAllButton from './MoveAllButton';
 import {
   MoveOutcome,
   useDeleteWrongAudio,
@@ -176,6 +177,14 @@ function WrongAudio() {
         {data?.length ? (
           <>
             <Alert kind={kinds.INFO}>{translate('WrongAudioHelpText')}</Alert>
+            <MoveAllButton
+              commandName="MoveWrongAudio"
+              folderSetting="wrongAudioFolder"
+              folderLabel={translate('WrongAudioFolder')}
+              message={translate('MoveAllWrongAudioMessage', {
+                count: data.length,
+              })}
+            />
             <Table columns={COLUMNS}>
               <TableBody>
                 {data.map((file) => (

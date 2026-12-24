@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Move All** on Activity > Wrong Audio and Activity > Duplicates. One button moves every file on the list into its
+  check folder, as a background job (Move Wrong Audio, Move Duplicates), with the result shown on the page and in
+  System > Tasks. Duplicates keep the best copy of each episode, and a file that is the only copy of some episode
+  never moves; hardlinks of torrents still seeding are only unlinked. The button stays disabled, with a link to the
+  setting, until the folder is set.
+- **Audio language slide** in the README, and setup instructions with two ways to mount folders: one mount of the
+  common root (keeps hardlinks) or one mount per folder.
+
 ## [0.1.13] - 2026-12-24
 
 ### Fixed

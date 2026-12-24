@@ -2,6 +2,7 @@
 // version and size marked. Deleting goes through Shoko, one file at a time; moving puts the file in the duplicates
 // folder for checking (automatic only when Settings > Download Clients says so).
 import React, { useCallback, useState } from 'react';
+import MoveAllButton from 'Activity/WrongAudio/MoveAllButton';
 import { useMoveLocation } from 'Activity/WrongAudio/useWrongAudio';
 import { errorText, outcomeText } from 'Activity/WrongAudio/WrongAudio';
 import Alert from 'Components/Alert';
@@ -153,6 +154,12 @@ function Duplicates() {
         {data?.length ? (
           <>
             <Alert kind={kinds.INFO}>{translate('DuplicatesHelpText')}</Alert>
+            <MoveAllButton
+              commandName="MoveDuplicates"
+              folderSetting="duplicatesFolder"
+              folderLabel={translate('DuplicatesFolder')}
+              message={translate('MoveAllDuplicatesMessage')}
+            />
             <Table columns={COLUMNS}>
               <TableBody>
                 {data.flatMap((episode) =>

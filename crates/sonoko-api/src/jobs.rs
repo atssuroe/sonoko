@@ -43,6 +43,8 @@ fn title(kind: &str) -> String {
         "RssSync" => "RSS Sync".into(),
         "DeletedEpisodeSearch" => "Re-search Deleted Episodes".into(),
         "CheckLibraryFiles" => "Check Library Files".into(),
+        "MoveWrongAudio" => "Move Wrong Audio".into(),
+        "MoveDuplicates" => "Move Duplicates".into(),
         other => other.into(),
     }
 }
@@ -344,6 +346,10 @@ pub async fn start_command(State(state): State<AppState>, Json(body): Json<Value
     if name == crate::catchup::KIND {
         crate::catchup::begin(&state).await?;
         job = job.dedupe("catchup");
+    }
+    // Sonoko: one Move All of each kind at a time.
+    if name == crate::cleanup::MOVE_WRONG_AUDIO || name == crate::cleanup::MOVE_DUPLICATES {
+        job = job.dedupe(name.clone());
     }
     let (job, _) = state.jobs.enqueue(job).await.map_err(|error| match error {
         sonoko_jobs::JobsError::Unknown(_) => ApiError::bad_request(error.to_string()),

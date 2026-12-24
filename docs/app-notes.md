@@ -464,3 +464,7 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
   another file, so a batch that alone holds an episode stays.
 - **Health.** The AudioLanguage warning names files (not grabs) and points to Activity > Wrong Audio; a CleanupFolder
   warning appears when a configured folder does not exist in the container.
+- **Move All.** The pages' Move All runs the `MoveWrongAudio` or `MoveDuplicates` job (housekeeping lane, one of each
+  at a time): every file on the Wrong Audio list, or `duplicate_moves`' plan. Without the folder, or with a folder the
+  container lacks, the job fails before moving anything; when every move fails it fails with the first reason, and a
+  partial run completes with the failures counted in its message.

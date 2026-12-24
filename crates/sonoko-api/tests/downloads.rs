@@ -1386,7 +1386,10 @@ async fn files_without_the_wanted_audio_are_listed_and_moved_out_for_checking() 
     assert_eq!(api(&state, "GET", "/api/v3/wrongaudio", None).await.body.as_array().unwrap().len(), 1);
     api(&state, "PUT", "/api/v3/wrongaudio/84", Some(json!({ "kept": false }))).await;
 
-    // Moving needs the folder, and the folder must exist.
+    // Moving needs the folder, and the folder must exist; Move All says so too.
+    let refused = command(&state, json!({ "name": "MoveWrongAudio" })).await;
+    assert_eq!(refused["status"], "failed", "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("Wrong Audio Folder"), "{refused}");
     let refused = api(&state, "POST", "/api/v3/wrongaudio/location/81/move", None).await;
     assert_eq!(refused.status, 400);
     assert!(refused.body["message"].as_str().unwrap().contains("Wrong Audio Folder"), "{}", refused.body);
@@ -1408,11 +1411,26 @@ async fn files_without_the_wanted_audio_are_listed_and_moved_out_for_checking() 
     let history = api(&state, "GET", "/api/v3/history?page=1&pageSize=20", None).await.body;
     assert!(history.to_string().contains("fileMoved"), "{history}");
 
+    // Move All: everything left on the list.
+    let done = command(&state, json!({ "name": "MoveWrongAudio" })).await;
+    assert_eq!((done["status"].as_str(), done["message"].as_str()), (Some("completed"), Some("Moved 1 wrong-audio file(s)")), "{done}");
+    assert!(quarantine.join("Kaiju Gakuen").join("[D] Kaiju Gakuen - 04.mkv").is_file());
+    let done = command(&state, json!({ "name": "MoveWrongAudio" })).await;
+    assert_eq!(done["message"], "Nothing to move", "{done}");
+
     // Told to, the task moves what it finds by itself.
+    library_file(&state, 87, &library.join("[E] Kaiju Gakuen - 07.mkv"), &[107]).await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/File/87"))
+        .and(query_param("include", "MediaInfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ID": 87, "MediaInfo": { "Audio": [{ "LanguageCode": "jpn" }] } })))
+        .mount(&shoko)
+        .await;
+    Mock::given(method("DELETE")).and(path("/api/v3/File/Location/87")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
     set_handoff(&state, json!({ "moveWrongAudio": true })).await;
     let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
     assert!(done["message"].as_str().unwrap().contains("moved 1 wrong-audio file(s)"), "{done}");
-    assert!(quarantine.join("Kaiju Gakuen").join("[D] Kaiju Gakuen - 04.mkv").is_file());
+    assert!(quarantine.join("Kaiju Gakuen").join("[E] Kaiju Gakuen - 07.mkv").is_file());
     assert_eq!(api(&state, "GET", "/api/v3/wrongaudio", None).await.body, json!([]));
     let health = api(&state, "GET", "/api/v3/health", None).await.body;
     assert!(!health.to_string().contains("AudioLanguage"), "{health}");
@@ -1437,12 +1455,22 @@ async fn duplicates_move_out_keeping_the_best_and_every_episode() {
     api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
     let quarantine = dir.join("duplicates");
     std::fs::create_dir_all(&quarantine).unwrap();
-    set_handoff(&state, json!({ "duplicatesFolder": quarantine.display().to_string(), "moveDuplicates": true })).await;
+    set_handoff(&state, json!({ "duplicatesFolder": quarantine.display().to_string() })).await;
 
-    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
-    assert!(done["message"].as_str().unwrap().contains("moved 1 duplicate file(s)"), "{done}");
+    // Move All moves what "keep best" would, and nothing else.
+    let done = command(&state, json!({ "name": "MoveDuplicates" })).await;
+    assert_eq!((done["status"].as_str(), done["message"].as_str()), (Some("completed"), Some("Moved 1 duplicate file(s)")), "{done}");
     assert!(quarantine.join("Kaiju Gakuen").join("[B] Kaiju Gakuen - 05 (720p).mkv").is_file());
     assert!(library.join("[A] Kaiju Gakuen - 05 (1080p).mkv").is_file() && library.join("[C] Kaiju Gakuen - 05-06 (480p).mkv").is_file());
+
+    // The task does the same when told to; nothing is left for it here.
+    set_handoff(&state, json!({ "moveDuplicates": true })).await;
+    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    assert!(done["message"].as_str().unwrap().contains("moved 0 duplicate file(s)"), "{done}");
+    library_file(&state, 94, &library.join("[D] Kaiju Gakuen - 05 (720p).mkv"), &[105]).await;
+    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    assert!(done["message"].as_str().unwrap().contains("moved 1 duplicate file(s)"), "{done}");
+    assert!(quarantine.join("Kaiju Gakuen").join("[D] Kaiju Gakuen - 05 (720p).mkv").is_file());
 
     // By hand, any duplicate can go.
     let moved = api(&state, "POST", "/api/v3/duplicates/location/93/move", None).await;
