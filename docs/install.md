@@ -1,39 +1,57 @@
 # Installing Sonoko
 
-The short version is in the [README](../README.md#getting-it-working). This page has the details: which folders Sonoko needs,
-a full Docker Compose file with Shoko and qBittorrent, path maps, and running without Docker.
+The [README](../README.md#setting-it-up) has the short version. This page goes into more detail:
+- which folders Sonoko needs, and why
+- a complete Docker Compose file with Shoko and qBittorrent
+- what to do when your apps see folders under different paths
+- running Sonoko without Docker
 
-## With Docker
+## The folders Sonoko needs
 
-Images for amd64 and arm64 are on GitHub's registry: `ghcr.io/atssuroe/sonoko`.
+Sonoko doesn't have its own media folders. It learns every path from Shoko and your downloader. But it has to be
+able to *see* a few folders:
 
-**Which folders Sonoko needs.** Sonoko has no folder names of its own: it learns every path from the other services.
-It needs to see two kinds of folder:
+| Folder | Who sets it | What Sonoko does there |
+| --- | --- | --- |
+| **Finished downloads** | Your downloader (qBittorrent's save path, SABnzbd's completed folder) | Reads the video files when a download finishes. |
+| **Shoko's drop folder** | Shoko (a managed folder with **Drop Source** turned on) | Puts each finished download in its own new folder here. Shoko takes over from there. |
+| **Your library** | Shoko (a managed folder with **Drop Destination** turned on) | Nothing, unless you use the clean-up feature: then it can move files *out* of here. |
+| **Check folders** (optional) | You, in Sonoko's **Settings > Download Clients > Library Clean-up** | Moves files without the audio you want, or extra copies of episodes, here for you to check. |
 
-- **Where your download client puts finished downloads.** SABnzbd and qBittorrent report each finished download's
-  path, and Sonoko reads the video files from there.
-- **Shoko's drop source** (a managed folder with "Drop Source" set in Shoko). Sonoko puts each finished download
-  into a new subfolder of it, and Shoko takes it from there: it hashes and identifies the file, and moves it into your
-  library if you set that up. Sonoko never writes anywhere else.
+These are the only places Sonoko writes. It never renames files in your library or decides where they go. Shoko
+does that.
 
-Sonoko looks for them under **the paths Shoko and the client report**, so the simplest setup mounts them at the same
-paths in every container. And keep them **on one mount**: a torrent is hardlinked into the drop source so it can keep
-seeding, and a hardlink only works within one mount (otherwise Sonoko copies the file, which takes twice the space).
+### Keep everything on one drive
 
-A layout that works, with everything under one host folder, `/mnt/data`:
+Put all of these folders on **the same drive**, inside **one shared folder**. There are two reasons:
+
+- **Hardlinks only work on one drive.** A hardlink gives the same file a second name. With hardlinks, a torrent keeps
+  seeding from the download folder while Shoko uses the copy in your library, and the file only takes up space once.
+  Across two drives, Sonoko has to copy the file instead, which uses twice the space.
+- **Moving within one drive is instant.** Moving a file to another drive means copying all of it, then deleting the
+  original. That's slow for big video files.
+
+### A layout that works
+
+Everything lives under `/mnt/data` on your computer. Every container sees that same folder as `/data`:
 
 ```text
-/mnt/data
+/mnt/data                      (seen as /data in every container)
 ├── downloads
-│   ├── torrents      qBittorrent's save path (its "sonoko" category)
-│   └── usenet        SABnzbd's completed folder
-└── anime
-    ├── drop          Shoko managed folder: Drop Source
-    └── library       Shoko managed folder: Drop Destination (your collection)
+│   ├── torrents               qBittorrent saves here (its "sonoko" category)
+│   └── usenet                 SABnzbd's completed folder
+├── anime
+│   ├── drop                   Shoko managed folder: Drop Source
+│   └── library                Shoko managed folder: Drop Destination (your collection)
+└── check
+    ├── wronglanguage          Sonoko: files without the audio you want
+    └── duplicates             Sonoko: extra copies of episodes
 ```
 
-Mount `/mnt/data` at `/data` in **all** of them, and set the paths inside each app as they look in its container
-(`/data/downloads/torrents`, `/data/anime/drop`, …):
+Inside each app, type the paths the way that app's container sees them: `/data/downloads/torrents`,
+`/data/anime/drop`, `/data/check/wronglanguage`, and so on.
+
+## A complete Docker Compose file
 
 ```yaml
 services:
@@ -46,7 +64,7 @@ services:
       - SONOKO_SECRET_KEY=<32 or more random characters: openssl rand -base64 32>
     volumes:
       - ./sonoko:/config
-      - /mnt/data:/data
+      - /mnt/data:/data           # downloads, Shoko's folders and the check folders
     ports:
       - 8995:8995
     restart: unless-stopped
@@ -59,7 +77,7 @@ services:
       - TZ=Europe/London
     volumes:
       - ./shoko:/home/shoko/.shoko
-      - /mnt/data:/data           # managed folders: /data/anime/drop, /data/anime/library
+      - /mnt/data:/data           # managed folders: /data/anime/drop and /data/anime/library
     ports:
       - 8111:8111
     restart: unless-stopped
@@ -78,30 +96,79 @@ services:
     restart: unless-stopped
 ```
 
-(SABnzbd the same way, with its completed folder at `/data/downloads/usenet`.) Then, in Sonoko, point **Settings >
-Shoko** at `http://shoko:8111` and add the client under **Settings > Download Clients** with the host `qbittorrent`.
+SABnzbd works the same way, with its completed folder at `/data/downloads/usenet`.
 
-**If the paths cannot match** (Shoko already runs elsewhere, say, with its folders under `/share/Anime`), mount them
-anywhere in Sonoko and add a path map, "the path it reports" → "where Sonoko sees it", such as `/share/Anime/` →
-`/data/anime/`: Shoko's under **Settings > Shoko**, a download client's under **Settings > Download Clients >
-Remote Path Mappings**.
-Sonoko checks each map with a real file when you save it, and its health page says when a folder cannot be reached.
+Because all three are in one Compose file, they share a Docker network and can reach each other by name:
 
-Sonoko runs as `PUID:PGID` (never root), and that user needs to read the downloads and write in the drop source. It
-keeps its database, `config.yaml` and backups in `/config`.
+- In Sonoko's **Settings > Shoko**, use `http://shoko:8111`.
+- In **Settings > Download Clients**, use the host `qbittorrent`.
+- In Shoko, the plugin repository address is `http://sonoko:8995/plugin/repository.json`.
 
-Without Docker, each [release](https://github.com/atssuroe/sonoko/releases) has a static Linux binary (x86_64 and aarch64): unpack it and run
-`./sonoko --config-dir ./config`. Or build it:
+Images are on GitHub's registry, `ghcr.io/atssuroe/sonoko`, for regular PCs (amd64) and ARM boards (arm64).
+
+### Users and permissions
+
+Sonoko runs as the user `PUID:PGID`, never as root. That user must be able to:
+
+- read your finished downloads,
+- write in Shoko's drop folder,
+- and, to use the clean-up feature, move files out of your library and write in the check folders.
+
+Sonoko keeps its database, `config.yaml` and its backups in `/config`.
+
+### Setting up the check folders
+
+1. Make the folders on your computer, for example `mkdir -p /mnt/data/check/wronglanguage /mnt/data/check/duplicates`.
+2. In Sonoko, open **Settings > Download Clients > Library Clean-up**. Enter `/data/check/wronglanguage` and
+   `/data/check/duplicates`.
+3. Choose whether Sonoko moves files there automatically, or only when you press **Move** on Activity > Wrong Audio
+   or Activity > Duplicates.
+
+If a check folder you entered doesn't exist inside the container, System > Status shows a warning.
+
+When Sonoko moves a file, it goes into `<check folder>/<franchise name>/`. Shoko is told to forget the file, but
+the file itself is kept. One exception: if the file is a hardlink of a torrent that's still seeding, Sonoko only
+removes the library link. The downloader keeps its copy, so nothing ends up in the check folder.
+
+## When the paths don't match
+
+Sometimes your apps see the same folder under different paths. Maybe Shoko already runs on another machine and calls
+its folder `/share/Anime`. That's fine. Mount the folder anywhere in Sonoko's container, then add a **path map**.
+
+A path map says: "the path this app reports" → "where Sonoko sees it". For example, `/share/Anime/` → `/data/anime/`.
+
+- For Shoko's paths, add the map in **Settings > Shoko**.
+- For a downloader's paths, add it in **Settings > Download Clients > Remote Path Mappings**.
+
+Sonoko tests each map with a real file when you save it. If it can't reach a folder later, the health page tells
+you. The clean-up feature uses the Shoko path map too, to find files in your library.
+
+## Running without Docker
+
+Each [release](https://github.com/atssuroe/sonoko/releases) has a ready-made Linux program for x86_64 and aarch64.
+Unpack it and run:
+
+```bash
+./sonoko --config-dir ./config
+```
+
+Or build it yourself:
 
 ```bash
 cd ui && yarn install --frozen-lockfile && yarn build && cd ..
 cargo run --release -p sonoko -- --config-dir ./config
 ```
 
-The first start writes `config/config.yaml` with a new API key. Open the web UI, make your account, and point Sonoko at Shoko
-under **Settings > Shoko** (or set the `SONOKO_SHOKO_*` variables, which are saved into the database at every start).
-Set `SONOKO_SECRET_KEY` to 32 or more random characters (`openssl rand -base64 32`): Sonoko seals the passwords and
-API keys it stores with it. Without it, Sonoko makes `config/secret.key` and warns, since a key next to the database
-protects little.
+Without Docker, the plugin isn't built in. To let Shoko install it from Sonoko, put the
+`Sonoko-Plugin-v<version>-any.zip` file from the same release into `config/plugin/`.
+
+## The first start
+
+- Sonoko writes `config/config.yaml` with a new API key.
+- Open the web page, make your account, and point Sonoko at Shoko in **Settings > Shoko**. You can also set the
+  `SONOKO_SHOKO_*` variables, which are saved into the database every time Sonoko starts.
+- Set `SONOKO_SECRET_KEY` to 32 or more random characters (`openssl rand -base64 32`). Sonoko uses it to lock the
+  passwords and API keys it saves. Without it, Sonoko makes `config/secret.key` and shows a warning. A key stored
+  right next to the database doesn't protect much.
 
 All environment variables are listed in the [reference](reference.md#environment-variables).

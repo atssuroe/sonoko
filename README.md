@@ -10,226 +10,401 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-f7a8c4"></a>
 </p>
 
-**Sonoko** gives you Sonarr's web interface for the anime that
-[Shoko Server](https://github.com/ShokoAnime/ShokoServer) manages. Instead of forcing anime into TVDB-style seasons, it
-groups anime the way AniDB relates them: a series, its sequels, movies, OVAs and side stories become one
-**franchise**, in air-date order. Sonoko shows which episodes you are missing, finds releases through Prowlarr and
-Anime Tosho, sends them to qBittorrent or SABnzbd, and hands the finished files to Shoko, which identifies and files
-them. A small companion plugin for Shoko makes sure the related anime are there to see, and Sonoko serves that plugin
-to Shoko itself.
+**Sonoko** finds and downloads anime for your [Shoko Server](https://github.com/ShokoAnime/ShokoServer) library.
+It looks and works like Sonarr, but it understands how anime is really organized.
+
+Shoko is great at knowing what you already have. Sonoko adds the missing half: it notices what you *don't* have,
+finds it, downloads it, and hands it to Shoko.
 
 **Keywords:** anime · Shoko · AniDB · Sonarr · Prowlarr · Anime Tosho · qBittorrent · SABnzbd · self-hosted ·
 media automation · Docker · Rust
 
-## What it does
+## Contents
 
-Shoko is good at knowing what you have: it hashes your files, identifies them against AniDB and organises your
-collection. It does not go looking for what you lack. Sonarr does, but it thinks in TVDB seasons, which fit anime
-badly: sequels with their own AniDB entries, split cours, recaps, movies that sit between seasons.
+- [The idea in one minute](#the-idea-in-one-minute)
+- [Who does what: Shoko and Sonoko](#who-does-what-shoko-and-sonoko)
+- [Everything Sonoko can do](#everything-sonoko-can-do)
+- [What you need](#what-you-need)
+- [Setting it up](#setting-it-up)
+- [Settings worth knowing](#settings-worth-knowing)
+- [Words used here](#words-used-here)
+- [More documentation](#more-documentation)
 
-Sonoko joins the two. It reads your collection from Shoko (it never scans your files itself), builds franchises from
-AniDB's relations, and shows each one as a Sonarr series page whose "seasons" are the franchise's entries. From there
-it works like Sonarr: monitor what you want, search by hand or let it search for you, pick the best release by your
-quality profile and custom formats, and download it. When the download finishes, Sonoko puts the file into Shoko's
-drop folder and waits until Shoko has recognised it before counting the episode as done.
+## The idea in one minute
+
+Sonarr was made for TV shows. It sorts every show into numbered seasons, the way TV listings do. Anime doesn't fit
+that well. A sequel often has its own name. A movie can sit between two seasons. A recap or side story belongs to
+the series but isn't really "season 3".
+
+[AniDB](https://anidb.net), the anime database Shoko uses, tracks how each anime relates to the others: this is
+the sequel of that, this is a side story of that. Sonoko uses those links to group related anime into one
+**franchise**. A series, its sequels, its movies and its side stories all show up together, in the order they came
+out.
+
+Each franchise looks like a show in Sonarr. Each anime inside it (a season, a movie, an OVA) looks like a season.
+From there it works the way Sonarr users expect: pick what you want, search, download.
+
+## Who does what: Shoko and Sonoko
+
+Shoko and Sonoko split the work. **Shoko** (blue) is in charge of your files and what they are. **Sonoko** (pink)
+is in charge of finding and downloading what's missing. The **Sonoko plugin** (gold) is a small add-on that runs
+inside Shoko to help the two work together. Other apps you already use are grey.
 
 ```mermaid
 flowchart LR
-  P[Prowlarr] -->|releases| S((Sonoko))
-  T[Anime Tosho] -->|releases by AniDB ID| S
-  S -->|grab| D[qBittorrent or SABnzbd]
-  D -->|finished file| F[Shoko's drop folder]
-  F --> K[Shoko identifies it]
-  K -->|recognised| S
-  S -->|serves the plugin| K
+  subgraph SHOKO["🔵 Shoko knows your files"]
+    direction TB
+    K1["Watches the drop folder for new files"]
+    K2["Fingerprints each file (a hash)"]
+    K3["Asks AniDB which episode it is"]
+    K4["Files it into your library"]
+    K5["Remembers every anime, episode and file"]
+    K6["Reads each file's audio tracks"]
+    K1 ~~~ K2 ~~~ K3 ~~~ K4 ~~~ K5 ~~~ K6
+  end
+  subgraph PLUGIN["🟡 Sonoko plugin, inside Shoko"]
+    direction TB
+    P1["Fetches the related anime a franchise needs from AniDB"]
+    P2["Tells Sonoko how the anime are related"]
+    P1 ~~~ P2
+  end
+  subgraph SONOKO["🩷 Sonoko finds and downloads"]
+    direction TB
+    S1["Groups anime into franchises"]
+    S2["Shows what you have and what is missing"]
+    S3["Searches for releases"]
+    S4["Picks the best release"]
+    S5["Sends it to your downloader"]
+    S6["Places the finished file in Shoko's drop folder"]
+    S7["Checks audio and cleans up duplicates"]
+    S1 ~~~ S2 ~~~ S3 ~~~ S4 ~~~ S5 ~~~ S6 ~~~ S7
+  end
+  subgraph OTHER["⚪ Apps you already use"]
+    direction TB
+    O1["Prowlarr and Anime Tosho list releases"]
+    O2["qBittorrent or SABnzbd download them"]
+    O3["AniDB, the anime database"]
+    O1 ~~~ O2 ~~~ O3
+  end
+  SHOKO ~~~ PLUGIN ~~~ SONOKO ~~~ OTHER
+
+  classDef sonoko fill:#f7a8c4,stroke:#b3477a,color:#2b1020
+  classDef shoko fill:#9ccbf0,stroke:#2f6fa3,color:#0f2538
+  classDef plugin fill:#f4c34f,stroke:#a77d10,color:#2b2000
+  classDef other fill:#e5e7eb,stroke:#6b7280,color:#111827
+  class S1,S2,S3,S4,S5,S6,S7 sonoko
+  class K1,K2,K3,K4,K5,K6 shoko
+  class P1,P2 plugin
+  class O1,O2,O3 other
+  style SONOKO fill:#fde8f0,stroke:#b3477a,color:#2b1020
+  style SHOKO fill:#e3f1fc,stroke:#2f6fa3,color:#0f2538
+  style PLUGIN fill:#fdf3d6,stroke:#a77d10,color:#2b2000
+  style OTHER fill:#f5f5f5,stroke:#9ca3af,color:#111827
 ```
 
-## Features
+And here is the trip one missing episode takes, from start to finish. Each step is colored by who does it.
 
-**Your library, as franchises**
+```mermaid
+flowchart TD
+  A["Shoko shares your library with Sonoko"]
+  B["The plugin fills in related anime from AniDB"]
+  C["Sonoko groups them into franchises and sees episode 5 is missing"]
+  D["Sonoko searches Prowlarr and Anime Tosho"]
+  E["Sonoko checks every release: right episode, quality, audio language, size"]
+  F["qBittorrent or SABnzbd downloads the best one"]
+  G["Sonoko places the finished file in Shoko's drop folder"]
+  H["Shoko fingerprints the file and asks AniDB what it is"]
+  I["Shoko files it into your library"]
+  J["Sonoko marks episode 5 as done and checks its audio"]
+  A --> B --> C --> D --> E --> F --> G --> H --> I --> J
 
-- Every anime in Shoko joins a franchise built from AniDB's sequel, prequel, side story, parent story, summary and
-  full story relations. Loose links ("same setting", "character") are left out, so a franchise stays one story.
-- Entries are listed by air date, with no invented season numbers. Movies split into parts are shown whole and by
-  part.
-- Change a franchise's layout when you disagree with it. **Add New** previews the franchise an anime would join before
-  you add it.
-- Per franchise and per entry: what you have, what is downloading and what is missing, straight from Shoko's data.
+  classDef sonoko fill:#f7a8c4,stroke:#b3477a,color:#2b1020
+  classDef shoko fill:#9ccbf0,stroke:#2f6fa3,color:#0f2538
+  classDef plugin fill:#f4c34f,stroke:#a77d10,color:#2b2000
+  classDef other fill:#e5e7eb,stroke:#6b7280,color:#111827
+  class C,D,E,G,J sonoko
+  class A,H,I shoko
+  class B plugin
+  class F other
+```
 
-**Finding releases**
+Sonoko never renames your files or decides where they live in your library. That stays Shoko's job.
 
-- **Prowlarr** for your indexers, torrent and usenet, with per-indexer RSS, automatic and interactive search switches,
-  as in Sonarr.
-- **Anime Tosho by AniDB ID** (optional, no account needed): looks up wanted episodes by their AniDB anime and episode
-  IDs, so releases are matched exactly, whatever they are called. Works without Prowlarr too.
-- **Interactive search** shows every release with the reasons it was accepted or rejected; grab any of them.
-- **Automatic search**: RSS sync for new releases, a daily Missing Episode Search you can switch on, re-searching
-  when a file is deleted, and **Search All Missing** on the Series page, which works through every monitored missing episode at a pace you set, so indexers with request
-  limits are not flooded.
-- A release-name parser built for anime naming (absolute numbers, fansub groups, batches, CRCs), with search queries
-  that follow the franchise's own titles.
+## Everything Sonoko can do
 
-**Choosing the right release**
+### Your library
 
-- Sonarr's quality definitions, quality profiles, custom formats, release profiles and delay profiles.
-- **Audio language rule**, per franchise or for the whole library: any audio, English audio required (dub or dual
-  audio), or Japanese audio (no English-only dubs). It reads dub terms and a list of dub groups from release names,
-  can check a release's real audio tracks through Anime Tosho's MediaInfo before grabbing, learns dub groups from the
-  files you already have, and checks the audio of every file in your library against the rule.
-- Blocklist, duplicate detection, and upgrades within your profile's cutoff.
+- **Franchises.** Every anime in Shoko joins a franchise built from AniDB's sequel, prequel, side story, parent
+  story, summary and full story links. Looser links ("same setting", "shares a character") are left out, so a
+  franchise stays one story.
+- **No made-up season numbers.** Each part of a franchise is listed by name, in air-date order.
+- **Movies in parts.** A movie split into parts shows both as the whole movie and as its parts.
+- **Fix the layout yourself.** If you disagree with how a franchise is grouped, you can hide an anime, move it,
+  split it off into its own franchise, pull one in, put it on or off the main line, or rename the franchise. Your
+  changes are kept.
+- **Add New.** Before you add an anime, Sonoko shows which franchise it would join.
+- **Monitoring.** Choose which franchises, seasons and episodes you want. Choose whether new seasons and movies are
+  watched for automatically when AniDB adds them.
+- **What you have and what you're missing.** Each franchise, season and episode shows what you have, what is
+  downloading and what is still missing. This comes from Shoko. Sonoko never scans your drives itself.
+- **Search aliases.** Add other names for a franchise, so searches find releases that use a different title.
 
-**Downloading and the hand-off to Shoko**
+### Finding releases
 
-- qBittorrent and SABnzbd, with a category just for Sonoko.
-- Finished torrents are **hardlinked** into Shoko's drop folder so they keep seeding, or **moved** and removed from
-  the client if you prefer (Settings > Download Clients). Usenet downloads are moved.
-- Picks the right files out of multi-file torrents and batches; you can choose them by hand.
-- **Library clean-up**: Activity > Wrong Audio lists files whose audio breaks their franchise's rule, and Activity >
-  Duplicates the episodes held in more than one file. Keep, delete, or move a file into a folder you mount (such as
-  `/wronglanguage` or `/duplicates`) to check it before deciding; Sonoko can do the moving by itself. A hardlink of a
-  torrent still seeding is only unlinked from the library, and the download shows as orphaned in the queue.
-- Downloads Sonoko did not start can be matched to an episode by hand from the queue.
-- An episode only counts as done once Shoko has hashed and recognised the file. Path maps translate folders when your
-  containers see them under different paths.
+- **Prowlarr.** Uses the indexers (search sites) you set up in Prowlarr, for torrents and Usenet. You choose which
+  ones are used for RSS, automatic search and interactive search.
+- **Anime Tosho by AniDB ID.** Optional, and free with no account. Sonoko looks up wanted episodes on Anime Tosho by
+  their exact AniDB numbers, so it finds the right release whatever it's called. This works even without Prowlarr.
+- **Interactive search.** See every release found, with the reasons each one was accepted or turned down, and grab
+  whichever you like.
+- **Automatic search.** Sonoko can find releases without you:
+  - **RSS sync** checks for new releases every few minutes.
+  - **Missing Episode Search** searches once a day for monitored episodes you still lack.
+  - **Re-search on delete** looks again when an episode's file is deleted from Shoko.
+  - These three are off until you turn them on (see [Settings worth knowing](#settings-worth-knowing)).
+  - **Search All Missing**, a button on the Series page, works through every missing episode at a pace you set, so
+    sites with request limits don't get flooded.
+- **Built for anime names.** Sonoko's release-name reader understands anime naming: absolute episode numbers, fansub
+  groups, batches, CRC codes, and version numbers like `v2`.
 
-**Running it**
+### Picking the right release
 
-- Queue, history, blocklist and health pages, and System > Tasks with scheduled jobs you can run or switch off.
-- Notifications by webhook or Discord, in Sonarr's payload format.
-- **Import from Sonarr**: tags, quality definitions, custom formats, profiles and download clients, from a running
-  Sonarr or a Sonarr backup file.
-- Database backups, with restore from the app.
-- Sign-in with a user and password, an API key for scripts, URL base support for reverse proxies.
-- **Serves the Shoko plugin**: the Docker image carries the plugin of its own version, and Shoko installs and updates
-  it from Sonoko.
-- One small static binary (the web UI is built in) in a Docker image for amd64 and arm64.
+- **Sonarr's tools.** Quality definitions, quality profiles, custom formats, release profiles and delay profiles all
+  work as they do in Sonarr.
+- **Upgrades.** Sonoko replaces a file with a better one until it reaches your profile's cutoff.
+- **Batches.** A release holding many episodes is taken when it covers enough of what you're missing.
+- **Safety checks.** Minimum seeders, size limits, release age, and how sure Sonoko must be that a release is the
+  right episode before grabbing it on its own.
+- **Blocklist.** A release that failed is blocked, so it isn't grabbed again.
+- **Audio language.** For the whole library, or per franchise, choose:
+  - **Any audio**,
+  - **English audio required** (a dub or dual audio), or
+  - **Japanese audio** (turns down English-only dubs).
 
-## Requirements
+  Sonoko reads dub words and known dub groups in release names. It can check a release's real audio tracks on Anime
+  Tosho before grabbing it. It learns which groups make dubs from files you already have.
 
-| What | Needed for | Notes |
+### Downloading and handing off to Shoko
+
+- **qBittorrent and SABnzbd**, each with a category just for Sonoko.
+- **Hardlink or move.** A finished torrent can be **hardlinked** into Shoko's drop folder, so it keeps seeding, or
+  **moved** there and removed from qBittorrent. Usenet downloads are always moved.
+- **Picks the right files** out of torrents that hold many, such as batches. You can also choose them by hand.
+- **Downloads added by hand** in Sonoko's category show in the queue, and you can match them to episodes.
+- **Done means done.** An episode only counts as downloaded once Shoko has identified the file.
+- **Failed downloads** are blocklisted and searched for again. Stalled torrents count as failed after a while.
+- **Path maps** fix things when your apps see the same folder under different paths.
+
+### Library clean-up
+
+- **Activity > Wrong Audio** lists every file in your library whose audio doesn't match its franchise's audio rule.
+  This includes files Sonoko didn't download. The Check Library Files task reads each file's audio tracks from
+  Shoko.
+- **Activity > Duplicates** lists episodes you have in more than one file, and marks the best one to keep.
+- For each file you can **keep** it, **delete** it, or **move** it into a check folder.
+- **Check folders.** Set a wrong-audio folder and a duplicates folder. A moved file goes into
+  `<folder>/<franchise name>/`, and Shoko forgets about it without deleting it. You can then look at Shoko and your
+  library before deciding what to do with the file. Sonoko does nothing more with it.
+- **Automatic clean-up** (optional). Sonoko can move wrong-audio files and extra duplicates for you. It always keeps
+  the best copy of each episode. It never moves a file that is the only copy of some episode.
+- **Hardlinks.** If a file is a hardlink of a torrent that is still seeding, Sonoko only removes the library link.
+  qBittorrent keeps its copy. Once none of that torrent's files are left in Shoko, its download shows as **Orphaned
+  (wrong language)** or **Orphaned (duplicate)** in the queue.
+
+### Keeping track
+
+- **Queue, History and Blocklist** pages, like Sonarr's.
+- **Health checks** warn you when something needs attention: Shoko can't be reached, a folder is missing, files lack
+  the wanted audio, and so on.
+- **Notifications** by webhook or Discord when something is grabbed, downloaded or fails, when you need to step in,
+  or when there's a health issue.
+- **System > Tasks** shows every scheduled job. You can run a job now or switch the optional ones off.
+
+### Running it
+
+- **Import from Sonarr.** Bring over your tags, quality settings, custom formats, profiles and download clients from
+  a running Sonarr or from a Sonarr backup file.
+- **Backups.** Sonoko backs up its database every week, and you can restore a backup from the app.
+- **Sign-in** with a username and password, plus an API key for scripts.
+- **Reverse proxy friendly**, with an optional URL base like `/sonoko`.
+- **Serves the Shoko plugin.** Shoko can install and update the plugin straight from Sonoko, without going to GitHub.
+- **Small and simple.** One program with the web interface built in, in a Docker image for regular PCs (amd64) and
+  ARM boards (arm64).
+
+## What you need
+
+| You need | What it's for | Notes |
 | --- | --- | --- |
-| **Shoko Server 6.0** or later | Everything | Sonoko reads your collection from Shoko and hands files to it. Shoko needs a managed folder marked **Drop Source**. |
-| **Docker** (amd64 or arm64), or Linux | Running Sonoko | Static Linux binaries for x86_64 and aarch64 are on each release. |
-| **Prowlarr** and/or **Anime Tosho** | Finding releases | Anime Tosho needs nothing but network access to `feed.animetosho.net`. |
-| **qBittorrent** or **SABnzbd** | Downloading | Tested with qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2. |
-| **Shared folders** | The hand-off | Sonoko must see the download client's finished downloads and Shoko's drop folder. Keep them on one drive for hardlinks. |
+| **Shoko Server 6.0 or newer** | Everything | Shoko needs a folder set as **Drop Source**. Shoko 5 is not supported. |
+| **Docker**, or a Linux computer | Running Sonoko | Ready-made Linux programs for x86_64 and aarch64 are on each [release](https://github.com/atssuroe/sonoko/releases). |
+| **Prowlarr**, **Anime Tosho**, or both | Finding releases | Anime Tosho needs no account. It just has to be reachable at `feed.animetosho.net`. |
+| **qBittorrent** or **SABnzbd** | Downloading | Tested with qBittorrent 4.6 and 5.3, and SABnzbd 4.2 and 5.2. |
+| **Shared folders** | Moving files around | Sonoko must see the downloader's finished downloads and Shoko's drop folder. |
 
-The companion plugin is strongly recommended: without it Sonoko asks Shoko for relations one anime at a time, so
-franchises fill in more slowly. The audio track checks need Anime Tosho; learning dub groups needs Shoko to have read
-your files' media info.
+The Sonoko plugin is strongly recommended. Without it, Sonoko asks Shoko about related anime one at a time, so
+franchises fill in slowly. The audio checks need Shoko to have read your files' media info, which it does on its
+own. Checking a release's audio *before* downloading it needs Anime Tosho.
 
-## Getting it working
+## Setting it up
 
-### 1. Plan your folders
+### Step 1: Plan your folders
 
-Sonoko has no folders of its own to configure: it learns paths from Shoko and the download client. It has to see two
-of them: where the **download client saves finished downloads**, and Shoko's **drop folder**. The simplest setup mounts
-one host folder at the same path in Sonoko, Shoko and the download client, with downloads and anime side by side on
-one drive:
+Sonoko doesn't need folders of its own: it learns the paths from Shoko and your downloader. It does need to *see*
+these folders:
+
+- where your downloader saves **finished downloads**,
+- Shoko's **drop folder** (the managed folder marked "Drop Source"),
+- and, if you want to use the clean-up feature, your **check folders**.
+
+The easiest setup puts everything under **one folder on one drive** and gives every app the same view of it. Here
+everything lives in `/mnt/data` on your computer, and every app sees it as `/data`:
 
 ```text
-/mnt/data
-├── downloads     where qBittorrent or SABnzbd saves
-└── anime
-    ├── drop      Shoko managed folder: Drop Source
-    └── library   Shoko managed folder: Drop Destination (your collection)
+/mnt/data                      (seen as /data in every container)
+├── downloads
+│   ├── torrents               qBittorrent saves here (its "sonoko" category)
+│   └── usenet                 SABnzbd's completed folder
+├── anime
+│   ├── drop                   Shoko managed folder: Drop Source
+│   └── library                Shoko managed folder: Drop Destination (your collection)
+└── check
+    ├── wronglanguage          Sonoko: files without the audio you want
+    └── duplicates             Sonoko: extra copies of episodes
 ```
 
-If the paths differ between your containers, Sonoko translates them with path maps
-([docs/install.md](docs/install.md) explains them).
+Why one drive? A **hardlink**, which lets a torrent keep seeding without using double the space, only works within
+one drive. Moving a file within one drive is also instant, while moving it to another drive means copying the whole
+thing.
 
-### 2. Run Sonoko
+If your apps already see folders under different paths, that's fine. Sonoko can translate them with **path maps**.
+[docs/install.md](docs/install.md) explains how.
 
-With Docker Compose, ideally on the same Docker network as Shoko:
+### Step 2: Start Sonoko
+
+With Docker Compose, add Sonoko next to Shoko, ideally on the same Docker network:
 
 ```yaml
 services:
   sonoko:
     image: ghcr.io/atssuroe/sonoko:latest
     environment:
-      - PUID=1000
+      - PUID=1000                     # the user Sonoko runs as
       - PGID=1000
-      - TZ=Europe/London
+      - TZ=Europe/London              # your time zone
       - SONOKO_SECRET_KEY=change-me   # 32+ random characters: openssl rand -base64 32
     volumes:
       - ./sonoko:/config              # Sonoko's database and settings
-      - /mnt/data:/data               # your downloads and Shoko's folders
-      # Optional: folders files leave the library into for checking (Settings > Download Clients)
-      # - /mnt/data/check/wronglanguage:/wronglanguage
-      # - /mnt/data/check/duplicates:/duplicates
+      - /mnt/data:/data               # downloads, Shoko's folders and the check folders
     ports:
       - 8995:8995
     restart: unless-stopped
 ```
 
-`SONOKO_SECRET_KEY` seals the passwords and API keys Sonoko stores; keep it with your other secrets.
-[docs/install.md](docs/install.md) has a full Compose file with Shoko and qBittorrent, and running without Docker.
+`SONOKO_SECRET_KEY` locks the passwords and API keys Sonoko saves. Make it long and random, and keep a copy
+somewhere safe. The user `PUID:PGID` must be able to read your downloads and write in Shoko's folders and the check
+folders.
 
-### 3. Create your account and connect Shoko
+[docs/install.md](docs/install.md) has a complete example with Shoko and qBittorrent, and how to run Sonoko without
+Docker.
 
-1. Open `http://<your-server>:8995` and create your account.
-2. **Settings > Shoko:** enter Shoko's address (such as `http://shoko:8111`) and an API key made in Shoko, or a Shoko
-   admin user and password. Press **Test**, then **Save**. Sonoko copies what Shoko knows and builds your franchises,
-   which takes a minute or two on a large collection.
+### Step 3: Make your account and connect Shoko
 
-### 4. Install the plugin in Shoko, from Sonoko
+1. Open `http://<your server>:8995` and create your account.
+2. Go to **Settings > Shoko**. Enter Shoko's address (for example `http://shoko:8111`) and an API key made in Shoko,
+   or a Shoko admin username and password.
+3. Press **Test**, then **Save**. Sonoko copies what Shoko knows and builds your franchises. On a big collection
+   this takes a minute or two.
+
+### Step 4: Install the plugin in Shoko, from Sonoko
 
 1. In Sonoko's **Settings > Shoko**, copy the address under **Plugin Repository**. It looks like
-   `http://<sonoko>:8995/plugin/repository.json`. Use the address Shoko reaches Sonoko at: when both run on one
-   Docker network, that is `http://sonoko:8995/plugin/repository.json`, not `localhost`.
-2. In Shoko's Web UI, open **Settings > Plugins**, add a plugin repository with that address, and install **Sonoko**
-   from it. Restart Shoko when it asks.
-3. In Shoko's AniDB settings, turn off **Always download related anime**. The plugin fetches only the related anime
-   that belong to a franchise, rather than whole loosely related universes.
-4. Back in Sonoko, **Settings > Shoko > Status** shows the **Companion Plugin** version once Shoko has loaded it.
+   `http://<sonoko>:8995/plugin/repository.json`.
 
-When you update Sonoko, Shoko offers the matching plugin update. Running without Docker, put a
-`Sonoko-Plugin-v<version>-any.zip` from a [release](https://github.com/atssuroe/sonoko/releases) into the `plugin`
-folder of Sonoko's config folder first. (Shoko can also install the plugin from this GitHub repository:
+   Use the address *Shoko* can reach Sonoko at. If both run on the same Docker network, that's
+   `http://sonoko:8995/plugin/repository.json`, not `localhost`.
+2. In Shoko's web page, open **Settings > Plugins**. Add a plugin repository with that address, and install
+   **Sonoko** from it. Restart Shoko when it asks.
+3. In Shoko's AniDB settings, turn off **Always download related anime**. The plugin does a better job: it fetches
+   only the related anime that belong to the same story.
+4. Back in Sonoko, **Settings > Shoko > Status** shows the plugin's version once Shoko has loaded it.
+
+When you update Sonoko, Shoko offers the matching plugin update. Not using Docker? First put the
+`Sonoko-Plugin-v<version>-any.zip` file from a [release](https://github.com/atssuroe/sonoko/releases) into the
+`plugin` folder inside Sonoko's config folder. (Shoko can also get the plugin from GitHub instead:
 `https://raw.githubusercontent.com/atssuroe/sonoko/main/plugin/repository.json`.)
 
-### 5. Add your indexers
+### Step 5: Tell Sonoko where to find releases
 
-- **Prowlarr:** in **Settings > Indexers**, enter Prowlarr's address and API key. Sonoko lists Prowlarr's indexers;
-  choose which ones are used for RSS, automatic search and interactive search.
-- **Anime Tosho:** in **Settings > Indexers > Options**, turn on **Search Anime Tosho by AniDB ID**, and choose
-  whether it may be used for automatic search.
+- **Prowlarr:** in **Settings > Indexers**, enter Prowlarr's address and API key. Sonoko lists your Prowlarr
+  indexers. Choose which ones are used for RSS, automatic search and interactive search.
+- **Anime Tosho:** in **Settings > Indexers > Options**, turn on **Search Anime Tosho by AniDB ID**. Choose whether
+  automatic searches may use it too.
 
-### 6. Add a download client
+### Step 6: Add your downloader
 
-In **Settings > Download Clients**, add qBittorrent or SABnzbd with a category just for Sonoko (`sonoko`), and press
-**Test**. Under the hand-off options, choose whether torrents are hardlinked (keep seeding) or moved. If the client
-sees folders under other paths than Sonoko does, add a path map there.
+In **Settings > Download Clients**, add qBittorrent or SABnzbd. Give it a category just for Sonoko (`sonoko`), then
+press **Test**. If the downloader sees folders under different paths than Sonoko does, add a path map on the same
+page.
 
-### 7. Optional settings
+### Step 7: Set up the clean-up folders (optional)
 
-- **Import from Sonarr** (Settings > General) brings over your profiles, custom formats and download clients.
-- **Audio Language** (Settings > Indexers > Options) sets the library's audio rule; a franchise's **Edit** window can
-  override it.
-- **Notifications** (Settings > Connect): a webhook or Discord.
-- **Library Clean-up** (Settings > Download Clients): the wrong-audio and duplicates folders, and whether files move
-  there automatically. Keep them on the same drive as your library so a move is a rename, not a copy.
-- **Missing Episode Search** (System > Tasks): tick **Enabled** to search for monitored missing episodes once a day,
-  oldest-searched first. It is off by default.
+1. Make the folders, for example `/mnt/data/check/wronglanguage` and `/mnt/data/check/duplicates`.
+2. In **Settings > Download Clients > Library Clean-up**, enter them as Sonoko sees them: `/data/check/wronglanguage`
+   and `/data/check/duplicates`.
+3. If you want Sonoko to move files without asking, turn on **Move Wrong Audio Automatically** and/or **Move
+   Duplicates Automatically**. Otherwise, use the buttons on Activity > Wrong Audio and Activity > Duplicates.
 
-### 8. Start downloading
+Files that land in these folders are yours to check. Sonoko doesn't touch them again.
 
-Open a franchise, monitor the entries you want, and press **Search Monitored**, or use **Search All Missing** on the
-Series page to work through the whole library. Grabs show in **Activity > Queue**, and move to History once Shoko has
-recognised the file.
+### Step 8: Start downloading
 
-## Documentation
+Open a franchise, pick the parts you want, and press **Search Monitored**. Or press **Search All Missing** on the
+Series page to work through your whole library. Grabs show up in **Activity > Queue**, and move to **History** once
+Shoko has identified the file.
+
+## Settings worth knowing
+
+| Where | Setting | What it does |
+| --- | --- | --- |
+| Settings > Indexers > Options | **RSS Sync**, **Re-search on Delete** | Turn on automatic grabbing from new releases, and searching again when a file is deleted. |
+| Settings > Indexers > Options | **Audio Language** | The audio rule for the whole library. A franchise's **Edit** window can set its own. Files are only checked for wrong audio when a rule is set. |
+| Settings > Indexers > Options | **Dub Terms**, **Dub Groups** | Words and release groups that mean "English audio" in a release name. |
+| Settings > Indexers > Options | **Check Audio Tracks**, **Learn Dub Groups From Your Files** | Check real audio tracks on Anime Tosho before grabbing, and learn dub groups from your own files. |
+| Settings > Indexers > Options | **Search All Missing Pause** | Seconds between searches when you use Search All Missing (5 to 3600). |
+| Settings > Indexers > Options | **Automatic Grab Confidence**, **Minimum Seeders**, **Batch Coverage** | How careful automatic grabs are. |
+| Settings > Download Clients | **Torrents: Hardlink or Move** | Keep seeding (hardlink) or take finished torrents out of qBittorrent (move). |
+| Settings > Download Clients | **Remove Replaced Files** | Delete the old file through Shoko after an upgrade arrives. |
+| Settings > Download Clients | **Library Clean-up** | The check folders, and whether files move there automatically. |
+| Settings > General | **Import from Sonarr** | Copy your Sonarr settings in one step. |
+| Settings > Connect | **Notifications** | Webhook or Discord. |
+| System > Tasks | **Enabled** | Switch scheduled jobs on or off: Missing Episode Search (off at first), RSS Sync, Re-search Deleted Episodes, Backup and Check Library Files. |
+
+## Words used here
+
+- **AniDB:** the online anime database Shoko uses to identify episodes and find out how anime are related.
+- **Franchise:** a group of related anime that tell one story, such as a series with its sequels and movies.
+- **Indexer:** a site that lists releases you can download. Prowlarr manages your indexers in one place.
+- **Release:** one uploaded copy of an episode or batch, made by a particular group, at a particular quality.
+- **Drop folder (Drop Source):** the Shoko folder where new files arrive. Shoko identifies them and files them into
+  your library (the Drop Destination).
+- **Hardlink:** a second name for the same file on the same drive. Both names share the space, so a torrent can keep
+  seeding from one while Shoko uses the other.
+- **Seeding:** sharing a finished torrent with other people.
+- **Media info:** details Shoko reads from inside a video file, including its audio tracks and their languages.
+- **Path map:** a rule like "what Shoko calls `/share/Anime`, Sonoko sees as `/data/anime`".
+
+## More documentation
 
 - [Install in detail](docs/install.md): folders, path maps, a full Docker Compose file, running without Docker
-- [Reference](docs/reference.md): how it works, environment variables, the API, building from source
-- [The Shoko plugin](docs/plugin.md): what it fetches, its settings and API
+- [Reference](docs/reference.md): how it works inside, environment variables, the API, building from source
+- [The Shoko plugin](docs/plugin.md): what it fetches, its settings and its API
 - [Changelog](CHANGELOG.md) · [Design](docs/design-bible.md) · [Milestones](docs/milestones.md)
 
 ## Status
 
-Sonoko is young (0.1.x) and changes quickly; the [changelog](CHANGELOG.md) lists every release. CI tests it against
-real Shoko Server 6.0.1, qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2, Prowlarr 3.1, Sonarr 4.0 and Anime Tosho.
-Shoko 5 is not supported. Please report problems in [Issues](https://github.com/atssuroe/sonoko/issues).
+Sonoko is young (version 0.1) and changes quickly. The [changelog](CHANGELOG.md) lists every release. Automatic
+tests run it against real copies of Shoko Server 6.0.1, qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2, Prowlarr 3.1,
+Sonarr 4.0 and Anime Tosho. Please report problems in [Issues](https://github.com/atssuroe/sonoko/issues).
 
 ## License
 
