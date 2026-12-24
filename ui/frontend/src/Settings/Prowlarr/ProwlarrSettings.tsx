@@ -1,4 +1,4 @@
-// Sonoko: Settings > Indexers: the Prowlarr connection, and Prowlarr's indexers (read-only; they are managed in
+// Sonoko: Settings > Indexers: the Prowlarr connection, torrent RSS feeds, and Prowlarr's indexers (read-only; they are managed in
 // Prowlarr) with Sonoko's own settings for each (bible, "Indexers via Prowlarr").
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import React, { useCallback, useRef, useState } from 'react';
@@ -27,6 +27,7 @@ import { SettingsStateChange } from 'typings/Settings/SettingsState';
 import fetchJson, { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
+import TorrentFeeds from './TorrentFeeds';
 import styles from './ProwlarrSettings.module.css';
 
 interface ProwlarrConfig {
@@ -324,6 +325,8 @@ function ProwlarrSettings() {
           ) : null}
 
           <Indexers />
+
+          <TorrentFeeds />
 
           <IndexerOptions
             setChildSave={setOptionsSave}

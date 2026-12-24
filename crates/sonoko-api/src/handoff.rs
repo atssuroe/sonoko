@@ -24,6 +24,7 @@ pub struct HandoffSettings {
     pub identify_timeout_minutes: i64,
     pub remove_replaced_files: bool,
     /// Torrents are moved, like usenet downloads, instead of hardlinked: they leave the client and stop seeding.
+    /// With Seed, then move, the queue holds them back until the client stops them (`queue::waits_to_move`).
     pub move_torrents: bool,
 }
 
@@ -33,7 +34,7 @@ pub async fn settings(state: &AppState) -> Result<HandoffSettings, ApiError> {
         place_next_to_existing: section["placeNextToExisting"].as_bool().unwrap_or(false),
         identify_timeout_minutes: section["shokoIdentifyTimeout"].as_i64().unwrap_or(120).max(1),
         remove_replaced_files: section["removeReplacedFiles"].as_bool().unwrap_or(false),
-        move_torrents: section["torrentTransfer"].as_str() == Some("move"),
+        move_torrents: matches!(section["torrentTransfer"].as_str(), Some("move" | "seedThenMove")),
     })
 }
 

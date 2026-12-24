@@ -35,6 +35,8 @@ pub struct QueueState {
 struct Settings {
     stall_minutes: i64,
     redownload_failed: bool,
+    /// Torrents seed until the client stops them, and only then move to Shoko.
+    seed_before_move: bool,
 }
 
 async fn settings(state: &AppState) -> Result<Settings, ApiError> {
@@ -42,6 +44,7 @@ async fn settings(state: &AppState) -> Result<Settings, ApiError> {
     Ok(Settings {
         stall_minutes: section["stallTimeout"].as_i64().unwrap_or(360).max(1),
         redownload_failed: section["redownloadFailed"].as_bool().unwrap_or(true),
+        seed_before_move: section["torrentTransfer"].as_str() == Some("seedThenMove"),
     })
 }
 
@@ -177,6 +180,11 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
     })
 }
 
+/// Whether a finished torrent is still seeding before it moves (Settings > Download Clients: Seed, then move).
+fn waits_to_move(grab: &GrabRow, item: &ClientItem, settings: &Settings) -> bool {
+    settings.seed_before_move && grab.protocol == "torrent" && item.seeding
+}
+
 /// Reconciles one grab with its client item.
 async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, settings: &Settings) -> Result<(), ApiError> {
     let Some(item) = item else {
@@ -217,6 +225,10 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             }
             if grab.state != "downloading" {
                 state.store.set_grab_state(grab.id, "downloading", None).await?;
+            }
+            // Seed, then move: the torrent stays until the client stops it at its seeding limits (or by hand).
+            if waits_to_move(grab, item, settings) {
+                return Ok(());
             }
             queue_hand_off(state, grab.id).await;
         }

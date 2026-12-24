@@ -4,6 +4,7 @@
 //! in this crate. Every write that belongs together runs in one transaction.
 
 mod cleanup;
+mod feeds;
 mod grabs;
 mod jobs;
 mod layouts;
@@ -29,6 +30,7 @@ use time::OffsetDateTime;
 use time::macros::format_description;
 
 pub use cleanup::*;
+pub use feeds::*;
 pub use grabs::*;
 pub use jobs::*;
 pub use layouts::*;

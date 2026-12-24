@@ -28,6 +28,12 @@ fn hms(seconds: i64) -> String {
 fn tracked(grab: &GrabRow) -> (&'static str, &'static str, Vec<Value>) {
     let message = |title: &str, text: String| vec![json!({ "title": title, "messages": [text] })];
     match grab.state.as_str() {
+        // Sonoko: Seed, then move. The torrent seeds until the client stops it, then moves to Shoko.
+        "grabbed" | "downloading" if grab.client_status.as_deref() == Some("completed") && grab.seeding => (
+            "importPending",
+            "ok",
+            message("Seeding", "Seeding until the download client stops it at its seeding limits; then it moves to Shoko".into()),
+        ),
         "grabbed" | "downloading" if grab.client_status.as_deref() == Some("completed") => {
             ("importPending", "ok", message("Hand-off", "Placing it in a Shoko managed folder".into()))
         }

@@ -1558,3 +1558,135 @@ async fn hardlinked_files_are_unlinked_not_moved_and_their_download_is_orphaned(
     assert!(!queue["records"].as_array().unwrap().iter().any(|record| record["id"] == id), "{queue}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A torrent RSS feed (Settings > Indexers > Torrent RSS Feeds): RSS sync grabs its release for an airing episode,
+/// qBittorrent gets the feed's seed ratio and the client's seed time, and with Seed, then move the torrent stays in
+/// the client while it seeds and moves to Shoko once qBittorrent stops it.
+#[tokio::test]
+async fn a_torrent_feed_grab_seeds_to_its_limits_then_moves() {
+    let dir = scratch("feed");
+    let state = state().await;
+    seed(&state, &dir).await;
+    for (section, body) in [("indexer", json!({ "enableRss": true })), ("handoff", json!({ "torrentTransfer": "seedThenMove" }))] {
+        let saved = api(&state, "PUT", &format!("/api/v3/settings/{section}"), Some(body)).await;
+        assert_eq!(saved.status, 200, "{}", saved.body);
+    }
+    // The finished download, and its .torrent on the feed.
+    let finished = dir.join("downloads/[SubsPlease] Kaiju Gakuen - 11 (1080p).mkv");
+    video(&finished, 50);
+    let torrent = torrent_of(&finished);
+    let feed = MockServer::start().await;
+    let published = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(3)).strftime("%a, %d %b %Y %H:%M:%S +0000").to_string();
+    let rss = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><rss xmlns:nyaa="https://nyaa.si/xmlns/nyaa" version="2.0"><channel><title>Feed</title>
+        <item><title>[SubsPlease] Kaiju Gakuen - 11 (1080p).mkv</title><link>{base}/download/1.torrent</link>
+        <guid isPermaLink="true">{base}/view/1</guid><pubDate>{published}</pubDate><nyaa:seeders>40</nyaa:seeders>
+        <nyaa:size>1.3 GiB</nyaa:size></item>
+        <item><title>[SubsPlease] Some Other Show - 03 (1080p) [00000000].mkv</title><link>{base}/download/2.torrent</link>
+        <guid isPermaLink="true">{base}/view/2</guid><pubDate>{published}</pubDate><nyaa:size>1.3 GiB</nyaa:size></item>
+        </channel></rss>"#,
+        base = feed.uri()
+    );
+    Mock::given(method("GET"))
+        .and(path("/rss"))
+        .and(query_param("passkey", "secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(rss, "application/rss+xml"))
+        .mount(&feed)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/download/1.torrent"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(torrent, "application/x-bittorrent"))
+        .mount(&feed)
+        .await;
+
+    // The feed's address is sealed and never read back.
+    let address = format!("{}/rss?passkey=secret", feed.uri());
+    let added =
+        api(&state, "POST", "/api/v3/torrentfeed", Some(json!({ "name": "Nyaa", "url": address, "priority": 5, "seedRatio": 2.0 }))).await;
+    assert_eq!(added.status, 201, "{}", added.body);
+    let id = added.body["id"].as_i64().unwrap();
+    let listed = api(&state, "GET", "/api/v3/torrentfeed", None).await.body;
+    assert_eq!(listed[0]["url"], "********");
+    assert!(listed[0]["urlHint"].as_str().unwrap().ends_with("/rss?…"), "{listed}");
+    assert!(!listed.to_string().contains("secret"));
+    let stored = state.store.torrent_feed(id).await.unwrap().unwrap();
+    assert!(!stored.url_enc.contains("secret"));
+    let tested = api(&state, "POST", "/api/v3/torrentfeed/test", Some(json!({ "id": id, "name": "Nyaa", "url": "********" }))).await;
+    assert_eq!((tested.status.as_u16(), tested.body["count"].as_i64()), (200, Some(2)), "{}", tested.body);
+    let refused = api(&state, "POST", "/api/v3/torrentfeed", Some(json!({ "name": "Local", "url": "file:///etc/passwd" }))).await;
+    assert_eq!(refused.status, 400);
+
+    let qbit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    for route in ["/api/v2/torrents/add", "/api/v2/torrents/delete"] {
+        Mock::given(method("POST")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_string("Ok.")).mount(&qbit).await;
+    }
+    add_client(
+        &state,
+        "QBittorrent",
+        &qbit,
+        json!({ "password": "pw" }),
+        json!({ "username": "admin", "seedRatio": "1.0", "seedTime": 720 }),
+    )
+    .await;
+
+    // The last episode has not aired yet, so the entry is airing and the feed's release for episode 11 is taken.
+    sqlx::query("UPDATE anidb_episode SET air_date = '2099-01-01' WHERE eid = 112").execute(state.store.pool()).await.unwrap();
+    state.library.refresh_status().await.unwrap();
+    let synced = command(&state, json!({ "name": "RssSync" })).await;
+    assert_eq!(synced["status"], "completed", "{synced}");
+    assert!(synced["message"].as_str().unwrap().contains("grabbed"), "{synced}");
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    assert_eq!((grab.indexer.as_deref(), grab.trigger.as_str(), grab.eids.clone()), (Some("Nyaa"), "rss", vec![111]));
+    let add = qbit.received_requests().await.unwrap().into_iter().find(|request| request.url.path() == "/api/v2/torrents/add").unwrap();
+    let form = String::from_utf8_lossy(&add.body).to_string();
+    let field = |name: &str| {
+        form.split(&format!("name=\"{name}\"\r\n\r\n")).nth(1).map(|rest| rest.split("\r\n").next().unwrap_or_default().to_string())
+    };
+    assert_eq!(field("ratioLimit").as_deref(), Some("2"), "the feed's ratio");
+    assert_eq!(field("seedingTimeLimit").as_deref(), Some("720"), "the client's seed time");
+    assert_eq!(state.store.torrent_feed(id).await.unwrap().unwrap().last_count, Some(2));
+
+    // Finished and seeding: it waits in the client.
+    let answer = |status: &str| {
+        json!([{ "hash": grab.client_item_id, "name": "x", "state": status, "progress": 1.0, "eta": 8640000, "size": 52428800,
+            "amount_left": 0, "content_path": finished.display().to_string(), "num_seeds": 3, "category": "sonoko" }])
+    };
+    let seeding = Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer("stalledUP")))
+        .mount_as_scoped(&qbit)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let waiting = state.store.grab(grab.id).await.unwrap().unwrap();
+    assert_eq!((waiting.state.as_str(), waiting.seeding), ("downloading", true), "{waiting:?}");
+    assert!(finished.exists() && !waiting.client_removed);
+    let queue = api(&state, "GET", "/api/v3/queue", None).await.body;
+    assert!(queue.to_string().contains("Seeding until the download client stops it"), "{queue}");
+    drop(seeding);
+
+    // qBittorrent stopped it at its limits: it leaves the client and moves to Shoko.
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer("stoppedUP")))
+        .mount(&qbit)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let mut placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if placed.state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    }
+    assert_eq!(placed.state, "placed", "{placed:?}");
+    assert!(placed.client_removed && !finished.exists());
+    assert!(Path::new(&placed.placed_paths[0]).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

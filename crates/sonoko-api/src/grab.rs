@@ -75,6 +75,22 @@ pub(crate) async fn client_for(state: &AppState, row: &DownloadClientRow) -> Res
     DownloadClient::new(settings).map_err(|error| ApiError::internal(error.to_string()))
 }
 
+/// A torrent's seeding limits: the torrent RSS feed's own, else the download client's Seed Ratio and Seed Time (both
+/// optional; 0 or empty means none). The client stops the torrent once either is reached.
+pub(crate) async fn seed_limits(state: &AppState, indexer_id: i64, client: &DownloadClientRow) -> (Option<f64>, Option<i64>) {
+    let (feed_ratio, feed_time) = crate::feeds::seed_limits(state, indexer_id).await;
+    let values: serde_json::Map<String, Value> = serde_json::from_str(&client.settings_json).unwrap_or_default();
+    let client_ratio = match values.get("seedRatio") {
+        Some(Value::String(text)) => text.trim().parse::<f64>().ok(),
+        Some(value) => value.as_f64(),
+        None => None,
+    };
+    let client_time = values.get("seedTime").and_then(Value::as_i64);
+    let ratio = feed_ratio.or(client_ratio).filter(|ratio| *ratio > 0.0);
+    let time = feed_time.or(client_time).filter(|minutes| *minutes > 0);
+    (ratio, time)
+}
+
 /// SABnzbd's priority (bible): recently aired → high, upgrade → low, else normal.
 async fn priority(state: &AppState, eids: &[i64]) -> i64 {
     let Ok(episodes) = state.store.catalog_episodes().await else { return 0 };
@@ -113,7 +129,10 @@ pub async fn grab(
         .clone()
         .or_else(|| release.magnet_url.clone())
         .ok_or_else(|| ApiError::bad_request("The release has no download link"))?;
-    let download = if release.indexer_id == crate::search::TOSHO_INDEXER_ID {
+    let download = if crate::feeds::feed_of(release.indexer_id).is_some() {
+        // Straight from the torrent RSS feed's link: no credentials but what the link holds.
+        crate::feeds::download(release).await?
+    } else if release.indexer_id == crate::search::TOSHO_INDEXER_ID {
         // Straight from Anime Tosho, with no credentials: never through Prowlarr, whose API key must not leave it.
         tosho_download(state, release, &link).await?
     } else {
@@ -165,7 +184,10 @@ pub async fn grab(
         ..GrabRow::default()
     };
     let id = state.store.insert_grab(&row).await?;
-    let options = AddOptions { title: release.title.clone(), priority: priority(state, &eids).await, grab_id: id, ..AddOptions::default() };
+    let (ratio_limit, seeding_time_limit) =
+        if release.protocol == Protocol::Torrent { seed_limits(state, release.indexer_id, &client_row).await } else { (None, None) };
+    let options =
+        AddOptions { title: release.title.clone(), priority: priority(state, &eids).await, grab_id: id, ratio_limit, seeding_time_limit };
     let client_item = match client.add(payload, &options).await {
         Ok(item) => item,
         Err(error) => {

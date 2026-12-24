@@ -50,3 +50,24 @@
   color: var(--inkMuted);
   font-style: italic;
 }
+
+/* Sonoko: torrent RSS feeds. */
+.hint {
+  overflow: hidden;
+  max-width: 260px;
+  color: var(--inkMuted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.feedTitles {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--inkSoft);
+  font-size: 12px;
+}
+
+.deleteButton {
+  margin-right: auto;
+}

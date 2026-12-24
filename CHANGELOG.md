@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Torrent RSS feeds** (Settings > Indexers > Torrent RSS Feeds): add a Nyaa search's RSS link, SubsPlease's feed, a
+  private tracker's or any other torrent RSS feed. RSS sync reads each enabled feed beside Prowlarr's RSS indexers
+  and grabs new releases for monitored episodes of airing anime, decided by your profiles, custom formats and audio
+  rule. A feed's address is kept encrypted, since a private tracker's holds a passkey. **Test** lists its newest
+  releases, and the list shows when each feed was last read.
+- **Seeding limits**: qBittorrent clients get a **Seed Ratio** and **Seed Time**, given to every torrent Sonoko adds,
+  and a feed can set its own. qBittorrent stops each torrent at its limits; with Remove Completed on, Sonoko then
+  takes it out of qBittorrent.
+- **Seed, then move** (Settings > Download Clients > Torrents): a finished torrent seeds until qBittorrent stops it
+  at its limits, then moves to Shoko. **Hardlink** still imports as soon as a torrent finishes and keeps it seeding,
+  and **Move** still moves it at once, for torrents from feeds and indexers alike.
+
 ## [0.1.17] - 2026-12-24
 
 ### Added

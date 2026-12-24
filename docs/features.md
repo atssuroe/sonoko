@@ -145,6 +145,27 @@ The indexers you set up in Prowlarr, listed by Sonoko. You don't add indexers he
 | **Interactive Search** | Used when you open the release list for an episode. |
 | **Priority** | Between two otherwise equal releases, the indexer with the lower number wins (1 to 50, default 25). |
 
+### Torrent RSS Feeds
+
+Your own torrent RSS feeds, such as a Nyaa search's RSS link, SubsPlease's feed, or a private tracker's. RSS sync
+reads each enabled feed beside Prowlarr's RSS indexers and grabs its releases the same way: only for monitored
+episodes of anime that are airing, and only releases your profiles, custom formats and audio rule accept. **RSS Sync**
+(under Options) must be on. A feed's torrents reach Shoko by the **Torrents** setting in Settings > Download Clients,
+like every other torrent.
+
+| Setting | Effect |
+| --- | --- |
+| **Name** | Shown in the queue, history and release lists. |
+| **Feed Address** | The RSS address. Kept encrypted, since a private tracker's address holds your passkey, and shown afterwards only as its site and path. Only `http` and `https` addresses are read. |
+| **Enable** | Off: RSS sync skips the feed. |
+| **Priority** | Like an indexer's priority: between otherwise equal releases, the lower number wins (1 to 50, default 25). |
+| **Seed Ratio**, **Seed Time** | Seeding limits for this feed's torrents, which qBittorrent stops at. Empty (ratio) or 0 (minutes): the download client's Seed Ratio and Seed Time. |
+| **Test** | Reads the feed now and lists its newest releases. |
+
+The list shows when each feed was last read, how many releases it had, or why it failed. A release less than two
+hours old counts as having unknown seeders, since a feed shows 0 until the tracker catches up; **Minimum Seeders**
+judges older ones.
+
 ### Options
 
 #### Release rules
@@ -206,10 +227,11 @@ Add qBittorrent for torrents and SABnzbd for Usenet. Each client has:
 | **Recent Priority**, **Older Priority** | The client priority for episodes that aired in the last 14 days, and for older ones. |
 | **Initial State** (qBittorrent) | Start, Force Start, or add stopped. |
 | **Sequential Order**, **First and Last First** (qBittorrent) | Download pieces in order, or the first and last pieces first. |
+| **Seed Ratio**, **Seed Time** (qBittorrent) | Seeding limits Sonoko gives every torrent it adds: stop at this upload ratio (such as 1.0; empty for qBittorrent's own setting) or after this many minutes (0 for qBittorrent's own). qBittorrent stops the torrent at whichever comes first. A torrent RSS feed can set its own. Set qBittorrent's action at its limits (Options > BitTorrent > Seeding Limits) to **Stop torrent**, not Remove, so its files are still there to move. |
 | **Content Layout** (qBittorrent) | How qBittorrent lays out a torrent's files. Leave it at **Original**: the hand-off expects files where the torrent puts them. |
 | **Client Priority** | Between clients of the same type, 1 (highest) to 50. Clients with the same priority take turns. |
 | **Tags** | Only franchises with a matching tag use this client. Empty: all franchises. |
-| **Remove Completed** | Remove a download from the client once Shoko has identified it. Torrents are removed only after they finish seeding (the client's own limits). |
+| **Remove Completed** | Remove a download from the client once Shoko has identified it. Torrents are removed only after they finish seeding (their Seed Ratio or Seed Time, or the client's own limits). |
 | **Remove Failed** | Remove a failed download from the client. |
 | **Test** | Checks the address, credentials and category without saving. |
 
@@ -223,7 +245,7 @@ different paths. Sonoko tests each map with real files when you save it.
 
 | Setting | Effect |
 | --- | --- |
-| **Torrents** | **Hardlink** (default): the finished file is hardlinked into Shoko's drop folder, so the torrent keeps seeding without using extra space (it is copied instead if the folders are on different mounts). **Move**: the torrent is removed from qBittorrent and its files moved. Usenet downloads are always moved. |
+| **Torrents** | How every finished torrent reaches Shoko, from an indexer or a torrent RSS feed. **Hardlink** (default): imported as soon as it finishes; the file is hardlinked into Shoko's drop folder and the torrent keeps seeding without using extra space (it is copied instead if the folders are on different mounts), until its seeding limits stop it. **Move**: imported as soon as it finishes; the torrent is removed from qBittorrent and its files moved, so it stops seeding. **Seed, then move**: the torrent stays in qBittorrent and seeds until qBittorrent stops it at its seeding limits (Seed Ratio, Seed Time), then it is removed and moved; the queue shows it as **Seeding** until then. Without limits it seeds until you stop it by hand. Usenet downloads are always moved. |
 | **Place Next to Existing Files** | Off by default. On: put a download in the Shoko folder that already holds most of that anime's files, instead of the drop folder. |
 | **Shoko Identify Timeout** | Minutes to wait for Shoko to identify a placed file (default 120). After that the download is marked unrecognized and needs a look. |
 | **Remove Replaced Files** | Off by default. On: once an upgrade has been identified by Shoko, the episode's other files are deleted through Shoko. |

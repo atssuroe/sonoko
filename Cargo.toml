@@ -25,6 +25,7 @@ sonoko-sonarr = { path = "crates/sonoko-sonarr" }
 sonoko-notify = { path = "crates/sonoko-notify" }
 sonoko-tosho = { path = "crates/sonoko-tosho" }
 sonoko-animeschedule = { path = "crates/sonoko-animeschedule" }
+sonoko-rss = { path = "crates/sonoko-rss" }
 
 aes-gcm = "0.10"
 anyhow = "1"
@@ -39,6 +40,7 @@ regex = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 rand = "0.9"
 rust-embed = { version = "8", features = ["mime-guess", "interpolate-folder-path"] }
+roxmltree = "0.21"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

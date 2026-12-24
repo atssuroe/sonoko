@@ -511,3 +511,26 @@ AnimeSchedule.net's sub timetable, per `subSchedule`. Timetable entries carry on
 may air in the range are looked up by AniDB ID (`/anime?anidb-ids=…&mt=any`, 18 a request, at most 90 a request,
 "not found" believed for 7 days) and remembered in `animeschedule_link`. Timetables are kept one hour. The range is at
 most 120 days. AnimeSchedule.net's terms ask for a visible credit; Add New shows one under the posters.
+
+## Torrent RSS feeds and seeding limits
+
+`crates/sonoko-rss` reads RSS 2.0 torrent feeds with `roxmltree` (documents with a DTD are refused), matching elements
+by local name, so Nyaa's `nyaa:*`, SubsPlease's `subsplease:size` and plain enclosures all work (recordings in
+`fixtures/torrent-rss`). The `.torrent` is a bittorrent enclosure or a `<link>` that looks like a download
+(`.torrent`, `/torrent`, `/download/`); a `magnet:` link or enclosure is kept too; the info hash comes from a
+namespaced `infoHash`, the magnet link, or a hash-shaped `<guid>` (base32 is converted when the release is built).
+Feeds are read with a size cap, and errors never carry the address.
+
+Feeds live in `torrent_feed` with the address sealed (`url_enc`); the API shows `********` and a hint without query or
+credentials. RSS sync (`rss.rs`) reads enabled feeds beside Prowlarr's RSS indexers; it fails (and retries) only when
+every source failed, and names the unread ones in its message. Feed releases carry indexer ID `-1000 - feed id`
+(`feeds::feed_of`), a guid prefixed `feed{id}:`, the feed's priority, and no seeder count while under two hours old
+(feeds show 0 until the tracker catches up). `grab.rs` fetches their `.torrent` straight from the link (falling back to
+the magnet link), never through Prowlarr.
+
+Seeding limits go to qBittorrent with each add (`ratioLimit`, `seedingTimeLimit`): the feed's own, else the client's
+`seedRatio` (text; empty for none) and `seedTime` (minutes; 0 for none). With `torrentTransfer: seedThenMove`, the
+queue (`queue::waits_to_move`) holds a finished torrent while qBittorrent reports it seeding; once it is stopped
+(`stoppedUP`/`pausedUP`), the hand-off removes it from the client (keeping its data) and moves its files, as Move
+does. The queue shows it as "Seeding" meanwhile. Hardlink and Move are unchanged and apply to feed torrents as to any
+other.

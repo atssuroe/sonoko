@@ -132,6 +132,8 @@ Sonoko never renames your files or decides where they live in your library. That
 
 - **Prowlarr.** Uses the indexers (search sites) you set up in Prowlarr, for torrents and Usenet. You choose which
   ones are used for RSS, automatic search and interactive search.
+- **Torrent RSS feeds.** Add your own feeds, such as a Nyaa search, SubsPlease or a private tracker. Each RSS sync
+  reads them and grabs new releases of the anime you track, with your quality and audio rules.
 - **Anime Tosho by AniDB ID.** Optional, and free with no account. Sonoko looks up wanted episodes on Anime Tosho by
   their exact AniDB numbers, so it finds the right release whatever it's called. This works even without Prowlarr.
 - **Interactive search.** See every release found, with the reasons each one was accepted or turned down, and grab
@@ -166,8 +168,11 @@ Sonoko never renames your files or decides where they live in your library. That
 ### Downloading and handing off to Shoko
 
 - **qBittorrent and SABnzbd**, each with a category just for Sonoko.
-- **Hardlink or move.** A finished torrent can be **hardlinked** into Shoko's drop folder, so it keeps seeding, or
-  **moved** there and removed from qBittorrent. Usenet downloads are always moved.
+- **Hardlink or move.** A finished torrent can be **hardlinked** into Shoko's drop folder as soon as it finishes, so
+  it keeps seeding, or **moved** there and removed from qBittorrent. Or it can **seed first, then move**: it stays in
+  qBittorrent until its seeding limits are reached, then moves. Usenet downloads are always moved.
+- **Seeding limits.** Set a seed ratio and seed time on qBittorrent, or per feed. qBittorrent stops each torrent at
+  its limits.
 - **Picks the right files** out of torrents that hold many, such as batches. You can also choose them by hand.
 - **Downloads added by hand** in Sonoko's category show in the queue, and you can match them to episodes.
 - **Done means done.** An episode only counts as downloaded once Shoko has identified the file.
@@ -388,6 +393,8 @@ When you update Sonoko, Shoko offers the matching plugin update. Not using Docke
   indexers. Choose which ones are used for RSS, automatic search and interactive search.
 - **Anime Tosho:** in **Settings > Indexers > Options**, turn on **Search Anime Tosho by AniDB ID**. Choose whether
   automatic searches may use it too.
+- **Torrent RSS feeds:** in **Settings > Indexers > Torrent RSS Feeds**, add a feed's address and press **Test**.
+  Feeds are read by RSS sync, so turn on **RSS Sync** in the options.
 
 ### Step 6: Add your downloader
 
@@ -427,7 +434,9 @@ The most useful settings are below. [docs/features.md](docs/features.md) explain
 | Settings > Indexers > Options | **Audio Check Scope** | Leave openings, endings and other extras (and, if you like, specials) out of the wrong-audio checks and moves. On by default. |
 | Settings > Indexers > Options | **Search All Missing Pause** | Seconds between searches when you use Search All Missing (5 to 3600). |
 | Settings > Indexers > Options | **Automatic Grab Confidence**, **Minimum Seeders**, **Batch Coverage** | How careful automatic grabs are. |
-| Settings > Download Clients | **Torrents: Hardlink or Move** | Keep seeding (hardlink) or take finished torrents out of qBittorrent (move). |
+| Settings > Download Clients | **Torrents: Hardlink, Move, or Seed, then move** | Import at once and keep seeding (hardlink), import at once and stop seeding (move), or seed to the limits and then move. |
+| Settings > Download Clients | **Seed Ratio**, **Seed Time** (qBittorrent) | When qBittorrent stops seeding Sonoko's torrents. A torrent RSS feed can set its own. |
+| Settings > Indexers | **Torrent RSS Feeds** | Your own torrent feeds, read by RSS sync. |
 | Settings > Download Clients | **Remove Replaced Files** | Delete the old file through Shoko after an upgrade arrives. |
 | Settings > Download Clients | **Library Clean-up** | The check folders, and whether files move there automatically. |
 | Settings > General | **Import from Sonarr** | Copy your Sonarr settings in one step. |

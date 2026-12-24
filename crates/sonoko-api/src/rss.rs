@@ -1,7 +1,8 @@
 //! RSS sync (bible, "Automatic grabbing", optional and off by default): every `rssSyncInterval` minutes, the newest
 //! releases of each RSS-enabled indexer are pulled through Prowlarr (a search with no query, which Prowlarr answers
-//! with each indexer's latest releases) and decided on like any automatic search. Releases for monitored episodes
-//! of entries that are airing are grabbed: missing episodes, and upgrades the profile allows.
+//! with each indexer's latest releases), and those of each enabled torrent RSS feed (`feeds.rs`), and decided on like
+//! any automatic search. Releases for monitored episodes of entries that are airing are grabbed: missing episodes, and
+//! upgrades the profile allows.
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
@@ -66,16 +67,30 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
         *last = Some(Instant::now());
     }
     let (indexer_ids, priorities, categories) = crate::search::indexers(state, Purpose::Rss).await.map_err(fail)?;
-    if indexer_ids.is_empty() {
-        return Ok("No indexer has RSS on (Settings > Indexers)".into());
+    // Sonoko: torrent RSS feeds are read beside Prowlarr's RSS indexers.
+    let (mut releases, mut unread, feed_count) = crate::feeds::read_all(state).await.map_err(fail)?;
+    if indexer_ids.is_empty() && feed_count == 0 {
+        return Ok("No indexer has RSS on and no torrent RSS feed is enabled (Settings > Indexers)".into());
     }
-    let prowlarr = crate::search::prowlarr(state).await.map_err(fail)?;
-    let query = SearchQuery { query: String::new(), indexer_ids, categories };
-    let candidates = prowlarr.search(&query).await.map_err(|error| JobError::Retry(format!("Prowlarr's feed: {error}")))?;
+    let sources = feed_count + usize::from(!indexer_ids.is_empty());
+    if !indexer_ids.is_empty() {
+        let query = SearchQuery { query: String::new(), indexer_ids, categories };
+        match crate::search::prowlarr(state).await {
+            Ok(prowlarr) => match prowlarr.search(&query).await {
+                Ok(candidates) => {
+                    releases.extend(candidates.into_iter().map(|candidate| crate::search::release_info(candidate, &priorities)));
+                }
+                Err(error) => unread.push(format!("Prowlarr's feed: {error}")),
+            },
+            Err(error) => unread.push(error.message()),
+        }
+    }
+    if unread.len() == sources {
+        return Err(JobError::Retry(unread.join("; ")));
+    }
     let mut loaded = crate::search::load(state, true).await.map_err(fail)?;
     let wanted = airing_wanted(&loaded);
-    let found = candidates.len();
-    let releases = candidates.into_iter().map(|candidate| crate::search::release_info(candidate, &priorities)).collect();
+    let found = releases.len();
     let mut decisions = decide_all(&loaded.context, releases);
     for decision in &mut decisions {
         let touches = decision.mapping.as_ref().is_some_and(|mapping| mapping.eids.iter().any(|eid| wanted.contains(eid)));
@@ -98,6 +113,9 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
     }
     if !failures.is_empty() {
         message.push_str(&format!(". Not grabbed: {}", failures.join("; ")));
+    }
+    if !unread.is_empty() {
+        message.push_str(&format!(". Not read: {}", unread.join("; ")));
     }
     Ok(message)
 }

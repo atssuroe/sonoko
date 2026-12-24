@@ -354,6 +354,15 @@ fn client_kinds() -> Vec<ClientKind> {
                 },
                 ClientField { advanced: true, ..field("sequentialOrder", "Sequential Order", "checkbox", || json!(false)) },
                 ClientField { advanced: true, ..field("firstAndLast", "First and Last First", "checkbox", || json!(false)) },
+                // Sonoko: seeding limits for the torrents Sonoko adds (a torrent RSS feed can set its own).
+                ClientField {
+                    help: Some("Stop seeding at this upload ratio, such as 1.0. Empty: qBittorrent's own setting"),
+                    ..field("seedRatio", "Seed Ratio", "textbox", || json!(""))
+                },
+                ClientField {
+                    help: Some("Stop seeding after this many minutes. 0: qBittorrent's own setting"),
+                    ..field("seedTime", "Seed Time", "number", || json!(0))
+                },
                 ClientField {
                     options: &[(0, "Default"), (1, "Original"), (2, "Subfolder")],
                     help: Some("The bible's hand-off expects Original: files where the torrent puts them"),
@@ -502,6 +511,16 @@ pub(crate) fn client_row(
     }
     if values["tvCategory"].as_str().is_none_or(|category| category.trim().is_empty()) {
         return Err(validation_failure("tvCategory", "Sonoko needs its own category, so it never touches other downloads"));
+    }
+    if let Some(ratio) = values.get("seedRatio").map(|ratio| ratio.as_str().map(str::to_string).unwrap_or_else(|| ratio.to_string())) {
+        let ratio = ratio.trim().to_string();
+        if !ratio.is_empty() && !ratio.parse::<f64>().is_ok_and(|ratio| (0.0..=1000.0).contains(&ratio)) {
+            return Err(validation_failure("seedRatio", "The seed ratio is a number such as 1.5, or empty"));
+        }
+        values.insert("seedRatio".into(), json!(ratio));
+    }
+    if values.get("seedTime").is_some_and(|minutes| !minutes.as_i64().is_some_and(|minutes| minutes >= 0)) {
+        return Err(validation_failure("seedTime", "The seed time is a number of minutes, 0 for none"));
     }
     let priority = body["priority"].as_i64().unwrap_or(1);
     if !(1..=50).contains(&priority) {

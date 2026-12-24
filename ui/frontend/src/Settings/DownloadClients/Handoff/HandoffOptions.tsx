@@ -42,6 +42,13 @@ const torrentTransferOptions: EnhancedSelectInputValue<string>[] = [
       return translate('TorrentTransferMove');
     },
   },
+  // Sonoko: seed to the client's limits, then move.
+  {
+    key: 'seedThenMove',
+    get value() {
+      return translate('TorrentTransferSeedThenMove');
+    },
+  },
 ];
 
 function HandoffOptions() {
