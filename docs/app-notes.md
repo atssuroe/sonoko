@@ -473,3 +473,17 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
   other; plus 2 special); an episode Sonoko has no record of counts as regular. Exempt files are not read by Check
   Library Files, never listed, never moved, and left out of the hand-off check (a grab of only exempt files is
   marked `exempt`). It applies to the library clean-up only; the decision engine's audio rule is unchanged.
+
+## Colour themes
+
+`ui/scripts/build-themes.py` holds 50 palettes (background, sidebar, card, border, text, muted text, accent; optionally
+header and success, danger and warning colours) and derives the rest (hover, strong border, soft and faint text, deep
+accent). It reads Sonoko's own dark and light blocks in `Styles/Themes/themes.css` as templates, swaps each literal
+colour for its palette expression (`var(--t-*)` or a `color-mix` of them), and writes one shared block per kind plus a
+`--t-*` block per theme into the generated section of `themes.css`, and the picker's list into
+`Styles/Themes/palettes.ts`. Overlays on artwork and the torrent, Usenet and purple markers keep their colours. The
+`theme` UI setting is the theme's ID; `data-theme` carries it (Auto resolves to light or dark), the sign-in page sets
+it the same way, and `themeKind()` answers light or dark for the few places that pick an image by it. Themes that
+share names with published colour schemes use those schemes' colours; the others were sampled from a reference
+screenshot, and those named after other products were renamed (Cobalt, Fern, Cassette, Macrodata, Field Office,
+Midnight Rose).

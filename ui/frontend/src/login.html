@@ -74,8 +74,9 @@
         '(prefers-color-scheme: dark)'
       ).matches;
 
+      // Sonoko: auto follows the system; any other value is a theme ID (light, dark or a palette theme).
       document.documentElement.dataset.theme =
-        theme === 'dark' || (theme === 'auto' && defaultDark) ? 'dark' : 'light';
+        theme === 'auto' ? (defaultDark ? 'dark' : 'light') : theme;
     </script>
 
     <style>

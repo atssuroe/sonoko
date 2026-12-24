@@ -463,3 +463,1638 @@
   --progressBarWarningColor: color-mix(in oklab, var(--warningColor) 80%, oklch(0% 0 0));
 }
 
+/* BEGIN GENERATED THEMES: ui/scripts/build-themes.py */
+
+/* Dark palette themes: Sonoko's dark theme, on each palette. */
+[data-theme=amber-minimal],
+[data-theme=amethyst-haze],
+[data-theme=bubblegum],
+[data-theme=catppuccin],
+[data-theme=cobalt],
+[data-theme=cyberpunk],
+[data-theme=darcula],
+[data-theme=dracula],
+[data-theme=ethereal],
+[data-theme=everforest],
+[data-theme=field-office],
+[data-theme=fern],
+[data-theme=gruvbox],
+[data-theme=hackerman],
+[data-theme=jade-horse],
+[data-theme=kanagawa],
+[data-theme=kanagawa-dragon],
+[data-theme=kanagawa-wave],
+[data-theme=kitsune],
+[data-theme=last-horizon],
+[data-theme=lupine],
+[data-theme=macrodata],
+[data-theme=matte-black],
+[data-theme=meridian],
+[data-theme=miasma],
+[data-theme=midnight-rose],
+[data-theme=minimal],
+[data-theme=monokai],
+[data-theme=nightwalker],
+[data-theme=nord],
+[data-theme=one-dark],
+[data-theme=osaka-jade],
+[data-theme=perpetuity],
+[data-theme=retro-82],
+[data-theme=ristretto],
+[data-theme=rose-pine],
+[data-theme=solitude],
+[data-theme=spreadsheet],
+[data-theme=synthwave],
+[data-theme=tangerine],
+[data-theme=terracotta],
+[data-theme=the-matrix],
+[data-theme=tokyo-night],
+[data-theme=vantablack],
+[data-theme=white] {
+  /* Surfaces */
+  --paper: var(--t-bg);
+  --paperWarm: var(--t-bg2);
+  --paperCard: var(--t-card);
+  --hairline: var(--t-border);
+  --hairlineStrong: var(--t-border2);
+
+  /* Text */
+  --ink: var(--t-ink);
+  --inkSoft: var(--t-ink2);
+  --inkMuted: var(--t-muted);
+  --inkFaint: var(--t-faint);
+
+  /* Accent */
+  --accent: var(--t-accent);
+  --accentDeep: var(--t-accent2);
+  --accentGlow: color-mix(in oklch, var(--t-accent) 80%, oklch(100% 0 0));
+
+  /* Status */
+  --statusAiring: oklch(66% 0.105 195);
+  --statusUpcoming: var(--t-warning);
+  --statusFinished: var(--t-faint);
+  --statusHiatus: var(--t-faint);
+  --statusMissing: var(--t-danger);
+
+  /* Semantic & brand aliases */
+  --textColor: var(--t-ink);
+  --defaultColor: var(--t-ink);
+  --disabledColor: var(--t-faint);
+  --dimColor: var(--t-muted);
+  --black: var(--t-deep);
+  --white: var(--t-ink);
+  --offWhite: var(--t-bg);
+  --primaryColor: var(--t-accent);
+  --selectedColor: var(--t-accent);
+  --successColor: var(--t-success);
+  --dangerColor: var(--t-danger);
+  --warningColor: var(--t-warning);
+  --infoColor: var(--t-accent);
+  --purple: oklch(58% 0.190 305);
+  --pink: oklch(74% 0.180 0);
+  --sonarrBlue: var(--t-accent);
+  --helpTextColor: var(--t-muted);
+  --darkGray: var(--t-faint);
+  --gray: var(--t-muted);
+  --lightGray: var(--t-border);
+  --mediumGray: var(--t-muted);
+  --themeBlue: var(--t-accent);
+  --themeAlternateBlue: var(--t-accent2);
+  --themeRed: var(--t-danger);
+  --themeDarkColor: var(--t-bg2);
+  --pageFooterBackground: oklch(0% 0 0 / 0.25);
+  --torrentColor: oklch(74% 0.135 175);
+  --usenetColor: oklch(70% 0.150 265);
+  --inverseLabelColor: var(--t-border);
+  --inverseLabelTextColor: var(--t-ink);
+  --disabledLabelColor: var(--t-faint);
+  --infoTextColor: var(--t-ink);
+
+  /* Links */
+  --defaultLinkHoverColor: var(--t-ink);
+  --linkColor: var(--t-accent);
+  --linkHoverColor: color-mix(in oklch, var(--t-accent) 70%, var(--t-ink));
+
+  /* Page header & sidebar */
+  --pageHeaderAccentColor: var(--t-header);
+  --pageHeaderBackgroundColor: var(--pageHeaderAccentColor);
+  --pageHeaderBackgroundImage: none;
+  --pageHeaderBrandColor: var(--t-headerInk);
+  --pageHeaderBorderColor: color-mix(in oklch, var(--t-header) 80%, oklch(0% 0 0));
+  --pageHeaderColor: var(--t-headerInk);
+  --pageHeaderMutedColor: color-mix(in oklch, var(--t-headerInk) 85%, transparent);
+  --pageHeaderHoverBackgroundColor: oklch(100% 0 0 / 0.12);
+  --pageHeaderDonateColor: var(--t-headerInk);
+  --pageHeaderSearchBorderColor: transparent;
+  --pageHeaderSearchBackgroundColor: color-mix(in oklch, var(--t-sidebar) 40%, transparent);
+  --pageHeaderSearchHoverBackgroundColor: color-mix(in oklch, var(--t-sidebar) 55%, transparent);
+  --pageHeaderSearchFocusBackgroundColor: var(--searchInputFocusBackgroundColor);
+  --pageHeaderSearchFocusBorderColor: transparent;
+  --pageHeaderSearchFocusPlaceholderColor: var(--inkFaint);
+  --sidebarColor: var(--t-ink);
+  --sidebarBackgroundColor: var(--t-sidebar);
+  --sidebarActiveBackgroundColor: var(--t-card);
+  --toolbarColor: var(--t-ink);
+  --toolbarBackgroundColor: var(--t-bg2);
+  --toolbarMenuItemBackgroundColor: var(--t-card);
+  --toolbarMenuItemHoverBackgroundColor: var(--t-hover);
+  --toolbarLabelColor: var(--t-ink2);
+  --borderColor: var(--t-border);
+
+  /* Forms, buttons, modals, popovers, alerts */
+  --inputBorderColor: var(--t-border2);
+  --inputBoxShadowColor: oklch(0% 0 0 / 0.18);
+  --inputFocusBorderColor: var(--t-accent);
+  --inputFocusBoxShadowColor: color-mix(in oklch, var(--accent) 18%, transparent);
+  --inputErrorBorderColor: var(--t-danger);
+  --inputErrorBoxShadowColor: color-mix(in oklch, var(--t-danger) 18%, transparent);
+  --inputWarningBorderColor: var(--t-warning);
+  --inputWarningBoxShadowColor: color-mix(in oklch, var(--t-warning) 18%, transparent);
+  --defaultButtonTextColor: var(--t-ink);
+  --defaultBackgroundColor: var(--t-card);
+  --defaultBorderColor: var(--t-border2);
+  --defaultHoverBackgroundColor: var(--t-hover);
+  --defaultHoverBorderColor: var(--t-accent);
+  --primaryBackgroundColor: color-mix(in oklch, var(--t-accent) 30%, var(--t-card));
+  --primaryBorderColor: color-mix(in oklch, var(--t-accent) 30%, var(--t-card));
+  --primaryButtonColor: var(--t-ink);
+  --primaryHoverBackgroundColor: color-mix(in oklch, var(--t-accent) 40%, var(--t-card));
+  --primaryHoverBorderColor: color-mix(in oklch, var(--t-accent) 40%, var(--t-card));
+  --successBackgroundColor: var(--t-success);
+  --successBorderColor: var(--t-success);
+  --successHoverBackgroundColor: color-mix(in oklch, var(--t-success) 88%, oklch(0% 0 0));
+  --successHoverBorderColor: color-mix(in oklch, var(--t-success) 80%, oklch(0% 0 0));
+  --warningBackgroundColor: var(--t-warning);
+  --warningBorderColor: var(--t-warning);
+  --warningHoverBackgroundColor: color-mix(in oklch, var(--t-warning) 90%, oklch(0% 0 0));
+  --warningHoverBorderColor: color-mix(in oklch, var(--t-warning) 82%, oklch(0% 0 0));
+  --dangerBackgroundColor: var(--t-danger);
+  --dangerBorderColor: var(--t-danger);
+  --dangerHoverBackgroundColor: color-mix(in oklch, var(--t-danger) 88%, oklch(0% 0 0));
+  --dangerHoverBorderColor: color-mix(in oklch, var(--t-danger) 80%, oklch(0% 0 0));
+  --iconButtonDisabledColor: var(--t-faint);
+  --iconButtonHoverColor: var(--t-muted);
+  --iconButtonHoverLightColor: var(--t-ink);
+  --modalBackdropBackgroundColor: oklch(0% 0 0 / 0.65);
+  --modalBackgroundColor: var(--t-card);
+  --modalCloseButtonHoverColor: var(--t-muted);
+  --menuItemColor: var(--t-ink);
+  --menuItemHoverColor: var(--t-accent);
+  --menuItemHoverBackgroundColor: var(--t-hover);
+  --toolbarButtonHoverColor: var(--t-accent);
+  --scrollbarBackgroundColor: var(--t-border2);
+  --scrollbarHoverBackgroundColor: var(--t-faint);
+  --cardBackgroundColor: var(--t-card);
+  --cardShadowColor: oklch(0% 0 0 / 0.45);
+  --cardAlternateBackgroundColor: var(--t-card);
+  --cardCenterBackgroundColor: var(--t-bg2);
+  --alertDangerBorderColor: var(--t-danger);
+  --alertDangerBackgroundColor: color-mix(in oklch, var(--t-danger) 10%, transparent);
+  --alertDangerColor: var(--t-ink);
+  --alertInfoBorderColor: var(--t-accent);
+  --alertInfoBackgroundColor: color-mix(in oklch, var(--accent) 10%, transparent);
+  --alertInfoColor: var(--t-ink);
+  --alertSuccessBorderColor: var(--t-success);
+  --alertSuccessBackgroundColor: color-mix(in oklch, var(--t-success) 10%, transparent);
+  --alertSuccessColor: var(--t-ink);
+  --alertWarningBorderColor: var(--t-warning);
+  --alertWarningBackgroundColor: color-mix(in oklch, var(--t-warning) 10%, transparent);
+  --alertWarningColor: var(--t-ink);
+  --sliderAccentColor: var(--t-accent2);
+  --inputBackgroundColor: var(--t-bg2);
+  --inputReadOnlyBackgroundColor: var(--t-bg);
+  --inputHoverBackgroundColor: var(--t-card);
+  --searchInputBackgroundColor: var(--t-bg2);
+  --searchInputFocusBackgroundColor: var(--t-hover);
+  --inputSelectedBackgroundColor: color-mix(in oklch, var(--accent) 6%, transparent);
+  --advancedFormLabelColor: var(--t-warning);
+  --disabledCheckInputColor: var(--t-border2);
+  --disabledInputColor: var(--t-faint);
+  --popoverTitleBackgroundColor: var(--t-hover);
+  --popoverTitleBorderColor: var(--t-border);
+  --popoverBodyBackgroundColor: var(--t-card);
+  --popoverShadowColor: oklch(0% 0 0 / 0.32);
+  --popoverTitleBackgroundInverseColor: var(--t-ink);
+  --popoverTitleBorderInverseColor: var(--t-muted);
+  --popoverShadowInverseColor: oklch(0% 0 0 / 0.32);
+
+  /* Calendar, series, progress */
+  --calendarTodayBackgroundColor: var(--paperWarm);
+  --calendarTodayColor: var(--accent);
+  --calendarDownloadedColor: var(--t-success);
+  --calendarOnAirColor: var(--t-warning);
+  --calendarMissingColor: var(--t-danger);
+  --calendarUnairedColor: oklch(66% 0.085 255);
+  --calendarBackgroundColor: var(--t-bg2);
+  --calendarBorderColor: var(--t-border);
+  --calendarTextDim: var(--t-muted);
+  --calendarTextDimAlternate: var(--t-ink);
+  --calendarFullColorFilter: saturate(0.9) contrast(1.05) brightness(0.92);
+  --colorImpairedGradient: var(--t-hover);
+  --calendarColorImpairedFullColorGradient: oklch(97% 0.002 247 / 0.07);
+  --tableRowHoverBackgroundColor: oklch(100% 0 0 / 0.04);
+  --addSeriesBackgroundColor: var(--t-bg2);
+  --seriesBackgroundColor: var(--t-bg2);
+  --searchIconContainerBackgroundColor: var(--t-bg2);
+  --collapseButtonBackgroundColor: var(--t-bg2);
+  --seasonBackgroundColor: var(--t-card);
+  --episodesBackgroundColor: var(--t-bg2);
+  --progressBarFrontTextColor: var(--t-ink);
+  --progressBarBackTextColor: var(--t-ink);
+  --progressBarBackgroundColor: var(--t-border);
+  --progressBarPrimaryColor: color-mix(in oklab, var(--accent) 80%, oklch(0% 0 0));
+  --progressBarSuccessColor: color-mix(in oklab, var(--successColor) 80%, oklch(0% 0 0));
+  --progressBarDangerColor: color-mix(in oklab, var(--dangerColor) 80%, oklch(0% 0 0));
+  --progressBarWarningColor: color-mix(in oklab, var(--warningColor) 80%, oklch(0% 0 0));
+  --logEventsBackgroundColor: var(--t-bg2);
+
+  --shadowChip: 0 1px 4px oklch(0% 0 0 / 0.45);
+  --shadowDropdown:
+    0 12px 32px -12px oklch(0% 0 0 / 0.65),
+    0 2px 8px -2px oklch(0% 0 0 / 0.35);
+  --shadowSidebar: 0 24px 60px -16px oklch(0% 0 0 / 0.65);
+
+  color-scheme: dark;
+}
+
+[data-theme=amber-minimal][data-color-impaired],
+[data-theme=amethyst-haze][data-color-impaired],
+[data-theme=bubblegum][data-color-impaired],
+[data-theme=catppuccin][data-color-impaired],
+[data-theme=cobalt][data-color-impaired],
+[data-theme=cyberpunk][data-color-impaired],
+[data-theme=darcula][data-color-impaired],
+[data-theme=dracula][data-color-impaired],
+[data-theme=ethereal][data-color-impaired],
+[data-theme=everforest][data-color-impaired],
+[data-theme=field-office][data-color-impaired],
+[data-theme=fern][data-color-impaired],
+[data-theme=gruvbox][data-color-impaired],
+[data-theme=hackerman][data-color-impaired],
+[data-theme=jade-horse][data-color-impaired],
+[data-theme=kanagawa][data-color-impaired],
+[data-theme=kanagawa-dragon][data-color-impaired],
+[data-theme=kanagawa-wave][data-color-impaired],
+[data-theme=kitsune][data-color-impaired],
+[data-theme=last-horizon][data-color-impaired],
+[data-theme=lupine][data-color-impaired],
+[data-theme=macrodata][data-color-impaired],
+[data-theme=matte-black][data-color-impaired],
+[data-theme=meridian][data-color-impaired],
+[data-theme=miasma][data-color-impaired],
+[data-theme=midnight-rose][data-color-impaired],
+[data-theme=minimal][data-color-impaired],
+[data-theme=monokai][data-color-impaired],
+[data-theme=nightwalker][data-color-impaired],
+[data-theme=nord][data-color-impaired],
+[data-theme=one-dark][data-color-impaired],
+[data-theme=osaka-jade][data-color-impaired],
+[data-theme=perpetuity][data-color-impaired],
+[data-theme=retro-82][data-color-impaired],
+[data-theme=ristretto][data-color-impaired],
+[data-theme=rose-pine][data-color-impaired],
+[data-theme=solitude][data-color-impaired],
+[data-theme=spreadsheet][data-color-impaired],
+[data-theme=synthwave][data-color-impaired],
+[data-theme=tangerine][data-color-impaired],
+[data-theme=terracotta][data-color-impaired],
+[data-theme=the-matrix][data-color-impaired],
+[data-theme=tokyo-night][data-color-impaired],
+[data-theme=vantablack][data-color-impaired],
+[data-theme=white][data-color-impaired] {
+  --progressBarPrimaryColor: color-mix(in oklab, var(--accent) 80%, oklch(0% 0 0));
+  --progressBarSuccessColor: color-mix(in oklab, var(--successColor) 80%, oklch(0% 0 0));
+  --progressBarDangerColor: color-mix(in oklab, var(--dangerColor) 80%, oklch(0% 0 0));
+  --progressBarWarningColor: color-mix(in oklab, var(--warningColor) 80%, oklch(0% 0 0));
+}
+
+/* Light palette themes: Sonoko's light theme, on each palette. */
+[data-theme=cassette],
+[data-theme=catppuccin-latte],
+[data-theme=flexoki-light],
+[data-theme=kanagawa-lotus],
+[data-theme=spreadsheet-classic] {
+  /* Surfaces */
+  --paper: var(--t-bg);
+  --pageBackground: var(--paper);
+  --paperWarm: var(--t-bg2);
+  --paperCard: var(--t-card);
+  --hairline: var(--t-border);
+  --hairlineStrong: var(--t-border2);
+
+  /* Text */
+  --ink: var(--t-ink);
+  --inkSoft: var(--t-ink2);
+  --inkMuted: var(--t-muted);
+  --inkFaint: var(--t-faint);
+
+  /* Accent */
+  --accent: var(--t-accent);
+  --accentDeep: var(--t-accent2);
+  --accentGlow: color-mix(in oklch, var(--t-accent) 80%, oklch(100% 0 0));
+
+  /* Status */
+  --statusAiring: oklch(62% 0.105 195);
+  --statusUpcoming: var(--t-warning);
+  --statusFinished: var(--t-faint);
+  --statusHiatus: var(--t-faint);
+  --statusMissing: var(--t-danger);
+
+  /* Semantic & brand aliases */
+  --textColor: var(--t-ink2);
+  --defaultColor: var(--t-ink);
+  --disabledColor: var(--t-faint);
+  --dimColor: var(--t-muted);
+  --black: var(--t-ink);
+  --white: oklch(100% 0 0);
+  --offWhite: var(--paper);
+  --primaryColor: oklch(100% 0 0);
+  --selectedColor: var(--t-accent);
+  --successColor: var(--t-success);
+  --dangerColor: var(--t-danger);
+  --warningColor: var(--t-warning);
+  --infoColor: var(--t-accent2);
+  --purple: oklch(54% 0.200 305);
+  --pink: oklch(74% 0.180 0);
+  --sonarrBlue: var(--t-accent);
+  --helpTextColor: var(--t-muted);
+  --darkGray: var(--t-muted);
+  --gray: var(--t-faint);
+  --lightGray: var(--hairline);
+  --mediumGray: var(--t-muted);
+  --themeBlue: var(--t-accent);
+  --themeAlternateBlue: var(--t-accent2);
+  --themeRed: var(--t-danger);
+  --themeDarkColor: var(--t-ink);
+  --pageFooterBackground: var(--paperWarm);
+  --torrentColor: oklch(70% 0.120 175);
+  --usenetColor: oklch(68% 0.130 265);
+  --inverseLabelColor: oklch(90% 0.007 260);
+  --inverseLabelTextColor: var(--t-ink2);
+  --disabledLabelColor: var(--t-faint);
+  --infoTextColor: oklch(100% 0 0);
+
+  /* Links */
+  --defaultLinkHoverColor: var(--t-ink);
+  --linkColor: var(--t-accent2);
+  --linkHoverColor: color-mix(in oklch, var(--t-accent2) 80%, var(--t-ink));
+
+  /* Page header & sidebar */
+  --pageHeaderAccentColor: var(--t-header);
+  --pageHeaderBackgroundColor: var(--pageHeaderAccentColor);
+  --pageHeaderBackgroundImage: none;
+  --pageHeaderBrandColor: var(--t-headerInk);
+  --pageHeaderBorderColor: color-mix(in oklch, var(--t-header) 85%, oklch(0% 0 0));
+  --pageHeaderColor: var(--t-headerInk);
+  --pageHeaderMutedColor: color-mix(in oklch, var(--t-headerInk) 85%, transparent);
+  --pageHeaderHoverBackgroundColor: oklch(100% 0 0 / 0.16);
+  --pageHeaderDonateColor: var(--t-headerInk);
+  --pageHeaderSearchBorderColor: transparent;
+  --pageHeaderSearchBackgroundColor: oklch(100% 0 0 / 0.45);
+  --pageHeaderSearchHoverBackgroundColor: oklch(100% 0 0 / 0.6);
+  --pageHeaderSearchFocusBackgroundColor: var(--inputBackgroundColor);
+  --pageHeaderSearchFocusBorderColor: transparent;
+  --pageHeaderSearchFocusPlaceholderColor: var(--t-faint);
+  --sidebarColor: var(--ink);
+  --sidebarBackgroundColor: var(--t-sidebar);
+  --sidebarActiveBackgroundColor: var(--t-card);
+  --toolbarColor: var(--t-ink2);
+  --toolbarBackgroundColor: var(--t-bg2);
+  --toolbarMenuItemBackgroundColor: var(--toolbarBackgroundColor);
+  --toolbarMenuItemHoverBackgroundColor: var(--paper);
+  --toolbarLabelColor: var(--t-muted);
+  --borderColor: var(--hairline);
+
+  /* Forms, buttons, modals, popovers, alerts */
+  --inputBorderColor: var(--hairlineStrong);
+  --inputBoxShadowColor: oklch(0% 0 0 / 0.04);
+  --inputFocusBorderColor: var(--t-accent);
+  --inputFocusBoxShadowColor: color-mix(in oklch, var(--accent) 16%, transparent);
+  --inputErrorBorderColor: var(--t-danger);
+  --inputErrorBoxShadowColor: color-mix(in oklch, var(--t-danger) 16%, transparent);
+  --inputWarningBorderColor: var(--t-warning);
+  --inputWarningBoxShadowColor: color-mix(in oklch, var(--t-warning) 16%, transparent);
+  --defaultButtonTextColor: var(--t-ink);
+  --defaultBackgroundColor: var(--paperCard);
+  --defaultBorderColor: var(--hairlineStrong);
+  --defaultHoverBackgroundColor: var(--paperWarm);
+  --defaultHoverBorderColor: var(--t-accent);
+  --primaryBackgroundColor: color-mix(in oklch, var(--t-accent) 35%, var(--t-card));
+  --primaryBorderColor: color-mix(in oklch, var(--t-accent) 35%, var(--t-card));
+  --primaryButtonColor: var(--t-ink);
+  --primaryHoverBackgroundColor: color-mix(in oklch, var(--t-accent) 45%, var(--t-card));
+  --primaryHoverBorderColor: color-mix(in oklch, var(--t-accent) 45%, var(--t-card));
+  --successBackgroundColor: var(--t-success);
+  --successBorderColor: var(--t-success);
+  --successHoverBackgroundColor: color-mix(in oklch, var(--t-success) 88%, oklch(0% 0 0));
+  --successHoverBorderColor: color-mix(in oklch, var(--t-success) 80%, oklch(0% 0 0));
+  --warningBackgroundColor: var(--t-warning);
+  --warningBorderColor: var(--t-warning);
+  --warningHoverBackgroundColor: color-mix(in oklch, var(--t-warning) 90%, oklch(0% 0 0));
+  --warningHoverBorderColor: color-mix(in oklch, var(--t-warning) 82%, oklch(0% 0 0));
+  --dangerBackgroundColor: var(--t-danger);
+  --dangerBorderColor: var(--t-danger);
+  --dangerHoverBackgroundColor: color-mix(in oklch, var(--t-danger) 88%, oklch(0% 0 0));
+  --dangerHoverBorderColor: color-mix(in oklch, var(--t-danger) 80%, oklch(0% 0 0));
+  --iconButtonDisabledColor: var(--t-faint);
+  --iconButtonHoverColor: var(--t-ink2);
+  --iconButtonHoverLightColor: var(--t-ink);
+  --modalBackdropBackgroundColor: oklch(0% 0 0 / 0.45);
+  --modalBackgroundColor: var(--paper);
+  --modalCloseButtonHoverColor: var(--t-ink2);
+  --menuItemColor: var(--t-ink2);
+  --menuItemHoverColor: var(--t-ink);
+  --menuItemHoverBackgroundColor: var(--paperWarm);
+  --toolbarButtonHoverColor: var(--t-accent);
+  --scrollbarBackgroundColor: var(--hairlineStrong);
+  --scrollbarHoverBackgroundColor: var(--t-muted);
+  --cardBackgroundColor: var(--paperCard);
+  --cardShadowColor: oklch(0% 0 0 / 0.08);
+  --cardAlternateBackgroundColor: var(--paperWarm);
+  --cardCenterBackgroundColor: var(--paperCard);
+  --alertDangerBorderColor: var(--t-danger);
+  --alertDangerBackgroundColor: color-mix(in oklch, var(--t-danger) 8%, transparent);
+  --alertDangerColor: color-mix(in oklch, var(--t-danger) 70%, var(--t-ink));
+  --alertInfoBorderColor: var(--t-accent);
+  --alertInfoBackgroundColor: color-mix(in oklch, var(--accent) 8%, transparent);
+  --alertInfoColor: var(--t-accent2);
+  --alertSuccessBorderColor: var(--t-success);
+  --alertSuccessBackgroundColor: color-mix(in oklch, var(--t-success) 8%, transparent);
+  --alertSuccessColor: color-mix(in oklch, var(--t-success) 70%, var(--t-ink));
+  --alertWarningBorderColor: var(--t-warning);
+  --alertWarningBackgroundColor: color-mix(in oklch, var(--t-warning) 8%, transparent);
+  --alertWarningColor: color-mix(in oklch, var(--t-warning) 65%, var(--t-ink));
+  --sliderAccentColor: var(--t-accent2);
+  --inputBackgroundColor: var(--paper);
+  --inputReadOnlyBackgroundColor: var(--paperWarm);
+  --inputHoverBackgroundColor: var(--paperCard);
+  --searchInputBackgroundColor: var(--t-hover);
+  --searchInputFocusBackgroundColor: var(--t-bg2);
+  --inputSelectedBackgroundColor: color-mix(in oklch, var(--accent) 6%, transparent);
+  --advancedFormLabelColor: var(--t-warning);
+  --disabledCheckInputColor: var(--hairline);
+  --disabledInputColor: var(--t-faint);
+  --popoverTitleBackgroundColor: var(--paperWarm);
+  --popoverTitleBorderColor: var(--hairline);
+  --popoverBodyBackgroundColor: var(--paper);
+  --popoverShadowColor: oklch(0% 0 0 / 0.18);
+  --popoverTitleBackgroundInverseColor: var(--t-ink);
+  --popoverTitleBorderInverseColor: var(--t-ink2);
+  --popoverShadowInverseColor: oklch(0% 0 0 / 0.32);
+
+  /* Calendar, series, progress */
+  --calendarTodayBackgroundColor: var(--t-bg2);
+  --calendarTodayColor: var(--t-accent2);
+  --calendarDownloadedColor: var(--t-success);
+  --calendarDownloadingColor: var(--purple);
+  --calendarOnAirColor: var(--t-warning);
+  --calendarMissingColor: var(--t-danger);
+  --calendarUnairedColor: oklch(60% 0.095 255);
+  --calendarBackgroundColor: var(--paperCard);
+  --calendarBorderColor: var(--hairline);
+  --calendarTextDim: var(--t-muted);
+  --calendarTextDimAlternate: var(--t-ink2);
+  --calendarFullColorFilter: saturate(0.9) contrast(0.95);
+  --colorImpairedGradient: oklch(100% 0 0);
+  --calendarColorImpairedFullColorGradient: oklch(97% 0.002 247 / 0.2);
+  --calendarColorImpairedPattern: none;
+  --calendarColorImpairedDiagonalPattern: none;
+  --calendarColorImpairedFullColorPattern: none;
+  --calendarColorImpairedFullColorDiagonalPattern: none;
+  --tableRowHoverBackgroundColor: oklch(0% 0 0 / 0.04);
+  --addSeriesBackgroundColor: var(--paperWarm);
+  --seriesBackgroundColor: var(--paperWarm);
+
+  /* Sit on artwork, so theme-independent: no dark-block override */
+  --seriesOverlayBackdrop: oklch(15% 0.008 260 / 0.82);
+  --seriesOverlayInk: oklch(90% 0.007 260);
+  --posterSelectBackgroundColor: var(--t-ink2);
+
+  --searchIconContainerBackgroundColor: var(--paper);
+  --collapseButtonBackgroundColor: var(--paper);
+  --seasonBackgroundColor: var(--paperCard);
+  --episodesBackgroundColor: var(--paper);
+  --progressBarFrontTextColor: oklch(100% 0 0);
+  --progressBarBackTextColor: var(--t-ink2);
+  --progressBarBackgroundColor: var(--hairline);
+  --progressBarPrimaryColor: var(--t-accent);
+  --progressBarSuccessColor: var(--t-success);
+  --progressBarDangerColor: var(--t-danger);
+  --progressBarWarningColor: var(--t-warning);
+  --progressBarDangerPattern: none;
+  --progressBarWarningPattern: none;
+  --logEventsBackgroundColor: var(--paperCard);
+
+  --shadowChip: 0 1px 4px oklch(0% 0 0 / 0.06);
+  --shadowDropdown:
+    0 12px 32px -12px oklch(0% 0 0 / 0.32),
+    0 2px 8px -2px oklch(0% 0 0 / 0.12);
+  --shadowSidebar: 0 24px 60px -16px oklch(0% 0 0 / 0.32);
+  --chipSize: 34px;
+  --transitionSmooth: 160ms cubic-bezier(0.25, 1, 0.5, 1);
+
+  color-scheme: light;
+}
+
+/* The palettes. */
+[data-theme=amber-minimal] {
+  --t-bg: #121212;
+  --t-bg2: #161616;
+  --t-card: #1a1a1a;
+  --t-hover: #2a2a29;
+  --t-border: #2c2c2c;
+  --t-border2: #4d4d4b;
+  --t-sidebar: #0d0d0d;
+  --t-deep: #0c0c0c;
+  --t-ink: #e6e1d8;
+  --t-ink2: #c6c1b8;
+  --t-muted: #8c867c;
+  --t-faint: #615d57;
+  --t-accent: #e8961c;
+  --t-accent2: #bd7c1a;
+  --t-header: #3d2b10;
+  --t-headerInk: #e6e1d8;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=amethyst-haze] {
+  --t-bg: #1b1a21;
+  --t-bg2: #1e1c25;
+  --t-card: #221f29;
+  --t-hover: #322e39;
+  --t-border: #332f3d;
+  --t-border2: #534f5d;
+  --t-sidebar: #15141a;
+  --t-deep: #121115;
+  --t-ink: #e4e0ee;
+  --t-ink2: #c6c1d1;
+  --t-muted: #8d879b;
+  --t-faint: #656170;
+  --t-accent: #a493c9;
+  --t-accent2: #897ba7;
+  --t-header: #343040;
+  --t-headerInk: #e4e0ee;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=bubblegum] {
+  --t-bg: #1f2128;
+  --t-bg2: #22252c;
+  --t-card: #262931;
+  --t-hover: #363840;
+  --t-border: #363a45;
+  --t-border2: #585a63;
+  --t-sidebar: #191b21;
+  --t-deep: #14151a;
+  --t-ink: #f1e9ee;
+  --t-ink2: #d3cad1;
+  --t-muted: #9a919a;
+  --t-faint: #6f6a72;
+  --t-accent: #f3a6c8;
+  --t-accent2: #c98ba8;
+  --t-header: #493a46;
+  --t-headerInk: #f1e9ee;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #f5d999;
+}
+
+[data-theme=cassette] {
+  --t-bg: #d4d4d4;
+  --t-bg2: #eaeaea;
+  --t-card: #fff;
+  --t-hover: #f3f3f3;
+  --t-border: #a8a8a8;
+  --t-border2: #8d8d8d;
+  --t-sidebar: #bdbdbd;
+  --t-deep: #111;
+  --t-ink: #111;
+  --t-ink2: #292929;
+  --t-muted: #555;
+  --t-faint: #818181;
+  --t-accent: #1a237e;
+  --t-accent2: #181e63;
+  --t-header: #e3c414;
+  --t-headerInk: #111;
+  --t-success: #3f9d5c;
+  --t-danger: #cf4b40;
+  --t-warning: #c98a1b;
+}
+
+[data-theme=catppuccin] {
+  --t-bg: #1e1e2e;
+  --t-bg2: #222234;
+  --t-card: #26263a;
+  --t-hover: #333449;
+  --t-border: #45475a;
+  --t-border2: #5d6176;
+  --t-sidebar: #181825;
+  --t-deep: #14141e;
+  --t-ink: #cdd6f4;
+  --t-ink2: #b9c1dd;
+  --t-muted: #9399b2;
+  --t-faint: #6a6e84;
+  --t-accent: #cba6f7;
+  --t-accent2: #a88bcf;
+  --t-header: #3f3753;
+  --t-headerInk: #cdd6f4;
+  --t-success: #a6e3a1;
+  --t-danger: #f38ba8;
+  --t-warning: #f9e2af;
+}
+
+[data-theme=catppuccin-latte] {
+  --t-bg: #eff1f5;
+  --t-bg2: #f2f4f8;
+  --t-card: #f6f7fa;
+  --t-hover: #eeeff3;
+  --t-border: #ccd0da;
+  --t-border2: #b5b9c6;
+  --t-sidebar: #e6e9ef;
+  --t-deep: #4c4f69;
+  --t-ink: #4c4f69;
+  --t-ink2: #575a73;
+  --t-muted: #6c6f85;
+  --t-faint: #9a9cac;
+  --t-accent: #1e66f5;
+  --t-accent2: #2a60d2;
+  --t-header: #aac2f1;
+  --t-headerInk: #4c4f69;
+  --t-success: #40a02b;
+  --t-danger: #d20f39;
+  --t-warning: #df8e1d;
+}
+
+[data-theme=cobalt] {
+  --t-bg: #1c1f26;
+  --t-bg2: #20232c;
+  --t-card: #232731;
+  --t-hover: #333740;
+  --t-border: #323846;
+  --t-border2: #525865;
+  --t-sidebar: #16181e;
+  --t-deep: #121419;
+  --t-ink: #e6e9f0;
+  --t-ink2: #c6cbd6;
+  --t-muted: #8b93a7;
+  --t-faint: #646a7a;
+  --t-accent: #3f6fe0;
+  --t-accent2: #385fbb;
+  --t-header: #1f2b49;
+  --t-headerInk: #e6e9f0;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=cyberpunk] {
+  --t-bg: #0d0d1a;
+  --t-bg2: #14142a;
+  --t-card: #1a1a3a;
+  --t-hover: #2b2b4a;
+  --t-border: #2c2c58;
+  --t-border2: #4f4f76;
+  --t-sidebar: #090912;
+  --t-deep: #080811;
+  --t-ink: #f0f0ff;
+  --t-ink2: #cccce3;
+  --t-muted: #8a8ab0;
+  --t-faint: #5e5e7c;
+  --t-accent: #ff2ecb;
+  --t-accent2: #cf27a8;
+  --t-header: #3f113b;
+  --t-headerInk: #f0f0ff;
+  --t-success: #2ee8a0;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=darcula] {
+  --t-bg: #2b2b2b;
+  --t-bg2: #343536;
+  --t-card: #3c3f41;
+  --t-hover: #45494c;
+  --t-border: #4e5254;
+  --t-border2: #5e6469;
+  --t-sidebar: #313335;
+  --t-deep: #1c1c1c;
+  --t-ink: #a9b7c6;
+  --t-ink2: #9ba4ae;
+  --t-muted: #808080;
+  --t-faint: #626262;
+  --t-accent: #6897bb;
+  --t-accent2: #5c819e;
+  --t-header: #3d4952;
+  --t-headerInk: #a9b7c6;
+  --t-success: #6a8759;
+  --t-danger: #bc3f3c;
+  --t-warning: #cc7832;
+}
+
+[data-theme=dracula] {
+  --t-bg: #282a36;
+  --t-bg2: #2e303e;
+  --t-card: #343746;
+  --t-hover: #444654;
+  --t-border: #44475a;
+  --t-border2: #646775;
+  --t-sidebar: #21222c;
+  --t-deep: #1a1b23;
+  --t-ink: #f8f8f2;
+  --t-ink2: #d2d5de;
+  --t-muted: #8b93b8;
+  --t-faint: #686e8a;
+  --t-accent: #bd93f9;
+  --t-accent2: #9f7ed2;
+  --t-header: #433b59;
+  --t-headerInk: #f8f8f2;
+  --t-success: #50fa7b;
+  --t-danger: #f55;
+  --t-warning: #f1fa8c;
+}
+
+[data-theme=ethereal] {
+  --t-bg: #0f1020;
+  --t-bg2: #121428;
+  --t-card: #161830;
+  --t-hover: #272940;
+  --t-border: #262a4a;
+  --t-border2: #4a4c69;
+  --t-sidebar: #0b0c18;
+  --t-deep: #0a0a15;
+  --t-ink: #ece9f5;
+  --t-ink2: #cac8d9;
+  --t-muted: #8c8aa6;
+  --t-faint: #605f77;
+  --t-accent: #7b77d8;
+  --t-accent2: #6562b3;
+  --t-header: #242442;
+  --t-headerInk: #ece9f5;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #f2b48a;
+}
+
+[data-theme=everforest] {
+  --t-bg: #2d353b;
+  --t-bg2: #303a40;
+  --t-card: #343f44;
+  --t-hover: #414a4c;
+  --t-border: #475258;
+  --t-border2: #606767;
+  --t-sidebar: #272e33;
+  --t-deep: #1d2226;
+  --t-ink: #d3c6aa;
+  --t-ink2: #c0bca6;
+  --t-muted: #9da9a0;
+  --t-faint: #76807d;
+  --t-accent: #83c092;
+  --t-accent2: #72a481;
+  --t-header: #3b4e48;
+  --t-headerInk: #d3c6aa;
+  --t-success: #a7c080;
+  --t-danger: #e67e80;
+  --t-warning: #dbbc7f;
+}
+
+[data-theme=field-office] {
+  --t-bg: #1d1f1d;
+  --t-bg2: #212421;
+  --t-card: #252825;
+  --t-hover: #343734;
+  --t-border: #353935;
+  --t-border2: #545854;
+  --t-sidebar: #171917;
+  --t-deep: #131413;
+  --t-ink: #e4e6e2;
+  --t-ink2: #c6c9c4;
+  --t-muted: #8d928b;
+  --t-faint: #666a64;
+  --t-accent: #5c9a5c;
+  --t-accent2: #4f814f;
+  --t-header: #263526;
+  --t-headerInk: #e4e6e2;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=fern] {
+  --t-bg: #232323;
+  --t-bg2: #272727;
+  --t-card: #2b2b2b;
+  --t-hover: #3b3b3b;
+  --t-border: #3a3a3a;
+  --t-border2: #5a5a5a;
+  --t-sidebar: #1c1c1c;
+  --t-deep: #171717;
+  --t-ink: #ededed;
+  --t-ink2: #ccc;
+  --t-muted: #8e8e8e;
+  --t-faint: #696969;
+  --t-accent: #4caf7d;
+  --t-accent2: #44936b;
+  --t-header: #273c31;
+  --t-headerInk: #ededed;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=flexoki-light] {
+  --t-bg: #fffcf0;
+  --t-bg2: #fdfaef;
+  --t-card: #fbf9ee;
+  --t-hover: #efede3;
+  --t-border: #dad8ce;
+  --t-border2: #b6b4ac;
+  --t-sidebar: #f2f0e5;
+  --t-deep: #100f0f;
+  --t-ink: #100f0f;
+  --t-ink2: #31302e;
+  --t-muted: #6f6e69;
+  --t-faint: #a1a098;
+  --t-accent: #205ea6;
+  --t-accent2: #1c4a80;
+  --t-header: #b3c4d2;
+  --t-headerInk: #100f0f;
+  --t-success: #66800b;
+  --t-danger: #af3029;
+  --t-warning: #ad8301;
+}
+
+[data-theme=gruvbox] {
+  --t-bg: #282828;
+  --t-bg2: #2d2c2c;
+  --t-card: #32302f;
+  --t-hover: #413e39;
+  --t-border: #504945;
+  --t-border2: #6c6359;
+  --t-sidebar: #1d2021;
+  --t-deep: #1a1a1a;
+  --t-ink: #ebdbb2;
+  --t-ink2: #d4c4a2;
+  --t-muted: #a89984;
+  --t-faint: #7b7164;
+  --t-accent: #83a598;
+  --t-accent2: #718c82;
+  --t-header: #333d3b;
+  --t-headerInk: #ebdbb2;
+  --t-success: #b8bb26;
+  --t-danger: #fb4934;
+  --t-warning: #fabd2f;
+}
+
+[data-theme=hackerman] {
+  --t-bg: #0c0f14;
+  --t-bg2: #10141a;
+  --t-card: #131820;
+  --t-hover: #232932;
+  --t-border: #222a36;
+  --t-border2: #444e5a;
+  --t-sidebar: #080a0e;
+  --t-deep: #080a0d;
+  --t-ink: #dff2ff;
+  --t-ink2: #bdcedc;
+  --t-muted: #7d8a9a;
+  --t-faint: #555f6b;
+  --t-accent: #7cf27c;
+  --t-accent2: #66c567;
+  --t-header: #223d26;
+  --t-headerInk: #dff2ff;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=jade-horse] {
+  --t-bg: #18201c;
+  --t-bg2: #1c2520;
+  --t-card: #1f2a25;
+  --t-hover: #2f3a34;
+  --t-border: #2f3d36;
+  --t-border2: #4f5c56;
+  --t-sidebar: #121815;
+  --t-deep: #101512;
+  --t-ink: #e2ece6;
+  --t-ink2: #c3d2ca;
+  --t-muted: #8aa196;
+  --t-faint: #62746b;
+  --t-accent: #7fbf9f;
+  --t-accent2: #6a9f85;
+  --t-header: #2a3d33;
+  --t-headerInk: #e2ece6;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=kanagawa] {
+  --t-bg: #212124;
+  --t-bg2: #262629;
+  --t-card: #2a2a2e;
+  --t-hover: #383839;
+  --t-border: #3a3a40;
+  --t-border2: #575656;
+  --t-sidebar: #1a1a1d;
+  --t-deep: #151517;
+  --t-ink: #dcd7ba;
+  --t-ink2: #bfbca6;
+  --t-muted: #8a8980;
+  --t-faint: #656560;
+  --t-accent: #7e9cd8;
+  --t-accent2: #6b83b4;
+  --t-header: #303746;
+  --t-headerInk: #dcd7ba;
+  --t-success: #98bb6c;
+  --t-danger: #e46876;
+  --t-warning: #e6c384;
+}
+
+[data-theme=kanagawa-dragon] {
+  --t-bg: #181616;
+  --t-bg2: #1c1a1a;
+  --t-card: #201d1d;
+  --t-hover: #2d2b2a;
+  --t-border: #393836;
+  --t-border2: #525250;
+  --t-sidebar: #12120f;
+  --t-deep: #100e0e;
+  --t-ink: #c5c9c5;
+  --t-ink2: #b0b3ad;
+  --t-muted: #8a8980;
+  --t-faint: #62615b;
+  --t-accent: #8ba4b0;
+  --t-accent2: #748891;
+  --t-header: #2d3232;
+  --t-headerInk: #c5c9c5;
+  --t-success: #87a987;
+  --t-danger: #c4746e;
+  --t-warning: #c4b28a;
+}
+
+[data-theme=kanagawa-lotus] {
+  --t-bg: #f2ecbc;
+  --t-bg2: #f4eec4;
+  --t-card: #f6f1cc;
+  --t-hover: #eee9c7;
+  --t-border: #d5cea3;
+  --t-border2: #beb898;
+  --t-sidebar: #e5ddb0;
+  --t-deep: #545464;
+  --t-ink: #545464;
+  --t-ink2: #67676e;
+  --t-muted: #8a8980;
+  --t-faint: #aeac95;
+  --t-accent: #4d699b;
+  --t-accent2: #4f648d;
+  --t-header: #b7baaa;
+  --t-headerInk: #545464;
+  --t-success: #6f894e;
+  --t-danger: #c84053;
+  --t-warning: #77713f;
+}
+
+[data-theme=kanagawa-wave] {
+  --t-bg: #1f1f28;
+  --t-bg2: #242430;
+  --t-card: #2a2a37;
+  --t-hover: #383841;
+  --t-border: #363646;
+  --t-border2: #54535b;
+  --t-sidebar: #16161d;
+  --t-deep: #14141a;
+  --t-ink: #dcd7ba;
+  --t-ink2: #b7b39e;
+  --t-muted: #727169;
+  --t-faint: #555452;
+  --t-accent: #7e9cd8;
+  --t-accent2: #6b83b5;
+  --t-header: #2d3346;
+  --t-headerInk: #dcd7ba;
+  --t-success: #98bb6c;
+  --t-danger: #e46876;
+  --t-warning: #e6c384;
+}
+
+[data-theme=kitsune] {
+  --t-bg: #000;
+  --t-bg2: #070707;
+  --t-card: #0e0e0e;
+  --t-hover: #201f20;
+  --t-border: #222;
+  --t-border2: #474546;
+  --t-sidebar: #050505;
+  --t-deep: #000;
+  --t-ink: #f0e6ec;
+  --t-ink2: #ccc2c9;
+  --t-muted: #8a8088;
+  --t-faint: #5a5358;
+  --t-accent: #e897b8;
+  --t-accent2: #ba7993;
+  --t-header: #37252c;
+  --t-headerInk: #f0e6ec;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=last-horizon] {
+  --t-bg: #121212;
+  --t-bg2: #161616;
+  --t-card: #1a1a1a;
+  --t-hover: #2b2b2b;
+  --t-border: #333;
+  --t-border2: #555;
+  --t-sidebar: #0c0c0c;
+  --t-deep: #0c0c0c;
+  --t-ink: #f2f2f2;
+  --t-ink2: #cecece;
+  --t-muted: #8c8c8c;
+  --t-faint: #616161;
+  --t-accent: #a88f8a;
+  --t-accent2: #8a7672;
+  --t-header: #2e2928;
+  --t-headerInk: #f2f2f2;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=lupine] {
+  --t-bg: #16161f;
+  --t-bg2: #191924;
+  --t-card: #1c1c28;
+  --t-hover: #2c2c38;
+  --t-border: #2b2b3c;
+  --t-border2: #4d4d5d;
+  --t-sidebar: #111118;
+  --t-deep: #0e0e14;
+  --t-ink: #e6e6f2;
+  --t-ink2: #c6c6d6;
+  --t-muted: #8a8aa3;
+  --t-faint: #616175;
+  --t-accent: #5b74f2;
+  --t-accent2: #4d61c8;
+  --t-header: #212748;
+  --t-headerInk: #e6e6f2;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=macrodata] {
+  --t-bg: #1a1f26;
+  --t-bg2: #1e242c;
+  --t-card: #212832;
+  --t-hover: #303841;
+  --t-border: #303a48;
+  --t-border2: #505a67;
+  --t-sidebar: #151a20;
+  --t-deep: #111419;
+  --t-ink: #e0eaf3;
+  --t-ink2: #c1cdd9;
+  --t-muted: #8796a8;
+  --t-faint: #616c7a;
+  --t-accent: #8ec7e8;
+  --t-accent2: #77a5c1;
+  --t-header: #30404c;
+  --t-headerInk: #e0eaf3;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=matte-black] {
+  --t-bg: #121212;
+  --t-bg2: #161616;
+  --t-card: #1a1a1a;
+  --t-hover: #2a2a29;
+  --t-border: #2a2a2a;
+  --t-border2: #4c4b49;
+  --t-sidebar: #0e0e0e;
+  --t-deep: #0c0c0c;
+  --t-ink: #e8e2d8;
+  --t-ink2: #c7c1b6;
+  --t-muted: #8a8478;
+  --t-faint: #605c54;
+  --t-accent: #e0882a;
+  --t-accent2: #b77025;
+  --t-header: #3c2914;
+  --t-headerInk: #e8e2d8;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=meridian] {
+  --t-bg: #17181c;
+  --t-bg2: #1a1c21;
+  --t-card: #1e2026;
+  --t-hover: #2e3036;
+  --t-border: #2c2f38;
+  --t-border2: #4f5159;
+  --t-sidebar: #111215;
+  --t-deep: #0f1012;
+  --t-ink: #eceef2;
+  --t-ink2: #cacdd4;
+  --t-muted: #8c909c;
+  --t-faint: #63666f;
+  --t-accent: #5b8cf0;
+  --t-accent2: #4d75c6;
+  --t-header: #212d45;
+  --t-headerInk: #eceef2;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=miasma] {
+  --t-bg: #222;
+  --t-bg2: #262625;
+  --t-card: #2a2a28;
+  --t-hover: #38362f;
+  --t-border: #3a3a35;
+  --t-border2: #565343;
+  --t-sidebar: #1c1c1c;
+  --t-deep: #161616;
+  --t-ink: #d7c483;
+  --t-ink2: #beb080;
+  --t-muted: #908c7a;
+  --t-faint: #6a675b;
+  --t-accent: #78824b;
+  --t-accent2: #676f43;
+  --t-header: #303226;
+  --t-headerInk: #d7c483;
+  --t-success: #5f875f;
+  --t-danger: #b36d43;
+  --t-warning: #c9a554;
+}
+
+[data-theme=midnight-rose] {
+  --t-bg: #15131c;
+  --t-bg2: #19172c;
+  --t-card: #1d1b3d;
+  --t-hover: #2e2b4c;
+  --t-border: #2e2b52;
+  --t-border2: #504d6f;
+  --t-sidebar: #100e16;
+  --t-deep: #0e0c12;
+  --t-ink: #ece8f5;
+  --t-ink2: #cbc7d9;
+  --t-muted: #8f8aa6;
+  --t-faint: #646076;
+  --t-accent: #c2185b;
+  --t-accent2: #9f174e;
+  --t-header: #371025;
+  --t-headerInk: #ece8f5;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=minimal] {
+  --t-bg: #161616;
+  --t-bg2: #1a1a1a;
+  --t-card: #1e1e1e;
+  --t-hover: #2e2e2e;
+  --t-border: #2e2e2e;
+  --t-border2: #4f4f4f;
+  --t-sidebar: #111;
+  --t-deep: #0e0e0e;
+  --t-ink: #e8e8e8;
+  --t-ink2: #c7c7c7;
+  --t-muted: #8a8a8a;
+  --t-faint: #616161;
+  --t-accent: #e0e0e0;
+  --t-accent2: #b8b8b8;
+  --t-header: #3f3f3f;
+  --t-headerInk: #e8e8e8;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=monokai] {
+  --t-bg: #272822;
+  --t-bg2: #2b2c26;
+  --t-card: #2f302a;
+  --t-hover: #3f403a;
+  --t-border: #3e3d32;
+  --t-border2: #5f5f55;
+  --t-sidebar: #1f201b;
+  --t-deep: #191a16;
+  --t-ink: #f8f8f2;
+  --t-ink2: #d4d4ce;
+  --t-muted: #90908a;
+  --t-faint: #6b6c66;
+  --t-accent: #ae81ff;
+  --t-accent2: #936fd3;
+  --t-header: #3e354d;
+  --t-headerInk: #f8f8f2;
+  --t-success: #a6e22e;
+  --t-danger: #f92672;
+  --t-warning: #e6db74;
+}
+
+[data-theme=nightwalker] {
+  --t-bg: #2a2d36;
+  --t-bg2: #2e313a;
+  --t-card: #31353f;
+  --t-hover: #3f434d;
+  --t-border: #434856;
+  --t-border2: #606471;
+  --t-sidebar: #23262e;
+  --t-deep: #1b1d23;
+  --t-ink: #e3e6ee;
+  --t-ink2: #c6cad5;
+  --t-muted: #9096a6;
+  --t-faint: #6c717f;
+  --t-accent: #4f7cf0;
+  --t-accent2: #486ccb;
+  --t-header: #2d3959;
+  --t-headerInk: #e3e6ee;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=nord] {
+  --t-bg: #2e3440;
+  --t-bg2: #343b49;
+  --t-card: #3b4252;
+  --t-hover: #49505f;
+  --t-border: #4c566a;
+  --t-border2: #697283;
+  --t-sidebar: #2a2f3a;
+  --t-deep: #1e222a;
+  --t-ink: #eceff4;
+  --t-ink2: #d2d8e1;
+  --t-muted: #a3acbd;
+  --t-faint: #7a8291;
+  --t-accent: #88c0d0;
+  --t-accent2: #76a4b3;
+  --t-header: #3f4f5b;
+  --t-headerInk: #eceff4;
+  --t-success: #a3be8c;
+  --t-danger: #bf616a;
+  --t-warning: #ebcb8b;
+}
+
+[data-theme=one-dark] {
+  --t-bg: #282c34;
+  --t-bg2: #2c3038;
+  --t-card: #2f333d;
+  --t-hover: #3d414a;
+  --t-border: #3e4451;
+  --t-border2: #5a606b;
+  --t-sidebar: #21252b;
+  --t-deep: #1a1d22;
+  --t-ink: #dcdfe4;
+  --t-ink2: #c1c5cd;
+  --t-muted: #8f96a3;
+  --t-faint: #6b717c;
+  --t-accent: #61afef;
+  --t-accent2: #5695ca;
+  --t-header: #2f4356;
+  --t-headerInk: #dcdfe4;
+  --t-success: #98c379;
+  --t-danger: #e06c75;
+  --t-warning: #e5c07b;
+}
+
+[data-theme=osaka-jade] {
+  --t-bg: #111c18;
+  --t-bg2: #14201c;
+  --t-card: #172420;
+  --t-hover: #25312a;
+  --t-border: #24372f;
+  --t-border2: #405042;
+  --t-sidebar: #0c1512;
+  --t-deep: #0b1210;
+  --t-ink: #c1c497;
+  --t-ink2: #abb28f;
+  --t-muted: #81927f;
+  --t-faint: #5a695b;
+  --t-accent: #549e6a;
+  --t-accent2: #47845a;
+  --t-header: #1c3325;
+  --t-headerInk: #c1c497;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #d7c995;
+}
+
+[data-theme=perpetuity] {
+  --t-bg: #141c22;
+  --t-bg2: #172027;
+  --t-card: #1a252c;
+  --t-hover: #2a353c;
+  --t-border: #27353e;
+  --t-border2: #48575f;
+  --t-sidebar: #10171c;
+  --t-deep: #0d1216;
+  --t-ink: #dff3f5;
+  --t-ink2: #bed6da;
+  --t-muted: #82a0a8;
+  --t-faint: #5c7279;
+  --t-accent: #5ed6d8;
+  --t-accent2: #4fb1b4;
+  --t-header: #214145;
+  --t-headerInk: #dff3f5;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=retro-82] {
+  --t-bg: #0b1422;
+  --t-bg2: #0e1a2c;
+  --t-card: #102036;
+  --t-hover: #223042;
+  --t-border: #1d3250;
+  --t-border2: #445366;
+  --t-sidebar: #08101b;
+  --t-deep: #070d16;
+  --t-ink: #f6e7c8;
+  --t-ink2: #d1cabc;
+  --t-muted: #8c94a6;
+  --t-faint: #5f6778;
+  --t-accent: #f0a35e;
+  --t-accent2: #c28652;
+  --t-header: #3b302a;
+  --t-headerInk: #f6e7c8;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=ristretto] {
+  --t-bg: #2c2525;
+  --t-bg2: #362e2e;
+  --t-card: #403838;
+  --t-hover: #4f4747;
+  --t-border: #5b5353;
+  --t-border2: #796f70;
+  --t-sidebar: #211c1c;
+  --t-deep: #1d1818;
+  --t-ink: #fff1f3;
+  --t-ink2: #dacdcf;
+  --t-muted: #948a8b;
+  --t-faint: #706767;
+  --t-accent: #f38d70;
+  --t-accent2: #cb7861;
+  --t-header: #4f352e;
+  --t-headerInk: #fff1f3;
+  --t-success: #adda78;
+  --t-danger: #fd6883;
+  --t-warning: #f9cc6c;
+}
+
+[data-theme=rose-pine] {
+  --t-bg: #191724;
+  --t-bg2: #1c1a29;
+  --t-card: #1f1d2e;
+  --t-hover: #2e2c3e;
+  --t-border: #26233a;
+  --t-border2: #47455b;
+  --t-sidebar: #13111e;
+  --t-deep: #100f17;
+  --t-ink: #e0def4;
+  --t-ink2: #c4c1da;
+  --t-muted: #908caa;
+  --t-faint: #66637b;
+  --t-accent: #9ccfd8;
+  --t-accent2: #82aab4;
+  --t-header: #313b47;
+  --t-headerInk: #e0def4;
+  --t-success: #5fbf7f;
+  --t-danger: #eb6f92;
+  --t-warning: #f6c177;
+}
+
+[data-theme=solitude] {
+  --t-bg: #151515;
+  --t-bg2: #181818;
+  --t-card: #1c1c1c;
+  --t-hover: #2b2b2b;
+  --t-border: #2e2e2e;
+  --t-border2: #4d4d4d;
+  --t-sidebar: #101010;
+  --t-deep: #0e0e0e;
+  --t-ink: #d8d8d8;
+  --t-ink2: #bbb;
+  --t-muted: #858585;
+  --t-faint: #5e5e5e;
+  --t-accent: #8f8f8f;
+  --t-accent2: #777;
+  --t-header: #2c2c2c;
+  --t-headerInk: #d8d8d8;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=spreadsheet] {
+  --t-bg: #161816;
+  --t-bg2: #1a1c1a;
+  --t-card: #1d201d;
+  --t-hover: #2d302d;
+  --t-border: #2d322d;
+  --t-border2: #4f534f;
+  --t-sidebar: #111311;
+  --t-deep: #0e100e;
+  --t-ink: #e8ece8;
+  --t-ink2: #c7cdc7;
+  --t-muted: #8a938a;
+  --t-faint: #616861;
+  --t-accent: #4c9a5e;
+  --t-accent2: #418050;
+  --t-header: #1e3122;
+  --t-headerInk: #e8ece8;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=spreadsheet-classic] {
+  --t-bg: #f3f5f9;
+  --t-bg2: #f9fafc;
+  --t-card: #fff;
+  --t-hover: #f3f3f4;
+  --t-border: #c8cfdc;
+  --t-border2: #a7aebb;
+  --t-sidebar: #dde3ef;
+  --t-deep: #111827;
+  --t-ink: #111827;
+  --t-ink2: #2b3342;
+  --t-muted: #5b6475;
+  --t-faint: #9097a3;
+  --t-accent: #2f55b8;
+  --t-accent2: #284694;
+  --t-header: #a9b8de;
+  --t-headerInk: #111827;
+  --t-success: #3f9d5c;
+  --t-danger: #cf4b40;
+  --t-warning: #c98a1b;
+}
+
+[data-theme=synthwave] {
+  --t-bg: #1a1027;
+  --t-bg2: #1f1230;
+  --t-card: #24153a;
+  --t-hover: #35264a;
+  --t-border: #3a2656;
+  --t-border2: #5c4974;
+  --t-sidebar: #140b20;
+  --t-deep: #110a19;
+  --t-ink: #f7eaff;
+  --t-ink2: #d6c7e4;
+  --t-muted: #9a86b3;
+  --t-faint: #6d5d82;
+  --t-accent: #ec5fa0;
+  --t-accent2: #c24f88;
+  --t-header: #441d3c;
+  --t-headerInk: #f7eaff;
+  --t-success: #72f1b8;
+  --t-danger: #fe4450;
+  --t-warning: #fede5d;
+}
+
+[data-theme=tangerine] {
+  --t-bg: #1b1d24;
+  --t-bg2: #1e2129;
+  --t-card: #22252e;
+  --t-hover: #32353d;
+  --t-border: #333743;
+  --t-border2: #545762;
+  --t-sidebar: #16181e;
+  --t-deep: #121317;
+  --t-ink: #e9e9ee;
+  --t-ink2: #c8c9d1;
+  --t-muted: #8a8e9a;
+  --t-faint: #636671;
+  --t-accent: #e06a3a;
+  --t-accent2: #b95b36;
+  --t-header: #422a24;
+  --t-headerInk: #e9e9ee;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=terracotta] {
+  --t-bg: #1d1c1a;
+  --t-bg2: #21201e;
+  --t-card: #252422;
+  --t-hover: #353331;
+  --t-border: #3a3836;
+  --t-border2: #595754;
+  --t-sidebar: #171614;
+  --t-deep: #131211;
+  --t-ink: #e8e2da;
+  --t-ink2: #c9c3bb;
+  --t-muted: #8f8a82;
+  --t-faint: #67645e;
+  --t-accent: #d0714f;
+  --t-accent2: #ac6044;
+  --t-header: #402a21;
+  --t-headerInk: #e8e2da;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=the-matrix] {
+  --t-bg: #050a05;
+  --t-bg2: #080f08;
+  --t-card: #0b140b;
+  --t-hover: #1a271a;
+  --t-border: #163016;
+  --t-border2: #365536;
+  --t-sidebar: #030603;
+  --t-deep: #030603;
+  --t-ink: #c8ffc8;
+  --t-ink2: #a3dca3;
+  --t-muted: #5f9a5f;
+  --t-faint: #406840;
+  --t-accent: #48f03c;
+  --t-accent2: #3bc231;
+  --t-header: #123910;
+  --t-headerInk: #c8ffc8;
+  --t-success: #48f03c;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=tokyo-night] {
+  --t-bg: #1a1b26;
+  --t-bg2: #1f2230;
+  --t-card: #24283b;
+  --t-hover: #30354a;
+  --t-border: #3b4261;
+  --t-border2: #535a7c;
+  --t-sidebar: #16161e;
+  --t-deep: #111219;
+  --t-ink: #c0caf5;
+  --t-ink2: #b3bde7;
+  --t-muted: #9aa5ce;
+  --t-faint: #6d7593;
+  --t-accent: #7aa2f7;
+  --t-accent2: #6787cd;
+  --t-header: #2c354e;
+  --t-headerInk: #c0caf5;
+  --t-success: #9ece6a;
+  --t-danger: #f7768e;
+  --t-warning: #e0af68;
+}
+
+[data-theme=vantablack] {
+  --t-bg: #000;
+  --t-bg2: #060606;
+  --t-card: #0b0b0b;
+  --t-hover: #1e1e1e;
+  --t-border: #1f1f1f;
+  --t-border2: #464646;
+  --t-sidebar: #000;
+  --t-deep: #000;
+  --t-ink: #f5f5f5;
+  --t-ink2: #cbcbcb;
+  --t-muted: #7d7d7d;
+  --t-faint: #515151;
+  --t-accent: #9a9a9a;
+  --t-accent2: #7b7b7b;
+  --t-header: #222;
+  --t-headerInk: #f5f5f5;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+[data-theme=white] {
+  --t-bg: #18181b;
+  --t-bg2: #1c1c1f;
+  --t-card: #1f1f23;
+  --t-hover: #303034;
+  --t-border: #303036;
+  --t-border2: #535358;
+  --t-sidebar: #131316;
+  --t-deep: #101012;
+  --t-ink: #f4f4f5;
+  --t-ink2: #d1d1d4;
+  --t-muted: #8f8f97;
+  --t-faint: #65656c;
+  --t-accent: #d4d4d8;
+  --t-accent2: #aeaeb2;
+  --t-header: #3d3d41;
+  --t-headerInk: #f4f4f5;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+}
+
+/* END GENERATED THEMES */

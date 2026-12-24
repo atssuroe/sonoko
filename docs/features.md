@@ -294,7 +294,7 @@ SABnzbd clients. Series are not copied: franchises come from Shoko. Running it a
 | **Short Date Format**, **Long Date Format**, **Time Format** | How dates and times are shown. |
 | **Time Zone** | The time zone the interface shows times in. Scheduled tasks follow the container's `TZ`. |
 | **Show Relative Dates** | Show "Today", "Yesterday" and "in 2 hours" instead of dates. |
-| **Theme** | Light, dark, or **Auto** to follow your device. |
+| **Theme** | A grid of previews: Sonoko's own **Light** and **Dark**, **Auto** to follow your device, or one of 50 colour themes (Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night, Rosé Pine, Kanagawa, Everforest, Monokai, One Dark, Synthwave, The Matrix and more; five of them light). Press **Save** to apply. The sign-in page follows it too. |
 | **Header Color** | The color of the bar at the top of the page. |
 | **Enable Color-Impaired Mode** | Changes the colors that carry meaning so they are easier to tell apart. |
 | **UI Language** | The interface language (needs a browser reload). |

@@ -17,8 +17,8 @@ import settingsStyles from 'Settings/Settings.module.css';
 import SettingsPage from 'Settings/SettingsPage';
 import { InputChanged } from 'typings/inputs';
 import timeZoneOptions from 'Utilities/Date/timeZoneOptions';
-import titleCase from 'Utilities/String/titleCase';
 import translate from 'Utilities/String/translate';
+import ThemePicker from './ThemePicker';
 import { useManageUiSettings } from './useUiSettings';
 
 const createDateFormatOption = (format: string) => ({
@@ -123,12 +123,6 @@ function UISettings() {
       };
     });
   }, [languageItems]);
-
-  // Must stay in sync with the theme selectors in frontend/src/Styles/Themes/themes.css.
-  const themeOptions = ['auto', 'light', 'dark'].map((theme) => ({
-    key: theme,
-    value: titleCase(theme),
-  }));
 
   const handleInputChange = useCallback(
     (change: InputChanged) => {
@@ -268,17 +262,16 @@ function UISettings() {
                 legend={translate('Style')}
                 caption={translate('StyleCaption')}
               >
+                {/* Sonoko: a picker with a preview of every theme. */}
                 <FormRow>
                   <FormLabel>{translate('Theme')}</FormLabel>
-                  <FormInputHelpText text={translate('ThemeHelpText')} />
-                  <FormInput
-                    type={inputTypes.SELECT}
-                    name="theme"
-                    values={themeOptions}
-                    onChange={handleInputChange}
-                    {...settings.theme}
-                  />
+                  <FormInputHelpText text={translate('ThemePickerHelpText')} />
                 </FormRow>
+                <ThemePicker
+                  name="theme"
+                  value={String(settings.theme.value)}
+                  onChange={handleInputChange}
+                />
 
                 <FormRow>
                   <FormLabel>{translate('HeaderColor')}</FormLabel>

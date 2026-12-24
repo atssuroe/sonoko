@@ -6,7 +6,8 @@ import {
 } from 'Settings/useSettings';
 
 export interface UiSettingsModel {
-  theme: 'auto' | 'dark' | 'light';
+  // Sonoko: auto, light, dark, or a palette theme's ID (Styles/Themes/palettes.ts).
+  theme: string;
   showRelativeDates: boolean;
   shortDateFormat: string;
   longDateFormat: string;

@@ -1,12 +1,12 @@
 import React from 'react';
 import InlineMarkdown from 'Components/Markdown/InlineMarkdown';
 import SectionHeading from 'Components/SectionHeading';
-import useTheme from 'Helpers/Hooks/useTheme';
+import useTheme, { themeKind } from 'Helpers/Hooks/useTheme';
 import translate from 'Utilities/String/translate';
 import styles from './TheTvdb.module.css';
 
 function TheTvdb() {
-  const theme = useTheme();
+  const theme = themeKind(useTheme());
 
   return (
     <div className={styles.container}>
