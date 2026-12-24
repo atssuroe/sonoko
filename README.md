@@ -226,25 +226,46 @@ own. Checking a release's audio *before* downloading it needs Anime Tosho.
 ### Step 1: Plan your folders
 
 Sonoko doesn't need media folders of its own: it learns paths from Shoko and your downloader. It does need to *see*
-the folders those apps use. Inside Sonoko's container, each one gets its own place under `/data`:
+the folders those apps use:
 
-| Inside Sonoko | Mount your… | Matching setting elsewhere |
-| --- | --- | --- |
-| `/data/downloads/torrents` | qBittorrent download folder | qBittorrent's save path for the `sonoko` category |
-| `/data/downloads/usenet` | SABnzbd completed downloads folder | SABnzbd's completed download folder |
-| `/data/anime/drop` | Shoko drop folder | The Shoko managed folder marked **Drop Source** |
-| `/data/anime/library` | Root of your Shoko library | The folder holding your Shoko **Drop Destination** folders |
-| `/data/check/wronglanguage` | A folder for files with the wrong audio | Sonoko's **Wrong Audio Folder** (optional) |
-| `/data/check/duplicates` | A folder for extra copies of episodes | Sonoko's **Duplicates Folder** (optional) |
+| Folder | Matching setting elsewhere |
+| --- | --- |
+| Torrent downloads | qBittorrent's save path for the `sonoko` category |
+| Usenet downloads | SABnzbd's completed download folder |
+| Drop folder | The Shoko managed folder marked **Drop Source** |
+| Library | The root folder holding your Shoko **Drop Destination** folders |
+| Wrong-audio check folder (optional) | Sonoko's **Wrong Audio Folder**: files removed from Shoko for audio language issues |
+| Duplicates check folder (optional) | Sonoko's **Duplicates Folder**: extra copies moved out of the Shoko library |
 
-Mounting the **root** of your library, not each destination folder, means one mount and one path map cover every
-destination folder inside it, including ones you add later. You only need the `usenet` line if you use SABnzbd, the
-`torrents` line if you use qBittorrent, and the `check` lines if you use the clean-up feature.
+You only need the torrent folder if you use qBittorrent, the Usenet folder if you use SABnzbd, and the check folders
+if you use the clean-up feature.
+
+There are two ways to give Sonoko these folders. **Option 1 keeps hardlinks; choose it if you download torrents and
+want them to keep seeding without using double the space.**
 
 ### Step 2: Start Sonoko
 
-With Docker Compose, add Sonoko next to Shoko, ideally on the same Docker network. Replace each path on the left of a
-`:` with the real folder on your computer:
+#### Option 1: Hardlinks (one mount of the common root)
+
+A **hardlink** gives the same file a second name, so a torrent keeps seeding from the download folder while Shoko
+uses the copy in your library, and the file takes up space only once. Sonoko makes the hardlink, and Linux can only
+hardlink within **one mount on one drive**. So mount the **highest folder that contains both your downloads and your
+library** into Sonoko once, and point Sonoko at the folders inside it.
+
+For example, if everything lives under `/mnt/media` on your computer:
+
+```text
+/mnt/media                     (mounted in Sonoko as /data)
+├── downloads
+│   ├── torrents               qBittorrent's download folder
+│   └── usenet                 SABnzbd's completed folder
+├── anime
+│   ├── drop                   Shoko's drop (source) folder
+│   └── library                the root of your Shoko library
+└── check
+    ├── wronglanguage          files removed for audio language issues
+    └── duplicates             duplicates moved out of the library
+```
 
 ```yaml
 services:
@@ -256,7 +277,36 @@ services:
       - TZ=Europe/London              # your time zone
       - SONOKO_SECRET_KEY=change-me   # 32+ random characters: openssl rand -base64 32
     volumes:
-      - ./sonoko:/config                                       # Sonoko's database and settings
+      - ./sonoko:/config              # Sonoko's database and settings
+      - /mnt/media:/data              # the common root of your downloads and library
+    ports:
+      - 8995:8995
+    restart: unless-stopped
+```
+
+Your folders don't have to be laid out like the example. Whatever is inside the common root shows up under `/data`
+at the same place: `/mnt/media/torrents` becomes `/data/torrents`, and so on. Put the check folders inside the same
+root too, so moving a file there is instant.
+
+Hardlinks need the downloads and the library on the **same drive** on your computer. If they are on different
+drives, no mount can hardlink between them: use Option 2, and Sonoko copies finished torrents instead.
+
+#### Option 2: Separate mounts (one per folder)
+
+Mount each folder on its own line. This fits around folders you already have, wherever they are. Replace each path
+on the left of a `:` with the real folder on your computer:
+
+```yaml
+services:
+  sonoko:
+    image: ghcr.io/atssuroe/sonoko:latest
+    environment:
+      - PUID=1000                     # the user Sonoko runs as
+      - PGID=1000
+      - TZ=Europe/London              # your time zone
+      - SONOKO_SECRET_KEY=change-me   # 32+ random characters: openssl rand -base64 32
+    volumes:
+      - ./sonoko:/config                                         # Sonoko's database and settings
       - /path/to/qbittorrent/downloads:/data/downloads/torrents  # qBittorrent's download folder
       - /path/to/sabnzbd/complete:/data/downloads/usenet         # SABnzbd's completed folder
       - /path/to/shoko/drop:/data/anime/drop                     # Shoko's drop (source) folder
@@ -268,13 +318,19 @@ services:
     restart: unless-stopped
 ```
 
+Linux treats every mount line as its own mount, even when the folders are on the same drive, and it can't hardlink
+or instantly move a file from one mount to another. So with Option 2, finished torrents are **copied** into Shoko's
+drop folder (using twice the space), and moving a file to a check folder is a copy followed by a delete.
+
+#### For both options
+
 `SONOKO_SECRET_KEY` locks the passwords and API keys Sonoko saves. Make it long and random, and keep a copy
 somewhere safe. The user `PUID:PGID` must be able to read your downloads and write in Shoko's folders and the check
 folders.
 
-**Tell Sonoko where those folders are in the other apps.** qBittorrent, SABnzbd and Shoko report paths the way
-*their* containers see them, which is usually different from `/data/...`. A **path map** translates each one. You add
-them in later steps; for example:
+**Map the other apps' folders in Sonoko.** qBittorrent, SABnzbd and Shoko report paths the way *their* containers see
+them, which is usually different from where Sonoko sees the same folder. A **path map** translates each one. You add
+them in the steps that follow; with the example folders above:
 
 | App | The path it reports (example) | Where Sonoko sees it | Where to add the map |
 | --- | --- | --- | --- |
@@ -283,18 +339,11 @@ them in later steps; for example:
 | Shoko (drop folder) | `/anime/drop` | `/data/anime/drop` | Settings > Shoko > Path Maps |
 | Shoko (library root) | `/anime/library` | `/data/anime/library` | Settings > Shoko > Path Maps |
 
-The check folders need no path map: only Sonoko uses them.
+Mapping the **root** of your library, not each destination folder, means one path map covers every destination
+folder inside it, including ones you add later. The check folders need no path map: only Sonoko uses them. If an app
+happens to report a folder at exactly the path Sonoko sees it, that folder needs no map either.
 
-> **Separate mounts and hardlinks.** Linux treats every mount line as its own mount, even when the folders are on
-> the same drive. Files can't be hardlinked or instantly moved from one mount to another. With the layout above,
-> finished torrents are **copied** into Shoko's drop folder (using twice the space, and the torrent keeps seeding
-> from its own copy), and moving a file to a check folder is a copy followed by a delete.
->
-> To keep hardlinks and instant moves, put all of these folders under one parent folder on one drive, and mount that
-> parent once instead: `- /path/to/data:/data`. Give qBittorrent, SABnzbd and Shoko the same `/data` mount, and you
-> won't need any path maps. [docs/install.md](docs/install.md) shows both ways.
-
-[docs/install.md](docs/install.md) has a complete example with Shoko and qBittorrent, and how to run Sonoko without
+[docs/install.md](docs/install.md) has complete examples with Shoko and qBittorrent, and how to run Sonoko without
 Docker.
 
 ### Step 3: Make your account and connect Shoko
@@ -338,8 +387,8 @@ page.
 
 ### Step 7: Set up the clean-up folders (optional)
 
-1. Make the two folders on your computer, and mount them at `/data/check/wronglanguage` and `/data/check/duplicates`
-   (Step 2).
+1. Make the two folders on your computer: inside the common root (Option 1), or mounted at
+   `/data/check/wronglanguage` and `/data/check/duplicates` (Option 2).
 2. In **Settings > Download Clients > Library Clean-up**, enter them as Sonoko sees them: `/data/check/wronglanguage`
    and `/data/check/duplicates`.
 3. If you want Sonoko to move files without asking, turn on **Move Wrong Audio Automatically** and/or **Move
