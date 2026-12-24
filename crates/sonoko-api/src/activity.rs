@@ -50,6 +50,23 @@ fn tracked(grab: &GrabRow) -> (&'static str, &'static str, Vec<Value>) {
         ),
         "verified_other" => ("importBlocked", "warning", message("Shoko", "Shoko linked it to episodes the grab did not target".into())),
         "verified" => ("imported", "ok", Vec::new()),
+        // Sonoko: a hardlinked torrent whose library links the clean-up removed; only the client has its files.
+        "orphaned_language" => (
+            "orphanedLanguage",
+            "warning",
+            message(
+                "Orphaned (wrong language)",
+                "Its files lacked the wanted audio, so their hardlinks left Shoko's library. Only the download client has a copy".into(),
+            ),
+        ),
+        "orphaned_duplicate" => (
+            "orphanedDuplicate",
+            "warning",
+            message(
+                "Orphaned (duplicate)",
+                "Shoko keeps better files of its episodes, so its hardlinks left the library. Only the download client has a copy".into(),
+            ),
+        ),
         _ => ("failed", "error", message("Failed", grab.failure_reason.clone().unwrap_or_default())),
     }
 }
@@ -124,7 +141,8 @@ fn queue_record(grab: &GrabRow, clients: &HashMap<i64, String>, seasons: &HashMa
 async fn queue_grabs(state: &AppState) -> Result<Vec<GrabRow>, ApiError> {
     let mut grabs = state.store.active_grabs().await?;
     for grab in state.store.recent_grabs(200).await? {
-        if matches!(grab.state.as_str(), "unrecognized" | "verified_other") && !grabs.iter().any(|have| have.id == grab.id) {
+        let orphaned = matches!(grab.state.as_str(), "orphaned_language" | "orphaned_duplicate") && !grab.client_removed;
+        if (orphaned || matches!(grab.state.as_str(), "unrecognized" | "verified_other")) && !grabs.iter().any(|have| have.id == grab.id) {
             grabs.push(grab);
         }
     }
@@ -554,6 +572,11 @@ pub async fn unblock_bulk(State(state): State<AppState>, Json(body): Json<Ids>) 
 /// `GET /duplicates`: episodes held by two or more files, each file with its group, quality, Sonoko's custom-format
 /// score and whether it is the one to keep by score (bible, "Missing and duplicates").
 pub async fn duplicates(State(state): State<AppState>) -> Result<Json<Vec<Value>>, ApiError> {
+    Ok(Json(duplicate_groups(&state).await?))
+}
+
+/// The duplicated episodes, each with its files best first and the best marked `keep`.
+pub(crate) async fn duplicate_groups(state: &AppState) -> Result<Vec<Value>, ApiError> {
     let duplicated = state.store.duplicate_episodes().await?;
     let files = state.store.files_on_disk().await?;
     let episodes: HashMap<i64, sonoko_store::CatalogEpisode> =
@@ -602,13 +625,18 @@ pub async fn duplicates(State(state): State<AppState>) -> Result<Json<Vec<Value>
             "files": list,
         }));
     }
-    Ok(Json(out))
+    Ok(out)
 }
 
 /// `DELETE /duplicates/location/{id}`: deletes one file location through Shoko (never automatic).
 pub async fn delete_location(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
     let shoko = state.shoko.client().ok_or_else(|| ApiError::bad_request("Shoko is not connected"))?;
+    let location = state.store.library_location(id).await?;
     shoko.delete_file_location(id).await.map_err(|error| ApiError::bad_request(format!("Shoko did not delete it: {error}")))?;
-    history(&state, "duplicateRemoved", None, &[], json!({ "locationId": id })).await;
+    if let Some(location) = &location {
+        // Gone from the list at once, before Shoko's event says so.
+        state.store.forget_location(location.shoko_file_id, id).await?;
+    }
+    history(&state, "duplicateRemoved", None, &[], json!({ "locationId": id, "path": location.map(|location| location.path) })).await;
     Ok(Json(json!({})))
 }

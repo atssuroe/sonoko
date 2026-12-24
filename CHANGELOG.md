@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Files with English audio flagged as lacking it.** Shoko passes MediaInfo's language tag through as it is, and
+  that can carry a region (`en-US`, `ja-JP`); Sonoko only knew `en` and `eng`, so a dual-audio file could be called
+  Japanese-only. Regions are understood now, tracks already recorded are read again the same way, and the health
+  warning drops the files it wrongly named.
+
+### Added
+
+- **Activity > Wrong Audio.** Every file in the library whose audio tracks (from Shoko's media info) lack what its
+  franchise's audio rule wants, not only Sonoko's own downloads: the new Check Library Files task (System > Tasks,
+  every 6 hours) reads the audio of each file in a franchise with a rule. Keep a file to take it off the list, delete
+  it through Shoko, or move it out for checking.
+- **Clean-up folders.** Settings > Download Clients > Library Clean-up names a wrong-audio folder and a duplicates
+  folder in Sonoko's container (mount `/wronglanguage` and `/duplicates`, say). Moving puts a file under
+  `<folder>/<franchise>/` and has Shoko forget it without deleting it, so you can check Shoko and your library before
+  deciding what becomes of it. Duplicates has a Move button too. With **Move Wrong Audio Automatically** or **Move
+  Duplicates Automatically** on, Check Library Files does the moving; duplicates keep the best file of each episode,
+  and a file that is the only one of some episode never moves.
+- **Hardlinks are unlinked, not moved.** A library file that is a hardlink of a torrent still in its client is only
+  removed from the library through Shoko; the client keeps its copy. When none of the torrent's files is left in
+  Shoko, its download shows in Activity > Queue as **Orphaned (wrong language)** or **Orphaned (duplicate)** until it
+  leaves the client.
+
 ## [0.1.12] - 2026-12-19
 
 ### Added

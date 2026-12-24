@@ -1291,7 +1291,8 @@ async fn a_verified_file_without_the_wanted_audio_is_flagged() {
     assert!(history.to_string().contains("wrongAudio"), "{history}");
     let health = api(&state, "GET", "/api/v3/health", None).await.body;
     let warning = health.as_array().unwrap().iter().find(|check| check["source"] == "AudioLanguage").expect("a warning").clone();
-    assert!(warning["message"].as_str().unwrap().contains("Kaiju Gakuen - 05"), "{warning}");
+    assert!(warning["message"].as_str().unwrap().contains("a.mkv"), "{warning}");
+    assert!(warning["message"].as_str().unwrap().contains("Activity > Wrong Audio"), "{warning}");
     assert!(!shoko.received_requests().await.unwrap().iter().any(|request| request.method.as_str() == "DELETE"));
 
     // The file leaves Shoko (replaced by hand): the warning goes.
@@ -1301,5 +1302,212 @@ async fn a_verified_file_without_the_wanted_audio_is_flagged() {
     command(&state, json!({ "name": "ClientPoll" })).await;
     let health = api(&state, "GET", "/api/v3/health", None).await.body;
     assert!(!health.to_string().contains("AudioLanguage"), "{health}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A library file in the mirror at `path` (as Shoko sees it), holding the episodes.
+async fn library_file(state: &AppState, id: i64, path: &Path, eids: &[i64]) {
+    video(path, 1);
+    let mut tx = state.store.begin().await.unwrap();
+    let file = FileRow {
+        shoko_file_id: id,
+        size: 1024 * 1024,
+        release_group: None,
+        group: None,
+        crc32: None,
+        version: Some(1),
+        locations: vec![LocationRow {
+            location_id: id,
+            managed_folder_id: 1,
+            relative_path: path.file_name().unwrap().to_string_lossy().into(),
+            path: path.display().to_string(),
+        }],
+        episodes: eids.iter().map(|eid| FileEpisodeRow { eid: *eid, aid: eid / 100, percent: 100, shoko_episode_id: Some(*eid) }).collect(),
+    };
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn set_handoff(state: &AppState, changes: Value) {
+    let mut section = api(state, "GET", "/api/v3/settings/handoff", None).await.body;
+    for (key, value) in changes.as_object().unwrap() {
+        section[key] = value.clone();
+    }
+    let saved = api(state, "PUT", "/api/v3/settings/handoff", Some(section)).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+}
+
+/// Activity > Wrong Audio: the Check Library Files task reads the audio of every file in a franchise with an audio
+/// rule (not only Sonoko's downloads); files without the wanted audio are listed, can be kept, and move into the
+/// wrong-audio folder (by hand, or by the task when told to), with Shoko forgetting them but never deleting them.
+#[tokio::test]
+async fn files_without_the_wanted_audio_are_listed_and_moved_out_for_checking() {
+    let dir = scratch("wrongaudio");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    api(&state, "PUT", &format!("/api/v3/series/{series}"), Some(json!({ "audioLanguage": "english" }))).await;
+    let library = dir.join("library");
+    // 81: Japanese only. 82: English with a region, as MediaInfo writes it. 83: no media info yet.
+    library_file(&state, 81, &library.join("[A] Kaiju Gakuen - 01.mkv"), &[101]).await;
+    library_file(&state, 82, &library.join("[B] Kaiju Gakuen - 02 [Dual Audio].mkv"), &[102]).await;
+    library_file(&state, 83, &library.join("[C] Kaiju Gakuen - 03.mkv"), &[103]).await;
+    library_file(&state, 84, &library.join("[D] Kaiju Gakuen - 04.mkv"), &[104]).await;
+    let shoko = MockServer::start().await;
+    for (id, audio) in [
+        (81, json!({ "Audio": [{ "LanguageCode": "ja-JP", "Language": "Japanese" }] })),
+        (82, json!({ "Audio": [{ "LanguageCode": "en-US", "Language": "None" }, { "LanguageCode": "ja-JP", "Language": "Japanese" }] })),
+        (83, Value::Null),
+        (84, json!({ "Audio": [{ "LanguageCode": "jpn", "Language": "Japanese" }] })),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v3/File/{id}")))
+            .and(query_param("include", "MediaInfo"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ID": id, "MediaInfo": audio })))
+            .mount(&shoko)
+            .await;
+    }
+    Mock::given(method("DELETE")).and(path("/api/v3/File/Location/81")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    Mock::given(method("DELETE")).and(path("/api/v3/File/Location/84")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+
+    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    assert!(done["message"].as_str().unwrap().starts_with("Read the audio of 3 file(s)"), "{done}");
+    let listed = api(&state, "GET", "/api/v3/wrongaudio", None).await.body;
+    let files: Vec<i64> = listed.as_array().unwrap().iter().map(|row| row["shokoFileId"].as_i64().unwrap()).collect();
+    assert_eq!(files, [81, 84], "{listed}");
+    assert_eq!(listed[0]["audioTracks"], json!(["japanese"]));
+    assert_eq!(listed[0]["wanted"], "english");
+    assert_eq!(listed[0]["seriesTitle"], "Kaiju Gakuen");
+    let health = api(&state, "GET", "/api/v3/health", None).await.body;
+    assert!(health.to_string().contains("2 file(s) lack the audio"), "{health}");
+
+    // Kept: off the list; and back.
+    api(&state, "PUT", "/api/v3/wrongaudio/84", Some(json!({ "kept": true }))).await;
+    assert_eq!(api(&state, "GET", "/api/v3/wrongaudio", None).await.body.as_array().unwrap().len(), 1);
+    api(&state, "PUT", "/api/v3/wrongaudio/84", Some(json!({ "kept": false }))).await;
+
+    // Moving needs the folder, and the folder must exist.
+    let refused = api(&state, "POST", "/api/v3/wrongaudio/location/81/move", None).await;
+    assert_eq!(refused.status, 400);
+    assert!(refused.body["message"].as_str().unwrap().contains("Wrong Audio Folder"), "{}", refused.body);
+    let quarantine = dir.join("wronglanguage");
+    set_handoff(&state, json!({ "wrongAudioFolder": quarantine.display().to_string() })).await;
+    let refused = api(&state, "POST", "/api/v3/wrongaudio/location/81/move", None).await;
+    assert!(refused.body["message"].as_str().unwrap().contains("does not exist"), "{}", refused.body);
+    std::fs::create_dir_all(&quarantine).unwrap();
+
+    let moved = api(&state, "POST", "/api/v3/wrongaudio/location/81/move", None).await;
+    assert_eq!(moved.status, 200, "{}", moved.body);
+    let target = quarantine.join("Kaiju Gakuen").join("[A] Kaiju Gakuen - 01.mkv");
+    assert_eq!(moved.body["path"], target.display().to_string());
+    assert!(target.is_file() && !library.join("[A] Kaiju Gakuen - 01.mkv").exists());
+    let forgot =
+        shoko.received_requests().await.unwrap().into_iter().find(|request| request.method.as_str() == "DELETE").expect("Shoko asked");
+    assert_eq!(forgot.url.path(), "/api/v3/File/Location/81");
+    assert!(forgot.url.query().unwrap().contains("deleteFile=false"), "{:?}", forgot.url);
+    let history = api(&state, "GET", "/api/v3/history?page=1&pageSize=20", None).await.body;
+    assert!(history.to_string().contains("fileMoved"), "{history}");
+
+    // Told to, the task moves what it finds by itself.
+    set_handoff(&state, json!({ "moveWrongAudio": true })).await;
+    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    assert!(done["message"].as_str().unwrap().contains("moved 1 wrong-audio file(s)"), "{done}");
+    assert!(quarantine.join("Kaiju Gakuen").join("[D] Kaiju Gakuen - 04.mkv").is_file());
+    assert_eq!(api(&state, "GET", "/api/v3/wrongaudio", None).await.body, json!([]));
+    let health = api(&state, "GET", "/api/v3/health", None).await.body;
+    assert!(!health.to_string().contains("AudioLanguage"), "{health}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Duplicates move into the duplicates folder by hand, or by the task, which keeps the best file of each episode and
+/// never moves a file that is the only one of some episode.
+#[tokio::test]
+async fn duplicates_move_out_keeping_the_best_and_every_episode() {
+    let dir = scratch("duplicatesmove");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let library = dir.join("library");
+    // Episode 105 in three files: 1080p (best), 720p, and a 480p batch that alone holds episode 106.
+    library_file(&state, 91, &library.join("[A] Kaiju Gakuen - 05 (1080p).mkv"), &[105]).await;
+    library_file(&state, 92, &library.join("[B] Kaiju Gakuen - 05 (720p).mkv"), &[105]).await;
+    library_file(&state, 93, &library.join("[C] Kaiju Gakuen - 05-06 (480p).mkv"), &[105, 106]).await;
+    let shoko = MockServer::start().await;
+    Mock::given(method("DELETE")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(404)).mount(&shoko).await;
+    api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+    let quarantine = dir.join("duplicates");
+    std::fs::create_dir_all(&quarantine).unwrap();
+    set_handoff(&state, json!({ "duplicatesFolder": quarantine.display().to_string(), "moveDuplicates": true })).await;
+
+    let done = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    assert!(done["message"].as_str().unwrap().contains("moved 1 duplicate file(s)"), "{done}");
+    assert!(quarantine.join("Kaiju Gakuen").join("[B] Kaiju Gakuen - 05 (720p).mkv").is_file());
+    assert!(library.join("[A] Kaiju Gakuen - 05 (1080p).mkv").is_file() && library.join("[C] Kaiju Gakuen - 05-06 (480p).mkv").is_file());
+
+    // By hand, any duplicate can go.
+    let moved = api(&state, "POST", "/api/v3/duplicates/location/93/move", None).await;
+    assert_eq!(moved.status, 200, "{}", moved.body);
+    assert!(quarantine.join("Kaiju Gakuen").join("[C] Kaiju Gakuen - 05-06 (480p).mkv").is_file());
+    assert_eq!(api(&state, "GET", "/api/v3/duplicates", None).await.body, json!([]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// In hardlink mode, a library file that is a hardlink of a torrent still in its client is not moved: Shoko removes
+/// the library link, and the client keeps its copy. Once none of the torrent's files is left in Shoko, its download
+/// shows in Activity as orphaned.
+#[tokio::test]
+async fn hardlinked_files_are_unlinked_not_moved_and_their_download_is_orphaned() {
+    let dir = scratch("hardlinkclean");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    api(&state, "PUT", &format!("/api/v3/series/{series}"), Some(json!({ "audioLanguage": "english" }))).await;
+    let (downloads, library) = (dir.join("downloads/Kaiju Batch"), dir.join("library"));
+    for (id, eid) in [(85, 105), (86, 106)] {
+        let name = format!("[J] Kaiju Gakuen - {:02}.mkv", eid - 100);
+        library_file(&state, id, &library.join(&name), &[eid]).await;
+        std::fs::create_dir_all(&downloads).unwrap();
+        std::fs::hard_link(library.join(&name), downloads.join(&name)).unwrap();
+    }
+    let grab = sonoko_store::GrabRow {
+        franchise_id: Some(series),
+        eids: vec![105, 106],
+        release_title: "[J] Kaiju Gakuen - 05-06 (1080p)".into(),
+        protocol: "torrent".into(),
+        client_id: 1,
+        client_item_id: Some("abc123".into()),
+        trigger: "manual".into(),
+        ..sonoko_store::GrabRow::default()
+    };
+    let id = state.store.insert_grab(&grab).await.unwrap();
+    state.store.set_grab_shoko_files(id, &[85, 86]).await.unwrap();
+    state.store.set_grab_state(id, "verified", None).await.unwrap();
+    let shoko = MockServer::start().await;
+    Mock::given(method("DELETE")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+    // No wrong-audio folder is needed to remove a link.
+
+    let first = api(&state, "POST", "/api/v3/wrongaudio/location/85/move", None).await;
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(first.body, json!({ "moved": false, "unlinked": true, "orphaned": false }));
+    let deleted = shoko.received_requests().await.unwrap().into_iter().find(|request| request.method.as_str() == "DELETE").unwrap();
+    assert_eq!(deleted.url.path(), "/api/v3/File/Location/85");
+    assert!(deleted.url.query().unwrap().contains("deleteFile=true"), "{:?}", deleted.url);
+    assert!(downloads.join("[J] Kaiju Gakuen - 05.mkv").is_file(), "the client's copy stays");
+    assert_eq!(state.store.grab(id).await.unwrap().unwrap().state, "verified", "one of its files is still in Shoko");
+
+    let last = api(&state, "POST", "/api/v3/wrongaudio/location/86/move", None).await;
+    assert_eq!(last.body, json!({ "moved": false, "unlinked": true, "orphaned": true }));
+    assert_eq!(state.store.grab(id).await.unwrap().unwrap().state, "orphaned_language");
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=20", None).await.body;
+    let row = queue["records"].as_array().unwrap().iter().find(|record| record["id"] == id).expect("in the queue").clone();
+    assert_eq!((row["trackedDownloadState"].as_str(), row["trackedDownloadStatus"].as_str()), (Some("orphanedLanguage"), Some("warning")));
+    assert!(row["statusMessages"].to_string().contains("Only the download client has a copy"), "{row}");
+    let history = api(&state, "GET", "/api/v3/history?page=1&pageSize=20", None).await.body;
+    assert!(history.to_string().contains("hardlinkRemoved"), "{history}");
+
+    // Gone from the client: gone from the queue.
+    state.store.set_grab_client_removed(id).await.unwrap();
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=20", None).await.body;
+    assert!(!queue["records"].as_array().unwrap().iter().any(|record| record["id"] == id), "{queue}");
     let _ = std::fs::remove_dir_all(&dir);
 }

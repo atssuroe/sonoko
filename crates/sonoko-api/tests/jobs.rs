@@ -25,7 +25,8 @@ async fn scheduled_tasks_are_listed_and_editable() {
             "MissingEpisodeSearch",
             "ClientPoll",
             "RssSync",
-            "DeletedEpisodeSearch"
+            "DeletedEpisodeSearch",
+            "CheckLibraryFiles"
         ]
     );
     assert_eq!(tasks[3]["interval"], 15);
@@ -38,7 +39,7 @@ async fn scheduled_tasks_are_listed_and_editable() {
     // Only the optional tasks can be switched off; the others can still change their interval.
     let optional: Vec<&str> =
         tasks.as_array().unwrap().iter().filter(|task| task["canDisable"] == true).map(|task| task["taskName"].as_str().unwrap()).collect();
-    assert_eq!(optional, ["Backup", "MissingEpisodeSearch", "RssSync", "DeletedEpisodeSearch"]);
+    assert_eq!(optional, ["Backup", "MissingEpisodeSearch", "RssSync", "DeletedEpisodeSearch", "CheckLibraryFiles"]);
     let edited = api(&state, "PUT", "/api/v3/system/task/3", Some(json!({ "interval": 720, "enabled": false }))).await;
     assert_eq!(edited.status, StatusCode::OK);
     assert_eq!((edited.body["interval"].as_i64(), edited.body["enabled"].as_bool()), (Some(720), Some(false)));

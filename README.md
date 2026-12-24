@@ -75,7 +75,7 @@ flowchart LR
 - **Audio language rule**, per franchise or for the whole library: any audio, English audio required (dub or dual
   audio), or Japanese audio (no English-only dubs). It reads dub terms and a list of dub groups from release names,
   can check a release's real audio tracks through Anime Tosho's MediaInfo before grabbing, learns dub groups from the
-  files you already have, and flags downloaded files whose audio breaks the rule.
+  files you already have, and checks the audio of every file in your library against the rule.
 - Blocklist, duplicate detection, and upgrades within your profile's cutoff.
 
 **Downloading and the hand-off to Shoko**
@@ -84,6 +84,10 @@ flowchart LR
 - Finished torrents are **hardlinked** into Shoko's drop folder so they keep seeding, or **moved** and removed from
   the client if you prefer (Settings > Download Clients). Usenet downloads are moved.
 - Picks the right files out of multi-file torrents and batches; you can choose them by hand.
+- **Library clean-up**: Activity > Wrong Audio lists files whose audio breaks their franchise's rule, and Activity >
+  Duplicates the episodes held in more than one file. Keep, delete, or move a file into a folder you mount (such as
+  `/wronglanguage` or `/duplicates`) to check it before deciding; Sonoko can do the moving by itself. A hardlink of a
+  torrent still seeding is only unlinked from the library, and the download shows as orphaned in the queue.
 - Downloads Sonoko did not start can be matched to an episode by hand from the queue.
 - An episode only counts as done once Shoko has hashed and recognised the file. Path maps translate folders when your
   containers see them under different paths.
@@ -150,6 +154,9 @@ services:
     volumes:
       - ./sonoko:/config              # Sonoko's database and settings
       - /mnt/data:/data               # your downloads and Shoko's folders
+      # Optional: folders files leave the library into for checking (Settings > Download Clients)
+      # - /mnt/data/check/wronglanguage:/wronglanguage
+      # - /mnt/data/check/duplicates:/duplicates
     ports:
       - 8995:8995
     restart: unless-stopped
@@ -200,6 +207,8 @@ sees folders under other paths than Sonoko does, add a path map there.
 - **Audio Language** (Settings > Indexers > Options) sets the library's audio rule; a franchise's **Edit** window can
   override it.
 - **Notifications** (Settings > Connect): a webhook or Discord.
+- **Library Clean-up** (Settings > Download Clients): the wrong-audio and duplicates folders, and whether files move
+  there automatically. Keep them on the same drive as your library so a move is a rename, not a copy.
 - **Missing Episode Search** (System > Tasks): tick **Enabled** to search for monitored missing episodes once a day,
   oldest-searched first. It is off by default.
 

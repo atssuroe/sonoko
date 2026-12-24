@@ -36,6 +36,13 @@ const SONOKO_EVENTS: Record<string, [IconName, IconKind, string]> = {
     kinds.DEFAULT,
     'HistoryDuplicateRemovedTooltip',
   ],
+  wrongAudioRemoved: [
+    icons.DELETE,
+    kinds.DEFAULT,
+    'HistoryWrongAudioRemovedTooltip',
+  ],
+  fileMoved: [icons.MOVE, kinds.INFO, 'HistoryFileMovedTooltip'],
+  hardlinkRemoved: [icons.MOVE, kinds.WARNING, 'HistoryHardlinkRemovedTooltip'],
 };
 
 function getIconName(eventType: HistoryEventType, data: HistoryData) {

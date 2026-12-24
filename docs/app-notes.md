@@ -435,3 +435,32 @@ optional ones are Missing Episode Search, RSS Sync, Re-search Deleted Episodes a
 `jobs.rs`). The others keep downloads moving (Download Client Poll), the library in step with Shoko, the indexer list
 and health current, or the database tidy. RSS sync and automatic search also have their own switches in Settings >
 Indexers; the task switch stops the schedule, not the feature. System > Tasks shows the checkbox only where it applies.
+
+## Library clean-up (Wrong Audio, clean-up folders)
+
+- **Audio of every file.** `file_audio` (migration 0017) holds each Shoko file's audio-track languages, read by the
+  Check Library Files task for files in a franchise whose audio rule is not "any" (up to 2000 a run, 10 ms apart) and
+  by the hand-off's layer-three check for Sonoko's downloads. The migration copies what the grab checks had recorded.
+  The list is worked out when asked: a file is wrong when its tracks are all known and lack the language its first
+  franchise wants, and it has not been kept. A rule change applies at once; a franchise changed to a rule reads its
+  files on the next run.
+- **Language tags.** Shoko's `LanguageCode` is MediaInfo's own tag (`MediaContainer.Stream.Language`, ISO 639-1 with
+  an optional region), and `Language` its `TitleLanguage` name, `None` when the tag has a region Shoko cannot map.
+  Sonoko reads the part before `-` or `_`, then the name. `tracks_verdict` reads stored tracks through
+  `track_language`, so lists recorded as `en-us` before the fix count as English without a re-read.
+- **Moving.** The Shoko path map gives the file as Sonoko sees it; it goes to `<folder>/<franchise title>/<name>`
+  (`name (2)` when taken) by rename, or copy and remove across file systems. Then `DELETE /File/Location/{id}` with
+  `deleteFile=false&deleteFolder=true`: Shoko forgets the location, and an empty folder left behind goes. Sonoko
+  forgets it in its mirror at once, without waiting for Shoko's event. If Shoko refuses, the file has moved and the
+  answer says so.
+- **Hardlinks.** Before moving, a file with more than one link whose Shoko file belongs to a torrent grab still in its
+  client (`client_removed = 0`) is a hardlink import: Shoko deletes the location (`deleteFile=true`), which removes
+  only the library link. When none of the grab's Shoko files has a location left, the grab becomes
+  `orphaned_language` or `orphaned_duplicate` (final states). The queue lists orphaned grabs until a client poll no
+  longer finds them, and "Remove completed" removes them from the client like verified ones once seeding is done. A
+  moved (not hardlinked) torrent import has one link and moves like any file.
+- **Automatic duplicates.** `duplicate_moves` takes the Duplicates page's "keep best" (quality weight, version,
+  size) and moves a file only when it is kept in no episode and every episode it covers is a duplicated one that keeps
+  another file, so a batch that alone holds an episode stays.
+- **Health.** The AudioLanguage warning names files (not grabs) and points to Activity > Wrong Audio; a CleanupFolder
+  warning appears when a configured folder does not exist in the container.

@@ -291,6 +291,15 @@ impl ShokoClient {
         check(&route, response).await
     }
 
+    /// `DELETE /api/v3/File/Location/{id}?deleteFile=false`: makes Shoko forget a file location whose file was moved
+    /// out of the library, leaving whatever is at the path alone. An empty folder left behind goes. Needs an admin
+    /// key.
+    pub async fn forget_file_location(&self, location_id: i64) -> Result<(), ShokoError> {
+        let route = format!("api/v3/File/Location/{location_id}");
+        let response = self.send(Method::DELETE, &route, &[("deleteFile", "false".into()), ("deleteFolder", "true".into())]).await?;
+        check(&route, response).await
+    }
+
     /// An image from Shoko's image API (`route` as [`crate::models::Image::route`] gives it): the bytes and their
     /// content type, or `None` when Shoko has no such image.
     pub async fn image(&self, route: &str) -> Result<Option<(Vec<u8>, String)>, ShokoError> {

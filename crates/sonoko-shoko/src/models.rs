@@ -222,12 +222,16 @@ impl MediaInfo {
     pub fn audio_languages(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for stream in &self.audio {
+            // `LanguageCode` is MediaInfo's own tag, which can carry a region (`en-US`); `Language` is Shoko's name for
+            // it (`English`), or `None`/`Unknown` when Shoko could not tell.
             let code = stream.language_code.as_deref().unwrap_or("").trim().to_ascii_lowercase();
-            let language = match code.as_str() {
+            let base = code.split(['-', '_']).next().unwrap_or("").to_string();
+            let name = stream.language.as_deref().map(str::to_lowercase).filter(|name| !matches!(name.as_str(), "" | "none" | "unknown"));
+            let language = match base.as_str() {
                 "eng" | "en" => "english".to_string(),
-                "jpn" | "ja" => "japanese".to_string(),
-                "" | "unk" | "und" | "mis" | "zxx" => "unknown".to_string(),
-                _ => stream.language.as_deref().map(str::to_lowercase).filter(|name| !name.is_empty() && name != "none").unwrap_or(code),
+                "jpn" | "ja" | "jp" => "japanese".to_string(),
+                "" | "unk" | "und" | "mis" | "zxx" => name.unwrap_or_else(|| "unknown".to_string()),
+                _ => name.unwrap_or(code),
             };
             if !out.contains(&language) {
                 out.push(language);
@@ -373,4 +377,24 @@ pub struct PluginStatus {
     pub api_version: i64,
     #[serde(default)]
     pub enabled: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shoko passes MediaInfo's language tag through, region and all.
+    #[test]
+    fn audio_languages_read_regions_and_names() {
+        let info: MediaInfo = serde_json::from_value(serde_json::json!({ "Audio": [
+            { "LanguageCode": "en-US", "Language": "None" },
+            { "LanguageCode": "ja-JP", "Language": "Japanese" },
+            { "LanguageCode": "jpn", "Language": "Japanese" },
+            { "LanguageCode": null, "Language": "English" },
+            { "LanguageCode": "fr", "Language": "French" },
+            { "LanguageCode": "und", "Language": "Unknown" },
+        ] }))
+        .unwrap();
+        assert_eq!(info.audio_languages(), ["english", "japanese", "french", "unknown"]);
+    }
 }

@@ -6,7 +6,10 @@ use sqlx::sqlite::SqliteRow;
 use crate::{Result, Store, now};
 
 /// Grab states that are over: the grab no longer needs polling or a hand-off.
-pub const FINAL_GRAB_STATES: [&str; 6] = ["verified", "verified_other", "unrecognized", "failed", "removed", "imported"];
+/// `orphaned_language` and `orphaned_duplicate`: a hardlinked torrent whose library links were all removed by the
+/// clean-up (wrong audio, or a duplicate), so only the download client holds its files.
+pub const FINAL_GRAB_STATES: [&str; 8] =
+    ["verified", "verified_other", "unrecognized", "failed", "removed", "imported", "orphaned_language", "orphaned_duplicate"];
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GrabRow {
@@ -202,9 +205,33 @@ impl Store {
     /// Finished grabs still in their client: for "Remove completed".
     pub async fn finished_grabs_on_client(&self, client_id: i64) -> Result<Vec<GrabRow>> {
         let rows = sqlx::query(&format!(
-            "SELECT {COLUMNS} FROM grab WHERE client_id = ? AND client_removed = 0 AND state IN ('verified', 'verified_other') ORDER BY id"
+            "SELECT {COLUMNS} FROM grab WHERE client_id = ? AND client_removed = 0
+               AND state IN ('verified', 'verified_other', 'orphaned_language', 'orphaned_duplicate') ORDER BY id"
         ))
         .bind(client_id)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.iter().map(grab_row).collect())
+    }
+
+    /// The newest torrent grab still in its client whose files include this Shoko file: the other link of a file
+    /// hardlinked into the library.
+    pub async fn seeding_grab_of_file(&self, shoko_file_id: i64) -> Result<Option<GrabRow>> {
+        let row = sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM grab WHERE protocol = 'torrent' AND client_removed = 0
+               AND EXISTS (SELECT 1 FROM json_each(grab.shoko_file_ids_json) WHERE value = ?) ORDER BY id DESC LIMIT 1"
+        ))
+        .bind(shoko_file_id)
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(row.as_ref().map(grab_row))
+    }
+
+    /// Orphaned grabs still listed as in their client.
+    pub async fn orphaned_grabs(&self) -> Result<Vec<GrabRow>> {
+        let rows = sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM grab WHERE client_removed = 0 AND state IN ('orphaned_language', 'orphaned_duplicate') ORDER BY id"
+        ))
         .fetch_all(self.pool())
         .await?;
         Ok(rows.iter().map(grab_row).collect())

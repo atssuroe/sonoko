@@ -109,6 +109,8 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
             .filter_map(|grab| Some((grab.client_id, grab.client_item_id?.to_lowercase())))
             .collect();
         let mut unknown = Vec::new();
+        // Orphaned downloads stay in the queue until their client no longer has them.
+        let orphaned = state.store.orphaned_grabs().await.map_err(|error| retry(&error))?;
         for row in &clients {
             let mine: Vec<&&GrabRow> = downloading.iter().filter(|grab| grab.client_id == row.id).collect();
             if !row.enable && mine.is_empty() {
@@ -131,6 +133,12 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
             for grab in mine {
                 let item = grab.client_item_id.as_deref().and_then(|id| items.iter().find(|item| item.id.eq_ignore_ascii_case(id)));
                 follow(state, grab, item, &settings).await.map_err(|error| JobError::Retry(error.message()))?;
+            }
+            for grab in orphaned.iter().filter(|grab| grab.client_id == row.id) {
+                let present = grab.client_item_id.as_deref().is_some_and(|id| items.iter().any(|item| item.id.eq_ignore_ascii_case(id)));
+                if !present {
+                    let _ = state.store.set_grab_client_removed(grab.id).await;
+                }
             }
             for item in &items {
                 if !known_ids.contains(&(row.id, item.id.to_lowercase())) {
@@ -160,7 +168,7 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
     }
     // Layer three of the audio rule: verified files whose audio is not known yet, and the warning for wrong ones.
     crate::handoff::recheck_imported_audio(state).await;
-    crate::handoff::refresh_audio_health(state).await;
+    crate::cleanup::refresh_health(state).await;
     notify(state).await;
     Ok(if notes.is_empty() {
         format!("{} download(s) followed", downloading.len())

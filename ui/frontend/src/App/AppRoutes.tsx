@@ -4,6 +4,7 @@ import Blocklist from 'Activity/Blocklist/Blocklist';
 import Duplicates from 'Activity/Duplicates/Duplicates';
 import History from 'Activity/History/History';
 import Queue from 'Activity/Queue/Queue';
+import WrongAudio from 'Activity/WrongAudio/WrongAudio';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
 import NotFound from 'Components/NotFound';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
@@ -53,7 +54,7 @@ export function appRouteElements() {
       <Route path="/series/:titleSlug" element={<SeriesDetailsPage />} />
 
       {/*
-        Activity (M4). Duplicates is Sonoko's own page.
+        Activity (M4). Duplicates and Wrong Audio are Sonoko's own pages.
       */}
 
       <Route path="/activity/queue" element={<Queue />} />
@@ -63,6 +64,8 @@ export function appRouteElements() {
       <Route path="/activity/blocklist" element={<Blocklist />} />
 
       <Route path="/activity/duplicates" element={<Duplicates />} />
+
+      <Route path="/activity/wrongaudio" element={<WrongAudio />} />
 
       {/*
         Settings

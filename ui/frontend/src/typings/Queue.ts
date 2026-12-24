@@ -10,6 +10,9 @@ export type QueueTrackedDownloadStatus = 'ok' | 'warning' | 'error';
 export type QueueTrackedDownloadState =
   | 'downloading'
   | 'importBlocked'
+  // Sonoko: hardlinked torrents whose library links the clean-up removed.
+  | 'orphanedLanguage'
+  | 'orphanedDuplicate'
   | 'importPending'
   | 'importing'
   | 'imported'

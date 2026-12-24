@@ -1,6 +1,9 @@
 // Sonoko: the Duplicates page. Each episode Shoko holds in two or more files, with the file to keep by quality,
-// version and size marked. Deleting goes through Shoko, one file at a time, and is never automatic.
+// version and size marked. Deleting goes through Shoko, one file at a time; moving puts the file in the duplicates
+// folder for checking (automatic only when Settings > Download Clients says so).
 import React, { useCallback, useState } from 'react';
+import { useMoveLocation } from 'Activity/WrongAudio/useWrongAudio';
+import { errorText, outcomeText } from 'Activity/WrongAudio/WrongAudio';
 import Alert from 'Components/Alert';
 import Label from 'Components/Label';
 import SpinnerIconButton from 'Components/Link/SpinnerIconButton';
@@ -41,7 +44,16 @@ function FileRow({
   file: DuplicateFile;
 }) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [isMoveOpen, setIsMoveOpen] = useState(false);
   const { mutate, isPending, error } = useDeleteLocation(file.locationId ?? 0);
+  const move = useMoveLocation('duplicates', file.locationId ?? 0);
+
+  const handleMovePress = useCallback(() => setIsMoveOpen(true), []);
+  const handleMoveCancel = useCallback(() => setIsMoveOpen(false), []);
+  const handleMoveConfirm = useCallback(() => {
+    setIsMoveOpen(false);
+    move.mutate();
+  }, [move]);
 
   const handleDeletePress = useCallback(() => setIsConfirmOpen(true), []);
   const handleCancel = useCallback(() => setIsConfirmOpen(false), []);
@@ -63,6 +75,12 @@ function FileRow({
             {error.statusBody?.message ?? translate('DuplicateDeleteError')}
           </Alert>
         ) : null}
+        {move.error ? (
+          <Alert kind={kinds.DANGER}>{errorText(move.error)}</Alert>
+        ) : null}
+        {move.data ? (
+          <Alert kind={kinds.SUCCESS}>{outcomeText(move.data)}</Alert>
+        ) : null}
       </TableRowCell>
       <TableRowCell>{file.releaseGroup ?? ''}</TableRowCell>
       <TableRowCell>
@@ -74,6 +92,22 @@ function FileRow({
       </TableRowCell>
       <TableRowCell>{formatBytes(file.size)}</TableRowCell>
       <TableRowCell>
+        <SpinnerIconButton
+          name={icons.MOVE}
+          title={translate('MoveToDuplicatesFolder')}
+          isSpinning={move.isPending}
+          isDisabled={!file.locationId}
+          onPress={handleMovePress}
+        />
+        <ConfirmModal
+          isOpen={isMoveOpen}
+          kind={kinds.PRIMARY}
+          title={translate('MoveToDuplicatesFolder')}
+          message={translate('MoveFileMessage', { path: file.path })}
+          confirmLabel={translate('Move')}
+          onConfirm={handleMoveConfirm}
+          onCancel={handleMoveCancel}
+        />
         <SpinnerIconButton
           name={icons.DELETE}
           title={translate('DeleteThroughShoko')}

@@ -66,7 +66,7 @@ pub fn to_shoko(maps: &[PathMapRow], local: &Path) -> String {
 
 /// A folder name safe on every file system. A video extension is dropped (a single-file release's title is often
 /// its file name), so the folder does not look like a video.
-fn safe_name(text: &str) -> String {
+pub(crate) fn safe_name(text: &str) -> String {
     let text = match text.rsplit_once('.') {
         Some((stem, extension)) if VIDEO_EXTENSIONS.contains(&extension.to_lowercase().as_str()) => stem,
         _ => text,
@@ -467,16 +467,20 @@ pub async fn check_imported_audio(state: &AppState, grab: &GrabRow) {
     }
     let mut tracks: Vec<String> = Vec::new();
     let mut known = false;
+    // Each file's own tracks, for Activity > Wrong Audio.
+    let mut per_file: Vec<(i64, Vec<String>)> = Vec::new();
     for file in &grab.shoko_file_ids {
         match shoko.file_media(*file).await {
             Ok(Some(media)) => {
                 if let Some(info) = media.media_info {
                     known = true;
-                    for language in info.audio_languages() {
-                        if !tracks.contains(&language) {
-                            tracks.push(language);
+                    let languages = info.audio_languages();
+                    for language in &languages {
+                        if !tracks.contains(language) {
+                            tracks.push(language.clone());
                         }
                     }
+                    per_file.push((*file, languages));
                 }
             }
             Ok(None) => {}
@@ -485,6 +489,9 @@ pub async fn check_imported_audio(state: &AppState, grab: &GrabRow) {
                 return;
             }
         }
+    }
+    for (file, languages) in &per_file {
+        let _ = state.store.set_file_audio(*file, languages).await;
     }
     let verdict = if known { sonoko_decision::language::tracks_verdict(rule, &tracks) } else { None };
     let check = match verdict {
@@ -504,38 +511,25 @@ pub async fn check_imported_audio(state: &AppState, grab: &GrabRow) {
             json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "audioTracks": tracks, "wanted": rule }),
         )
         .await;
-        refresh_audio_health(state).await;
+        let settings = crate::cleanup::settings(state).await;
+        if settings.move_wrong_audio && settings.wrong_audio_folder.is_some() {
+            let wrong: Vec<i64> = per_file
+                .iter()
+                .filter(|(_, languages)| sonoko_decision::language::tracks_verdict(rule, languages) == Some(false))
+                .map(|(file, _)| *file)
+                .collect();
+            crate::cleanup::move_files(state, &wrong, crate::cleanup::Reason::WrongAudio).await;
+        }
+        crate::cleanup::refresh_health(state).await;
     }
 }
 
-/// Verified grabs from the last six hours whose audio is not known yet, checked again: Shoko may read a file's media
-/// info after it identifies it.
+/// Checks the audio of recently verified grabs whose media info was not there yet.
 pub async fn recheck_imported_audio(state: &AppState) {
     let Ok(grabs) = state.store.grabs_awaiting_audio(6).await else { return };
     for grab in grabs {
         check_imported_audio(state, &grab).await;
     }
-}
-
-/// The health warning for downloaded files without the audio their franchise wants, while they stay in Shoko.
-pub async fn refresh_audio_health(state: &AppState) {
-    let Ok(wrong) = state.store.wrong_audio_grabs().await else { return };
-    let checks = if wrong.is_empty() {
-        Vec::new()
-    } else {
-        let titles: Vec<&str> = wrong.iter().take(3).map(|grab| grab.release_title.as_str()).collect();
-        let more = if wrong.len() > 3 { format!(" and {} more", wrong.len() - 3) } else { String::new() };
-        vec![crate::integrations::finding(
-            "AudioLanguage",
-            sonoko_mirror::HealthLevel::Warning,
-            format!(
-                "{} downloaded file(s) lack the audio their franchise wants (from Shoko's media info): {}{more}. See History for their audio tracks",
-                wrong.len(),
-                titles.join(", ")
-            ),
-        )]
-    };
-    state.health.set("audio", checks);
 }
 
 /// "Remove replaced file after verification": other files of the same episodes go, through Shoko.

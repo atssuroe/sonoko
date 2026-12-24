@@ -52,6 +52,7 @@ import {
   Folder,
   FolderInput,
   FolderOpen,
+  FolderOutput,
   FolderPen,
   FolderTree,
   Globe,
@@ -163,6 +164,8 @@ export const FLAG = Flag;
 export const FOOTNOTE = Asterisk;
 export const FOLDER = Folder;
 export const FOLDER_OPEN = FolderOpen;
+// Sonoko: move a file out of the library for checking.
+export const MOVE = FolderOutput;
 export const GENRE = Drama;
 export const GLOBE = Globe;
 export const GRIP = GripVertical;

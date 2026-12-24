@@ -10,6 +10,7 @@ mod activity;
 mod app;
 pub mod auth;
 mod catchup;
+mod cleanup;
 pub mod events;
 mod files;
 mod grab;
@@ -298,6 +299,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/blocklist/{id}", delete(activity::unblock))
         .route("/api/v3/duplicates", get(activity::duplicates))
         .route("/api/v3/duplicates/location/{id}", delete(activity::delete_location))
+        .route("/api/v3/duplicates/location/{id}/move", post(cleanup::move_duplicate))
+        .route("/api/v3/wrongaudio", get(cleanup::list))
+        .route("/api/v3/wrongaudio/{id}", put(cleanup::keep))
+        .route("/api/v3/wrongaudio/location/{id}", delete(cleanup::delete))
+        .route("/api/v3/wrongaudio/location/{id}/move", post(cleanup::move_wrong_audio))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_api_key));
     let app = Router::new()
         .route("/ping", get(ping))

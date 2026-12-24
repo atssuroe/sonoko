@@ -112,6 +112,20 @@ function getQueueStatus({
     }
   }
 
+  // Sonoko: only the download client still has an orphaned download's files.
+  if (
+    trackedDownloadState === 'orphanedLanguage' ||
+    trackedDownloadState === 'orphanedDuplicate'
+  ) {
+    iconName = icons.DOWNLOADED;
+    iconKind = kinds.WARNING;
+    title = translate(
+      trackedDownloadState === 'orphanedLanguage'
+        ? 'OrphanedLanguage'
+        : 'OrphanedDuplicate'
+    );
+  }
+
   return { iconName, iconKind, title, hasWarning, hasError };
 }
 

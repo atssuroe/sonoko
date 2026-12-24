@@ -23,6 +23,10 @@ interface HandoffSettingsModel {
   stallTimeout: number;
   redownloadFailed: boolean;
   torrentTransfer: string;
+  wrongAudioFolder: string;
+  duplicatesFolder: string;
+  moveWrongAudio: boolean;
+  moveDuplicates: boolean;
 }
 
 const torrentTransferOptions: EnhancedSelectInputValue<string>[] = [
@@ -147,6 +151,55 @@ function HandoffOptions() {
               {...settings.redownloadFailed}
             />
           </FormRow>
+
+          {/* Sonoko: where files leave the library for checking (Activity > Wrong Audio and Duplicates). */}
+          <FieldSet legend={translate('LibraryCleanup')}>
+            <FormRow>
+              <FormLabel>{translate('WrongAudioFolder')}</FormLabel>
+              <FormInputHelpText text={translate('WrongAudioFolderHelpText')} />
+              <FormInput
+                type={inputTypes.TEXT}
+                name="wrongAudioFolder"
+                placeholder="/wronglanguage"
+                onChange={handleInputChange}
+                {...settings.wrongAudioFolder}
+              />
+            </FormRow>
+
+            <FormRow>
+              <FormLabel>{translate('MoveWrongAudio')}</FormLabel>
+              <FormInput
+                type={inputTypes.CHECK}
+                name="moveWrongAudio"
+                helpText={translate('MoveWrongAudioHelpText')}
+                onChange={handleInputChange}
+                {...settings.moveWrongAudio}
+              />
+            </FormRow>
+
+            <FormRow>
+              <FormLabel>{translate('DuplicatesFolder')}</FormLabel>
+              <FormInputHelpText text={translate('DuplicatesFolderHelpText')} />
+              <FormInput
+                type={inputTypes.TEXT}
+                name="duplicatesFolder"
+                placeholder="/duplicates"
+                onChange={handleInputChange}
+                {...settings.duplicatesFolder}
+              />
+            </FormRow>
+
+            <FormRow>
+              <FormLabel>{translate('MoveDuplicates')}</FormLabel>
+              <FormInput
+                type={inputTypes.CHECK}
+                name="moveDuplicates"
+                helpText={translate('MoveDuplicatesHelpText')}
+                onChange={handleInputChange}
+                {...settings.moveDuplicates}
+              />
+            </FormRow>
+          </FieldSet>
 
           <SpinnerButton
             kind={kinds.PRIMARY}

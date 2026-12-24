@@ -76,6 +76,12 @@ fn default_section(section: &str) -> Option<Value> {
             "redownloadFailed": true,
             // Sonoko: how torrents reach Shoko. "hardlink" keeps them seeding; "move" takes them out of the client.
             "torrentTransfer": "hardlink",
+            // Sonoko: where files leave the library for checking (paths in Sonoko's container), and whether the
+            // Check Library Files task moves them there by itself.
+            "wrongAudioFolder": "",
+            "duplicatesFolder": "",
+            "moveWrongAudio": false,
+            "moveDuplicates": false,
         })),
         "indexer" => Some(json!({
             "minimumAge": 0,

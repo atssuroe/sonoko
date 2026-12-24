@@ -42,10 +42,25 @@ pub fn tracks_verdict(rule: AudioRule, tracks: &[String]) -> Option<bool> {
         AudioRule::English => "english",
         AudioRule::Japanese => "japanese",
     };
+    let tracks: Vec<String> = tracks.iter().map(|track| track_language(track)).collect();
     if tracks.iter().any(|track| track == wanted) {
         return Some(true);
     }
     (!tracks.is_empty() && !tracks.iter().any(|track| track == "unknown")).then_some(false)
+}
+
+/// One audio track's language as the rule compares it: `english`, `japanese`, `unknown`, or the name or code given,
+/// lower case. Codes come as MediaInfo writes them: `en`, `eng`, `en-US`, `ja-JP`, and so on; a language name
+/// (`English`) is read too. Tracks stored before the region was understood (`en-us`) are read again the same way.
+pub fn track_language(track: &str) -> String {
+    let text = track.trim().to_ascii_lowercase();
+    let base = text.split(['-', '_']).next().unwrap_or("");
+    match base {
+        "en" | "eng" | "english" => "english".into(),
+        "ja" | "jpn" | "jp" | "japanese" => "japanese".into(),
+        "" | "unk" | "und" | "mis" | "zxx" | "unknown" | "none" => "unknown".into(),
+        _ => text,
+    }
 }
 
 /// Whether the name says it carries Japanese audio as well (dual or multi audio).
@@ -102,5 +117,25 @@ mod tests {
         assert!(!dual_audio(&parse_release(dub).unwrap(), dub));
         assert_eq!(AudioRule::parse("English"), AudioRule::English);
         assert_eq!(AudioRule::parse(""), AudioRule::Any);
+    }
+
+    #[test]
+    fn track_languages_with_regions_count() {
+        for (track, language) in [
+            ("en-US", "english"),
+            ("en-us", "english"),
+            ("eng", "english"),
+            ("ja-JP", "japanese"),
+            ("jpn", "japanese"),
+            ("und", "unknown"),
+            ("fr-FR", "fr-fr"),
+            ("German", "german"),
+        ] {
+            assert_eq!(track_language(track), language, "{track}");
+        }
+        let stored = ["en-us".to_string(), "ja-jp".to_string()];
+        assert_eq!(tracks_verdict(AudioRule::English, &stored), Some(true));
+        assert_eq!(tracks_verdict(AudioRule::Japanese, &stored), Some(true));
+        assert_eq!(tracks_verdict(AudioRule::English, &["ja-jp".to_string()]), Some(false));
     }
 }
