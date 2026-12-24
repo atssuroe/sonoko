@@ -407,6 +407,8 @@ Shoko has identified the file.
 
 ## Settings worth knowing
 
+The most useful settings are below. [docs/features.md](docs/features.md) explains every setting in Sonoko.
+
 | Where | Setting | What it does |
 | --- | --- | --- |
 | Settings > Indexers > Options | **RSS Sync**, **Re-search on Delete** | Turn on automatic grabbing from new releases, and searching again when a file is deleted. |
@@ -438,6 +440,7 @@ Shoko has identified the file.
 
 ## More documentation
 
+- [Every setting explained](docs/features.md): each setting, page by page, and what it does
 - [Install in detail](docs/install.md): folders, path maps, a full Docker Compose file, running without Docker
 - [Reference](docs/reference.md): how it works inside, environment variables, the API, building from source
 - [The Shoko plugin](docs/plugin.md): what it fetches, its settings and its API

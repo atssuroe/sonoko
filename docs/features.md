@@ -1,0 +1,347 @@
+# Sonoko settings, and what each one does
+
+This page lists every setting in Sonoko, page by page in the order of the sidebar, and what changing it does. The
+[README](../README.md) explains what Sonoko is and walks through the first setup. [install.md](install.md) covers
+folders and Docker, and the [reference](reference.md) lists the environment variables.
+
+Defaults are given where they matter. "Automatic search" means a search Sonoko starts by itself or from a
+**Search Monitored** button; "interactive search" means the list of releases you pick from by hand.
+
+## Contents
+
+- [Settings > Shoko](#settings--shoko)
+- [Settings > Profiles](#settings--profiles)
+- [Settings > Quality](#settings--quality)
+- [Settings > Custom Formats](#settings--custom-formats)
+- [Settings > Indexers](#settings--indexers)
+- [Settings > Download Clients](#settings--download-clients)
+- [Settings > Connect](#settings--connect)
+- [Settings > Tags](#settings--tags)
+- [Settings > General](#settings--general)
+- [Settings > UI](#settings--ui)
+- [A franchise's Edit window](#a-franchises-edit-window)
+- [System > Tasks](#system--tasks)
+- [Buttons that start work](#buttons-that-start-work)
+
+## Settings > Shoko
+
+### Status
+
+Read-only. Shows whether Shoko can be reached and its version, whether Sonoko is receiving Shoko's live events, the
+version of the Sonoko plugin inside Shoko, and when Sonoko last copied Shoko's library.
+
+### Connection
+
+| Setting | Effect |
+| --- | --- |
+| **URL** | Shoko's address, such as `http://shoko:8111`. Saving reconnects at once and copies Shoko's library again. |
+| **API Key** | A key made in Shoko. Sonoko uses it for every request. Leave it empty to sign in with a user instead. |
+| **Username**, **Password** | A Shoko admin user, used when there is no API key. Deleting files and installing nothing else needs admin rights. |
+| **Device Name** | The name Shoko shows for Sonoko's sign-in (default `sonoko`). |
+| **Test** | Checks the address and credentials without saving, and reports Shoko's version and whether the plugin is installed. |
+
+The passwords and keys you save are locked with `SONOKO_SECRET_KEY` before they are stored.
+
+### Plugin Repository
+
+| Setting | Effect |
+| --- | --- |
+| **URL** | Read-only. The address to add in Shoko's **Settings > Plugins** so Shoko installs and updates the Sonoko plugin from Sonoko. Use the address Shoko reaches Sonoko at (such as `http://sonoko:8995/...`), not `localhost`. |
+| **Versions Served** | The plugin versions Sonoko is offering. The Docker image carries the one that matches it. |
+
+### Shoko Folders
+
+Read-only. Shoko's managed folders, and which is the **Drop Source** (where Sonoko puts finished downloads) and which
+are **Drop Destinations** (your library). Change these in Shoko.
+
+### Path Maps
+
+Each map translates a path Shoko reports into the path Sonoko sees for the same folder, for example `/anime/library`
+→ `/data/anime/library`. Needed whenever Shoko's container and Sonoko's mount the folder at different paths. Sonoko
+tests each map with real files when you save it. One map for the root of your library covers every destination folder
+inside it. The library clean-up uses these maps to find files to move.
+
+## Settings > Profiles
+
+### Quality Profiles
+
+A quality profile decides which qualities a franchise accepts and when Sonoko stops upgrading. Each franchise uses
+one.
+
+| Setting | Effect |
+| --- | --- |
+| **Name** | Shown when you pick a profile for a franchise. |
+| **Upgrades Allowed** | On: Sonoko replaces a file with a better one until the cutoff is reached. Off: the first acceptable release is kept. |
+| **Upgrade Until** | The cutoff quality. Once an episode has a file at this quality, Sonoko stops looking for better ones. |
+| **Qualities** | Tick the qualities to accept, and drag them into order: higher in the list is better. Grouped qualities count as equal. |
+| **Minimum Custom Format Score** | Releases scoring below this (from your custom formats) are rejected. |
+| **Upgrade Until Custom Format Score** | Once a file reaches this score, Sonoko stops upgrading for better formats. |
+
+A profile used by a franchise can't be deleted, and neither can the last one.
+
+### Delay Profiles
+
+A delay makes Sonoko wait before grabbing, so a better release can turn up first.
+
+| Setting | Effect |
+| --- | --- |
+| **Preferred Protocol** | Usenet or torrent first, when both have an equal release. |
+| **Usenet Delay**, **Torrent Delay** | Minutes to wait after a release appears before grabbing it. |
+| **Bypass if Highest Quality** | Grab at once when the release is already the profile's best quality. |
+| **Bypass if Above Custom Format Score**, **Minimum Custom Format Score** | Grab at once when the release's custom format score reaches the minimum given. |
+| **Tags** | Only franchises with a matching tag use this delay profile. The default profile (no tags) applies to the rest and can't be deleted. |
+
+### Release Profiles
+
+| Setting | Effect |
+| --- | --- |
+| **Name**, **Enable Profile** | A label, and whether the profile is used at all. |
+| **Must Contain** | A release is only accepted if its name contains one of these terms. |
+| **Must Not Contain** | A release containing any of these terms is rejected. |
+| **Indexer** | Limit the profile to one indexer, or leave it for all. |
+| **Tags**, **Excluded Tags** | Use the profile only for franchises with a matching tag, and never for franchises with an excluded tag. |
+| **Reject Unaired Releases**, **Air Date Grace Period** | Kept from Sonarr's form; Sonoko doesn't use them. |
+
+## Settings > Quality
+
+### Quality Definitions
+
+For each quality (480p, 720p, 1080p, and the source it came from), the smallest and largest size Sonoko accepts per
+minute of video, and the preferred size. A release outside the range is rejected; between equal releases, the one
+closest to the preferred size wins. Anime episodes' lengths come from AniDB.
+
+## Settings > Custom Formats
+
+A custom format gives releases a score when their name matches what you describe: a release group, a word such as
+"BD", a codec, a resolution, and so on. Each quality profile gives every format a score, and the scores add up.
+
+| Setting | Effect |
+| --- | --- |
+| **Name** | Shown in release lists and in profiles. |
+| **Conditions** | What the release must match: release title (text or regular expression), release group, source, resolution, size, indexer flag, and others. Each can be required, or negated ("must not"). |
+| **Include Custom Format when Renaming** | Kept from Sonarr's form; Sonoko never renames files, so it has no effect. |
+
+Higher scores win between releases of equal quality, and the profile's minimum and cutoff scores apply. **Import from
+Sonarr** brings your existing formats over.
+
+## Settings > Indexers
+
+### Prowlarr
+
+| Setting | Effect |
+| --- | --- |
+| **URL** | Prowlarr's address, such as `http://prowlarr:9696`. |
+| **API Key** | From Prowlarr's **Settings > General**. |
+
+### Indexers
+
+The indexers you set up in Prowlarr, listed by Sonoko. You don't add indexers here; you choose what each is used for:
+
+| Setting | Effect |
+| --- | --- |
+| **RSS** | Used by RSS sync to catch new releases. |
+| **Automatic Search** | Used when Sonoko searches by itself. Turn this off (and leave Interactive Search on) for indexers you only want to search by hand. |
+| **Interactive Search** | Used when you open the release list for an episode. |
+| **Priority** | Between two otherwise equal releases, the indexer with the lower number wins (1 to 50, default 25). |
+
+### Options
+
+#### Release rules
+
+| Setting | Effect |
+| --- | --- |
+| **Minimum Age** | Usenet only. Minutes a release must have been up before it is grabbed, so it has time to reach your provider. |
+| **Retention** | Usenet only. Releases older than this many days are rejected. 0 means no limit. |
+| **Maximum Size** | Releases larger than this (MB) are rejected. 0 means no limit. |
+| **Minimum Seeders** | Torrents with fewer seeders are rejected (default 1). |
+
+#### Automatic grabbing
+
+| Setting | Effect |
+| --- | --- |
+| **RSS Sync Interval** | Minutes between RSS syncs (default 15). 0 stops RSS sync completely. |
+| **RSS Sync** | Off by default. On: each RSS sync grabs new releases from RSS indexers for monitored episodes of airing entries. |
+| **Re-search on Delete** | Off by default. On: when Shoko reports that a monitored episode's last file was deleted, Sonoko searches for it again. |
+| **Automatic Grab Confidence** | How sure Sonoko must be that a release matches the right AniDB episodes before an automatic search grabs it (default 85). Less certain releases are still shown, marked, in interactive search. |
+| **Batch Coverage** | A batch release is grabbed only when it holds at least this share (default 50 %) of the entry's monitored missing episodes; otherwise single episodes are preferred. |
+| **Queries per Search** | The most text queries one search sends to Prowlarr (default 6). Each title and numbering style is one query; more finds more but costs more requests. |
+| **Search All Missing Pause** | Seconds between the searches of Search All Missing (default 30, 5 to 3600). Shorter finishes sooner; longer is gentler on indexers with request limits. A change applies to a run already going. |
+
+#### Audio language
+
+| Setting | Effect |
+| --- | --- |
+| **Audio Language** | The audio rule for every franchise that has no rule of its own: **Any audio** (default), **English audio required** (a dub or dual audio), or **Japanese audio** (English-only dubs refused). Releases that break the rule are rejected with the reason, but you can still grab them by hand. Files in franchises with a rule are checked for wrong audio. |
+| **Dub Terms** | Words, phrases or `/regex/i` patterns that mean "English audio" in a release name, such as "Dual Audio" or "English Dub". |
+| **Dub Groups** | Release groups whose releases count as English audio even without a dub term in the name. |
+| **Check Audio Tracks** | On by default. For franchises with a rule, Sonoko reads a release's real audio tracks from Anime Tosho before grabbing it. Known tracks outweigh the name. Releases Anime Tosho doesn't know fall back to the name. |
+| **Learn Dub Groups From Your Files** | On by default. When a release's name shows no English audio, Sonoko checks your files from the same group in the same franchise; if Shoko found an English track in them, that group counts as a dub group for that franchise. |
+
+#### Anime Tosho
+
+| Setting | Effect |
+| --- | --- |
+| **Search Anime Tosho by AniDB ID** | Off by default. On: Sonoko also looks up wanted episodes on Anime Tosho by their exact AniDB anime and episode numbers, so releases match whatever they are called. Works without Prowlarr. |
+| **URL** | Anime Tosho's feed address. No account or key is needed. |
+| **Torrents** | Offer each release's torrent. |
+| **Usenet** | Offer the NZB of releases Anime Tosho has copied to Usenet. |
+| **Automatic Search** | Off by default. On: automatic searches (Search Monitored, Search All Missing, re-searches) use Anime Tosho too. Off: interactive search only. |
+| **Priority** | Like an indexer's priority: between equal releases, the lower number wins (default 25). |
+
+## Settings > Download Clients
+
+### Download Clients
+
+Add qBittorrent for torrents and SABnzbd for Usenet. Each client has:
+
+| Setting | Effect |
+| --- | --- |
+| **Name** | Shown in the queue and history. |
+| **Enable** | Off: Sonoko sends nothing to this client. |
+| **Host**, **Port**, **Use SSL**, **URL Base** | The client's address. URL Base is only needed if the client sits under a path, as in `http://host:port/base/`. |
+| **Username**, **Password** (qBittorrent) / **API Key** (SABnzbd) | The client's credentials, locked before they are stored. |
+| **Category** | The client category Sonoko adds to and reads from (default `sonoko`). Create it in the client first. Items in this category that Sonoko didn't add show in the queue as unknown, and can be matched to episodes. |
+| **Recent Priority**, **Older Priority** | The client priority for episodes that aired in the last 14 days, and for older ones. |
+| **Initial State** (qBittorrent) | Start, Force Start, or add stopped. |
+| **Sequential Order**, **First and Last First** (qBittorrent) | Download pieces in order, or the first and last pieces first. |
+| **Content Layout** (qBittorrent) | How qBittorrent lays out a torrent's files. Leave it at **Original**: the hand-off expects files where the torrent puts them. |
+| **Client Priority** | Between clients of the same type, 1 (highest) to 50. Clients with the same priority take turns. |
+| **Tags** | Only franchises with a matching tag use this client. Empty: all franchises. |
+| **Remove Completed** | Remove a download from the client once Shoko has identified it. Torrents are removed only after they finish seeding (the client's own limits). |
+| **Remove Failed** | Remove a failed download from the client. |
+| **Test** | Checks the address, credentials and category without saving. |
+
+### Remote Path Mappings
+
+Each map translates a path a download client reports into the path Sonoko sees, for example qBittorrent's
+`/downloads` → `/data/downloads/torrents`. Needed whenever the client's container and Sonoko's mount the folder at
+different paths. Sonoko tests each map with real files when you save it.
+
+### Hand-off to Shoko
+
+| Setting | Effect |
+| --- | --- |
+| **Torrents** | **Hardlink** (default): the finished file is hardlinked into Shoko's drop folder, so the torrent keeps seeding without using extra space (it is copied instead if the folders are on different mounts). **Move**: the torrent is removed from qBittorrent and its files moved. Usenet downloads are always moved. |
+| **Place Next to Existing Files** | Off by default. On: put a download in the Shoko folder that already holds most of that anime's files, instead of the drop folder. |
+| **Shoko Identify Timeout** | Minutes to wait for Shoko to identify a placed file (default 120). After that the download is marked unrecognized and needs a look. |
+| **Remove Replaced Files** | Off by default. On: once an upgrade has been identified by Shoko, the episode's other files are deleted through Shoko. |
+| **Stalled Torrent Timeout** | Minutes a torrent may have no seeds and no progress before it counts as failed (default 360). |
+| **Redownload Failed** | On by default. A failed download's release is blocklisted and its episodes are searched for again. |
+
+### Library Clean-up
+
+| Setting | Effect |
+| --- | --- |
+| **Wrong Audio Folder** | A folder in Sonoko's container, such as `/data/check/wronglanguage`. Files without the wanted audio are moved here, into a subfolder named after their franchise, and Shoko forgets them without deleting them. Empty: moving is off. |
+| **Move Wrong Audio Automatically** | Off by default. On: files without the wanted audio move as soon as they are found, by Check Library Files and by the check after each download, not only from Activity > Wrong Audio. |
+| **Duplicates Folder** | A folder in Sonoko's container, such as `/data/check/duplicates`, for extra copies of episodes, used the same way. |
+| **Move Duplicates Automatically** | Off by default. On: Check Library Files keeps the best file of each episode (quality, then version, then size) and moves the others, but never a file that is the only copy of some episode. |
+
+A file that is a hardlink of a torrent still in its client is never moved: Shoko removes only the library link, and
+the client keeps its copy. If none of that torrent's files are left in Shoko, its download shows in the queue as
+**Orphaned (wrong language)** or **Orphaned (duplicate)**. If a folder you enter doesn't exist in the container,
+System > Status shows a warning.
+
+## Settings > Connect
+
+Notifications by **Webhook** (Sonarr's payload format, for scripts and other apps) or **Discord**.
+
+| Setting | Effect |
+| --- | --- |
+| **Name** | Shown in the list. |
+| **On Grab** | Notify when a release is sent to a download client. |
+| **On Download** | Notify when Shoko has identified a downloaded file. |
+| **On Manual Interaction Required** | Notify when a download needs you, for example when Shoko didn't recognize it. |
+| **On Download Failure** | Notify when a download fails. |
+| **On Health Issue** | Notify when a new health warning appears. |
+| **Tags** | Only notify about franchises with a matching tag. |
+| **URL**, **Method**, **Username**, **Password** (Webhook) | Where to send it, as POST or PUT, with optional basic sign-in. |
+| **Webhook URL**, **Username**, **Avatar** (Discord) | The Discord channel webhook, and the name and picture the messages use. |
+
+Failed sends are retried for timeouts and server errors, and never hold up a download.
+
+## Settings > Tags
+
+Tags connect franchises to delay profiles, release profiles, download clients and notifications. This page lists
+each tag and what uses it; unused tags can be deleted. Tags are added to franchises in their Edit window.
+
+## Settings > General
+
+### Security
+
+| Setting | Effect |
+| --- | --- |
+| **Authentication Required** | **Enabled**: every browser must sign in. **Disabled for local addresses**: browsers on your own network get in without signing in. Sonoko judges the connection's own address, so behind a reverse proxy every visitor can look local: leave it Enabled there. |
+| **Username**, **Current Password**, **New Password**, **Confirm Password** | Your sign-in. A new password needs at least 8 characters, and changing it signs other browsers out. |
+| **API Key** | For scripts and other apps: send it as `X-Api-Key`. It is kept in `config.yaml`, and can also sign a browser in if you lose the password. Regenerating it makes the old key stop working. |
+
+### Import from Sonarr
+
+| Setting | Effect |
+| --- | --- |
+| **Sonarr URL**, **Sonarr API Key** | A running Sonarr to copy from. The key is used once and not kept. |
+| **Or a Sonarr Backup** | A backup `.zip` from Sonarr's **System > Backup**, or its `sonarr.db`. Unlike the API, a backup carries the download clients' passwords and keys. |
+
+Importing copies tags, quality definitions, custom formats, quality, release and delay profiles, and qBittorrent and
+SABnzbd clients. Series are not copied: franchises come from Shoko. Running it again updates what it copied.
+
+## Settings > UI
+
+| Setting | Effect |
+| --- | --- |
+| **First Day of Week**, **Week Column Header** | How week-based views are laid out. |
+| **Short Date Format**, **Long Date Format**, **Time Format** | How dates and times are shown. |
+| **Time Zone** | The time zone the interface shows times in. Scheduled tasks follow the container's `TZ`. |
+| **Show Relative Dates** | Show "Today", "Yesterday" and "in 2 hours" instead of dates. |
+| **Theme** | Light, dark, or **Auto** to follow your device. |
+| **Header Color** | The color of the bar at the top of the page. |
+| **Enable Color-Impaired Mode** | Changes the colors that carry meaning so they are easier to tell apart. |
+| **UI Language** | The interface language (needs a browser reload). |
+
+## A franchise's Edit window
+
+Opened from a franchise's page.
+
+| Setting | Effect |
+| --- | --- |
+| **Monitored** | Off: Sonoko doesn't search for any of this franchise's episodes. |
+| **Monitor new entries** | What to monitor when AniDB adds a new season or movie to the franchise: all new entries, new main-line seasons only, or none. |
+| **Audio Language** | This franchise's audio rule, overriding the library default in Settings > Indexers > Options. **Library default**, **Any audio**, **English audio required** or **Japanese audio**. Also decides which of its files Check Library Files checks. |
+| **Title** | Rename the franchise. Empty: the title of its first main-line entry. |
+| **Tags** | Connects the franchise to tagged delay profiles, release profiles, clients and notifications. |
+
+The **quality profile** is chosen when you add an anime in **Add New**, and can be changed for one or more franchises
+at once from the Series page: switch on select mode, tick the franchises, and press **Edit**.
+
+**Edit layout** on the franchise page changes how the franchise is grouped: hide an entry, put it on or off the main
+line, change its order, cut a relation, split an entry into its own franchise, or pull one in. Each change is kept as
+an override and survives later updates from AniDB. **Search aliases** add other names that searches should also try.
+
+## System > Tasks
+
+Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs that can be switched off.
+
+| Task | Runs | Effect |
+| --- | --- | --- |
+| **Shoko Full Re-sync** | Daily | Copies Shoko's whole library again, as a safety net for missed events. |
+| **Housekeeping** | Daily | Clears old finished jobs and tidies the database. |
+| **Backup** | Weekly | Backs up Sonoko's database (the last 4 are kept). Can be switched off. |
+| **Indexer Status Refresh** | Every 15 minutes | Reads the indexer list and their status from Prowlarr. |
+| **Check Health** | Every 15 minutes | Checks Shoko, Prowlarr, download clients and path maps, and updates System > Status. |
+| **Missing Episode Search** | Daily | Off at first. Searches for monitored missing episodes, those searched longest ago first. |
+| **Download Client Poll** | Every minute | Follows downloads, hands finished ones to Shoko, and checks what Shoko identified. |
+| **RSS Sync** | Every 5 minutes | Reads new releases from RSS indexers (grabbing only if RSS Sync is on in Settings > Indexers > Options). Can be switched off. |
+| **Re-search Deleted Episodes** | Every 5 minutes | Searches again for episodes whose files were deleted (if Re-search on Delete is on). Can be switched off. |
+| **Check Library Files** | Every 6 hours | Reads the audio tracks of files in franchises with an audio rule, then moves wrong-audio files and extra duplicates if the automatic moves are on. Can be switched off. |
+
+## Buttons that start work
+
+| Where | Button | Effect |
+| --- | --- | --- |
+| A franchise's page | **Search Monitored** | Searches for every monitored missing episode of the franchise. |
+| An episode or entry | **Search** / the person icon | Automatic search, or interactive search to pick a release yourself. |
+| Series page | **Search All Missing** | Works through every monitored missing episode in the library, one search at a time with the pause from Settings > Indexers > Options. Needs Anime Tosho with automatic search on, or an indexer with automatic search on. Press again to stop. |
+| Activity > Queue | Remove, map, choose files | Remove a download (and optionally blocklist it), match an unknown download to episodes, or pick which files of a torrent to download. |
+| Activity > Wrong Audio | **Keep**, **Move**, **Delete**, **Move All** | Keep a file off the list, move one or every file into the Wrong Audio Folder, or delete one through Shoko. |
+| Activity > Duplicates | **Move**, **Delete**, **Move All** | Move one or every extra copy into the Duplicates Folder (Move All keeps the best copy of each episode and never the only copy), or delete one through Shoko. |
+| System > Backup | Back up, restore | Make a backup now, or restore one (Sonoko restarts). |
