@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **A new logo**: the character's laughing face in Sonoko's navy badge with the pink ring and petal. The header,
+  sign-in page, browser and phone icons, the README banner, the social preview and the plugin's icon in Shoko all use
+  it.
+
 ## [0.1.15] - 2026-12-24
 
 ### Added

@@ -1,12 +1,16 @@
 # Images
 
-- `logo.svg`: the logo (source); `logo.png` is it at 512 × 512.
+- `logo.svg`: the logo: the navy badge with its rays, pink ring, sparkle, dot and petal, around the character's face
+  (`source/logo-face.png`, supplied by the repository owner, embedded in the SVG; its closed eyes are filled black and
+  the other enclosed gaps in the face white). `logo.png` is it at 512 × 512. The app's copy is
+  `ui/frontend/src/Content/Images/logo.svg`, and its favicons, touch and tile icons in `Content/Images/Icons` are
+  rendered from it (the 70 px and smaller ones scaled down from `logo.png`).
 - `banner.jpg`: the README's banner (2560 × 840).
 - `social-preview.jpg`: GitHub's social preview (1280 × 640), set in the repository's Settings > General > Social
   preview.
 
 The banner and the social preview are rendered from `source/banner.html` and `source/social-preview.html` (the logo
-inlined, the text in M PLUS Rounded 1c, OFL, embedded) with a headless browser, at 2× and 1×. The character in both
+from `logo.svg`, the text in M PLUS Rounded 1c, OFL, embedded) with a headless browser, at 2× and 1×. The character in both
 is `source/character.png`, supplied by the repository owner.
 - `how-sonoko-works.mp4` (1920 × 1080, 51 s): the explainer animation. The README plays a copy uploaded through
   GitHub's editor (a `user-attachments` link, the only kind GitHub plays inline); upload a new copy the same way when
