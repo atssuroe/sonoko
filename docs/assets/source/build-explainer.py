@@ -4,6 +4,13 @@
     node render-explainer.js explainer.html frames 30
     ffmpeg -framerate 30 -i frames/f%05d.png -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart ../how-sonoko-works.mp4
 
+The README's slides are the scenes, each cut from its start to just before its fade-out (seconds: 0-4.5, 5.2-10.7,
+11.4-17.9, 18.6-26.7, 27.4-37.7, 38.4-44.7, 45.4-50.3), played once:
+
+    ffmpeg -framerate 30 -start_number <start*30> -t <length> -i frames/f%05d.png \
+      -vf "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=112:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+      -loop -1 ../slides/slide-<n>.gif
+
 Every animation is a CSS animation with an absolute delay on one timeline; the renderer pauses them all and sets
 each frame's time, so the output is exact frame by frame.
 """

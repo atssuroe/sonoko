@@ -46,10 +46,56 @@ From there it works the way Sonarr users expect: pick what you want, search, dow
 
 ## Who does what: Shoko and Sonoko
 
-<p align="center">
-  <a href="docs/assets/how-sonoko-works.mp4"><img src="docs/assets/how-sonoko-works.gif" alt="How Sonoko works: a 51-second animation. Related anime become one franchise; Shoko identifies and files every file, the Sonoko plugin retrieves franchise relations from AniDB, and Sonoko tracks missing episodes, selects releases, manages downloads and maintains the library." width="100%"></a>
-</p>
-<p align="center"><sub>Click the animation for the full-quality video (MP4, 51 seconds).</sub></p>
+<p align="center"><sub>Open each slide in turn. Each one animates once and then holds. Prefer to watch straight through? <a href="docs/assets/how-sonoko-works.mp4">Play the full video</a> (MP4, 51 seconds).</sub></p>
+
+<details open>
+<summary><b>Slide 1 of 7: Sonoko at a glance</b></summary>
+<br>
+<img src="docs/assets/slides/slide-1.gif" alt="Sonoko at a glance. Sonoko automates finding and downloading anime for libraries managed by Shoko Server. It groups anime into franchises using AniDB data and presents them in Sonarr's interface." width="100%">
+<p>Sonoko automates finding and downloading anime for libraries managed by Shoko Server. It groups anime into franchises using AniDB data and presents them in Sonarr's interface.</p>
+</details>
+
+<details>
+<summary><b>Slide 2 of 7: Why seasons don't fit anime</b></summary>
+<br>
+<img src="docs/assets/slides/slide-2.gif" alt="Why seasons don't fit anime. Television-style seasons misrepresent anime: sequels carry their own titles, films sit between seasons, and recaps or side stories are not new seasons. AniDB records how each title relates to the others, and Sonoko uses those relations instead of season numbers." width="100%">
+<p>Television-style seasons misrepresent anime: sequels carry their own titles, films sit between seasons, and recaps or side stories are not new seasons. AniDB records how each title relates to the others, and Sonoko uses those relations instead of season numbers.</p>
+</details>
+
+<details>
+<summary><b>Slide 3 of 7: Related titles become one franchise</b></summary>
+<br>
+<img src="docs/assets/slides/slide-3.gif" alt="Related titles become one franchise. AniDB relations (sequel, prequel, side story, summary, full story) link titles together. Loosely related titles, such as those sharing only a setting, are excluded. The result is one franchise, ordered by release date." width="100%">
+<p>AniDB relations (sequel, prequel, side story, summary, full story) link titles together. Loosely related titles, such as those sharing only a setting, are excluded. The result is one franchise, ordered by release date.</p>
+</details>
+
+<details>
+<summary><b>Slide 4 of 7: A clear division of responsibility</b></summary>
+<br>
+<img src="docs/assets/slides/slide-4.gif" alt="A clear division of responsibility. Shoko identifies and organises files. The Sonoko plugin, running inside Shoko, retrieves franchise relations from AniDB. Sonoko tracks missing episodes, selects releases, manages downloads and maintains the library." width="100%">
+<p>Shoko identifies and organises files. The Sonoko plugin, running inside Shoko, retrieves franchise relations from AniDB. Sonoko tracks missing episodes, selects releases, manages downloads and maintains the library.</p>
+</details>
+
+<details>
+<summary><b>Slide 5 of 7: From missing episode to complete</b></summary>
+<br>
+<img src="docs/assets/slides/slide-5.gif" alt="From missing episode to complete. Sonoko detects a missing episode, indexers return releases, Sonoko selects the best one, the download client retrieves it, Shoko identifies and files it, and Sonoko marks the episode complete." width="100%">
+<p>Sonoko detects a missing episode, indexers return releases, Sonoko selects the best one, the download client retrieves it, Shoko identifies and files it, and Sonoko marks the episode complete.</p>
+</details>
+
+<details>
+<summary><b>Slide 6 of 7: Library maintenance</b></summary>
+<br>
+<img src="docs/assets/slides/slide-6.gif" alt="Library maintenance. Sonoko reads each file's audio tracks from Shoko. Files that break the audio rule, and lower-quality duplicates, can be moved to review folders. Hardlinked torrents are unlinked instead, so the download client keeps its copy." width="100%">
+<p>Sonoko reads each file's audio tracks from Shoko. Files that break the audio rule, and lower-quality duplicates, can be moved to review folders. Hardlinked torrents are unlinked instead, so the download client keeps its copy.</p>
+</details>
+
+<details>
+<summary><b>Slide 7 of 7: Get started</b></summary>
+<br>
+<img src="docs/assets/slides/slide-7.gif" alt="Get started. Sonoko is self-hosted, runs in Docker on amd64 and arm64, and is open source under GPL-3.0." width="100%">
+<p>Sonoko is self-hosted, runs in Docker on amd64 and arm64, and is open source under GPL-3.0.</p>
+</details>
 
 Shoko and Sonoko divide the work:
 
