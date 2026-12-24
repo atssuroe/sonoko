@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.15] - 2026-12-24
 
 ### Added
 
@@ -9,10 +9,6 @@
   Lait, Washi, Lotus Pond, Tape Deck, Ledger Light). Each is a small palette that `ui/scripts/build-themes.py` turns
   into every colour the interface uses, so pages, forms, alerts, buttons and the header all follow it, and the
   sign-in page too.
-
-## [0.1.15] - 2026-12-24
-
-### Added
 
 - **Audio Check Scope** (Settings > Indexers > Options): which library files are checked for the wanted audio, listed
   on Activity > Wrong Audio and moved for it. **Skip openings, endings and other extras** (the default), **Skip
