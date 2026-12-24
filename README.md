@@ -46,87 +46,28 @@ From there it works the way Sonarr users expect: pick what you want, search, dow
 
 ## Who does what: Shoko and Sonoko
 
-Shoko and Sonoko split the work. **Shoko** (blue) is in charge of your files and what they are. **Sonoko** (pink)
-is in charge of finding and downloading what's missing. The **Sonoko plugin** (gold) is a small add-on that runs
-inside Shoko to help the two work together. Other apps you already use are grey.
+<p align="center">
+  <a href="docs/assets/how-sonoko-works.mp4"><img src="docs/assets/how-sonoko-works.gif" alt="How Sonoko works: a 51-second animation. Related anime become one franchise; Shoko identifies and files every file, the Sonoko plugin retrieves franchise relations from AniDB, and Sonoko tracks missing episodes, selects releases, manages downloads and maintains the library." width="100%"></a>
+</p>
+<p align="center"><sub>Click the animation for the full-quality video (MP4, 51 seconds).</sub></p>
 
-```mermaid
-flowchart LR
-  subgraph SHOKO["🔵 Shoko knows your files"]
-    direction TB
-    K1["Watches the drop folder for new files"]
-    K2["Fingerprints each file (a hash)"]
-    K3["Asks AniDB which episode it is"]
-    K4["Files it into your library"]
-    K5["Remembers every anime, episode and file"]
-    K6["Reads each file's audio tracks"]
-    K1 ~~~ K2 ~~~ K3 ~~~ K4 ~~~ K5 ~~~ K6
-  end
-  subgraph PLUGIN["🟡 Sonoko plugin, inside Shoko"]
-    direction TB
-    P1["Fetches the related anime a franchise needs from AniDB"]
-    P2["Tells Sonoko how the anime are related"]
-    P1 ~~~ P2
-  end
-  subgraph SONOKO["🩷 Sonoko finds and downloads"]
-    direction TB
-    S1["Groups anime into franchises"]
-    S2["Shows what you have and what is missing"]
-    S3["Searches for releases"]
-    S4["Picks the best release"]
-    S5["Sends it to your downloader"]
-    S6["Places the finished file in Shoko's drop folder"]
-    S7["Checks audio and cleans up duplicates"]
-    S1 ~~~ S2 ~~~ S3 ~~~ S4 ~~~ S5 ~~~ S6 ~~~ S7
-  end
-  subgraph OTHER["⚪ Apps you already use"]
-    direction TB
-    O1["Prowlarr and Anime Tosho list releases"]
-    O2["qBittorrent or SABnzbd download them"]
-    O3["AniDB, the anime database"]
-    O1 ~~~ O2 ~~~ O3
-  end
-  SHOKO ~~~ PLUGIN ~~~ SONOKO ~~~ OTHER
+Shoko and Sonoko divide the work:
 
-  classDef sonoko fill:#f7a8c4,stroke:#b3477a,color:#2b1020
-  classDef shoko fill:#9ccbf0,stroke:#2f6fa3,color:#0f2538
-  classDef plugin fill:#f4c34f,stroke:#a77d10,color:#2b2000
-  classDef other fill:#e5e7eb,stroke:#6b7280,color:#111827
-  class S1,S2,S3,S4,S5,S6,S7 sonoko
-  class K1,K2,K3,K4,K5,K6 shoko
-  class P1,P2 plugin
-  class O1,O2,O3 other
-  style SONOKO fill:#fde8f0,stroke:#b3477a,color:#2b1020
-  style SHOKO fill:#e3f1fc,stroke:#2f6fa3,color:#0f2538
-  style PLUGIN fill:#fdf3d6,stroke:#a77d10,color:#2b2000
-  style OTHER fill:#f5f5f5,stroke:#9ca3af,color:#111827
-```
+| | Responsible for |
+| --- | --- |
+| **Shoko Server** | Hashing and identifying every file with AniDB, organising the library, and holding anime metadata and media information. |
+| **Sonoko plugin** (runs inside Shoko) | Retrieving the related anime a franchise needs from AniDB, while skipping loosely related titles. |
+| **Sonoko** | Tracking monitored and missing episodes, searching indexers, selecting releases, sending downloads, handing files to Shoko, and maintaining the library. |
+| **Connected services** | Prowlarr and Anime Tosho list releases; qBittorrent or SABnzbd download them; AniDB supplies anime data. |
 
-And here is the trip one missing episode takes, from start to finish. Each step is colored by who does it.
+A missing episode moves through the system in six steps:
 
-```mermaid
-flowchart TD
-  A["Shoko shares your library with Sonoko"]
-  B["The plugin fills in related anime from AniDB"]
-  C["Sonoko groups them into franchises and sees episode 5 is missing"]
-  D["Sonoko searches Prowlarr and Anime Tosho"]
-  E["Sonoko checks every release: right episode, quality, audio language, size"]
-  F["qBittorrent or SABnzbd downloads the best one"]
-  G["Sonoko places the finished file in Shoko's drop folder"]
-  H["Shoko fingerprints the file and asks AniDB what it is"]
-  I["Shoko files it into your library"]
-  J["Sonoko marks episode 5 as done and checks its audio"]
-  A --> B --> C --> D --> E --> F --> G --> H --> I --> J
-
-  classDef sonoko fill:#f7a8c4,stroke:#b3477a,color:#2b1020
-  classDef shoko fill:#9ccbf0,stroke:#2f6fa3,color:#0f2538
-  classDef plugin fill:#f4c34f,stroke:#a77d10,color:#2b2000
-  classDef other fill:#e5e7eb,stroke:#6b7280,color:#111827
-  class C,D,E,G,J sonoko
-  class A,H,I shoko
-  class B plugin
-  class F other
-```
+1. **Sonoko** detects a monitored episode that is not in the library.
+2. **Prowlarr and Anime Tosho** return the available releases.
+3. **Sonoko** selects the best release by episode match, quality, custom formats and audio language.
+4. **qBittorrent or SABnzbd** downloads it, and Sonoko places the finished file in Shoko's drop folder.
+5. **Shoko** hashes the file, identifies it with AniDB and files it into the library.
+6. **Sonoko** marks the episode complete, updates its history and verifies the audio tracks.
 
 Sonoko never renames your files or decides where they live in your library. That stays Shoko's job.
 
