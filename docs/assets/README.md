@@ -8,9 +8,9 @@
 The banner and the social preview are rendered from `source/banner.html` and `source/social-preview.html` (the logo
 inlined, the text in M PLUS Rounded 1c, OFL, embedded) with a headless browser, at 2× and 1×. The character in both
 is `source/character.png`, supplied by the repository owner.
-- `how-sonoko-works.mp4` (1920 × 1080, 51 s): the explainer animation. The README shows `how-sonoko-works-poster.jpg`
-  (rendered from `source/video-cover.html`), a cover with a play button that opens the video, so nothing plays on its
-  own.
+- `how-sonoko-works.mp4` (1920 × 1080, 51 s): the explainer animation. The README plays a copy uploaded through
+  GitHub's editor (a `user-attachments` link, the only kind GitHub plays inline); upload a new copy the same way when
+  the video changes.
 - `slides/slide-1.gif` … `slide-5.gif` (960 × 540, 12 fps): scenes two to six of the animation, shown in the README
   below the cover, each with its text. Each plays once and holds its last frame.
 - `source/explainer.html` is the animation itself: CSS animations on one timeline, in the banner's style.

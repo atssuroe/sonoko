@@ -46,10 +46,9 @@ From there it works the way Sonarr users expect: pick what you want, search, dow
 
 ## Who does what: Shoko and Sonoko
 
-<p align="center">
-  <a href="docs/assets/how-sonoko-works.mp4"><img src="docs/assets/how-sonoko-works-poster.jpg" alt="Play the video: How Sonoko works (51 seconds)" width="100%"></a>
-</p>
-<p align="center"><sub>Click to play the video (MP4, 51 seconds). The same story follows below, one step at a time.</sub></p>
+https://github.com/user-attachments/assets/26d9e7e4-0611-4028-84c9-b7accb011fbd
+
+<p align="center"><sub>Press play for the 51-second overview. The same story follows below, one step at a time.</sub></p>
 
 #### 1. Why seasons don't fit anime
 
