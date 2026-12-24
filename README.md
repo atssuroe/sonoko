@@ -203,8 +203,8 @@ Sonoko never renames your files or decides where they live in your library. That
   a running Sonarr or from a Sonarr backup file.
 - **Backups.** Sonoko backs up its database every week, and you can restore a backup from the app.
 - **Sign-in** with a username and password, plus an API key for scripts.
-- **Themes**: Sonoko's own light and dark, or 50 colour themes such as Catppuccin, Dracula, Nord, Gruvbox and Tokyo
-  Night, picked from previews in Settings > UI.
+- **Themes**: Sonoko's own light and dark, or 50 colour themes such as Tidewater, Nocturne, Fjord and Shinjuku Night,
+  picked from previews in Settings > UI.
 - **Reverse proxy friendly**, with an optional URL base like `/sonoko`.
 - **Serves the Shoko plugin.** Shoko can install and update the plugin straight from Sonoko, without going to GitHub.
 - **Small and simple.** One program with the web interface built in, in a Docker image for regular PCs (amd64) and

@@ -27,76 +27,94 @@ END = '/* END GENERATED THEMES */'
 
 # id, name, kind, bg, sidebar, card, border, ink, muted, accent, extras
 PALETTES = [
-    ('amber-minimal', 'Amber Minimal', 'dark', '#121212', '#0d0d0d', '#1a1a1a', '#2c2c2c', '#e6e1d8', '#8c867c', '#e8961c', {}),
-    ('amethyst-haze', 'Amethyst Haze', 'dark', '#1b1a21', '#15141a', '#221f29', '#332f3d', '#e4e0ee', '#8d879b', '#a493c9', {}),
-    ('bubblegum', 'Bubblegum', 'dark', '#1f2128', '#191b21', '#262931', '#363a45', '#f1e9ee', '#9a919a', '#f3a6c8', {'warning': '#f5d999'}),
-    ('cassette', 'Cassette', 'light', '#d4d4d4', '#bdbdbd', '#ffffff', '#a8a8a8', '#111111', '#555555', '#1a237e',
+    ('lantern', 'Lantern', 'dark', '#121212', '#0d0d0d', '#1a1a1a', '#2c2c2c', '#e6e1d8', '#8c867c', '#e8961c', {}),
+    ('wisteria', 'Wisteria', 'dark', '#1b1a21', '#15141a', '#221f29', '#332f3d', '#e4e0ee', '#8d879b', '#a493c9', {}),
+    ('sakura-soda', 'Sakura Soda', 'dark', '#1f2128', '#191b21', '#262931', '#363a45', '#f1e9ee', '#9a919a', '#f3a6c8', {'warning': '#f5d999'}),
+    ('tape-deck', 'Tape Deck', 'light', '#d4d4d4', '#bdbdbd', '#ffffff', '#a8a8a8', '#111111', '#555555', '#1a237e',
      {'header': '#e3c414', 'headerInk': '#111111'}),
-    ('catppuccin', 'Catppuccin', 'dark', '#1e1e2e', '#181825', '#26263a', '#45475a', '#cdd6f4', '#9399b2', '#cba6f7',
+    # Colours after the Catppuccin Mocha scheme.
+    ('lavender-mochi', 'Lavender Mochi', 'dark', '#1e1e2e', '#181825', '#26263a', '#45475a', '#cdd6f4', '#9399b2', '#cba6f7',
      {'success': '#a6e3a1', 'danger': '#f38ba8', 'warning': '#f9e2af'}),
-    ('catppuccin-latte', 'Catppuccin Latte', 'light', '#eff1f5', '#e6e9ef', '#f6f7fa', '#ccd0da', '#4c4f69', '#6c6f85', '#1e66f5',
+    # Colours after the Catppuccin Latte scheme.
+    ('cafe-au-lait', 'Café au Lait', 'light', '#eff1f5', '#e6e9ef', '#f6f7fa', '#ccd0da', '#4c4f69', '#6c6f85', '#1e66f5',
      {'success': '#40a02b', 'danger': '#d20f39', 'warning': '#df8e1d'}),
-    ('cobalt', 'Cobalt', 'dark', '#1c1f26', '#16181e', '#232731', '#323846', '#e6e9f0', '#8b93a7', '#3f6fe0', {}),
-    ('cyberpunk', 'Cyberpunk', 'dark', '#0d0d1a', '#090912', '#1a1a3a', '#2c2c58', '#f0f0ff', '#8a8ab0', '#ff2ecb', {'success': '#2ee8a0'}),
-    ('darcula', 'Darcula', 'dark', '#2b2b2b', '#313335', '#3c3f41', '#4e5254', '#a9b7c6', '#808080', '#6897bb',
+    ('deep-cobalt', 'Deep Cobalt', 'dark', '#1c1f26', '#16181e', '#232731', '#323846', '#e6e9f0', '#8b93a7', '#3f6fe0', {}),
+    ('neon-district', 'Neon District', 'dark', '#0d0d1a', '#090912', '#1a1a3a', '#2c2c58', '#f0f0ff', '#8a8ab0', '#ff2ecb', {'success': '#2ee8a0'}),
+    # Colours after the Darcula scheme.
+    ('graphite', 'Graphite', 'dark', '#2b2b2b', '#313335', '#3c3f41', '#4e5254', '#a9b7c6', '#808080', '#6897bb',
      {'success': '#6a8759', 'warning': '#cc7832', 'danger': '#bc3f3c'}),
-    ('dracula', 'Dracula', 'dark', '#282a36', '#21222c', '#343746', '#44475a', '#f8f8f2', '#8b93b8', '#bd93f9',
+    # Colours after the Dracula scheme.
+    ('nocturne', 'Nocturne', 'dark', '#282a36', '#21222c', '#343746', '#44475a', '#f8f8f2', '#8b93b8', '#bd93f9',
      {'success': '#50fa7b', 'danger': '#ff5555', 'warning': '#f1fa8c'}),
-    ('ethereal', 'Ethereal', 'dark', '#0f1020', '#0b0c18', '#161830', '#262a4a', '#ece9f5', '#8c8aa6', '#7b77d8', {'warning': '#f2b48a'}),
-    ('everforest', 'Everforest', 'dark', '#2d353b', '#272e33', '#343f44', '#475258', '#d3c6aa', '#9da9a0', '#83c092',
+    ('starlit', 'Starlit', 'dark', '#0f1020', '#0b0c18', '#161830', '#262a4a', '#ece9f5', '#8c8aa6', '#7b77d8', {'warning': '#f2b48a'}),
+    # Colours after the Everforest scheme.
+    ('moss-garden', 'Moss Garden', 'dark', '#2d353b', '#272e33', '#343f44', '#475258', '#d3c6aa', '#9da9a0', '#83c092',
      {'success': '#a7c080', 'danger': '#e67e80', 'warning': '#dbbc7f'}),
-    ('field-office', 'Field Office', 'dark', '#1d1f1d', '#171917', '#252825', '#353935', '#e4e6e2', '#8d928b', '#5c9a5c', {}),
-    ('fern', 'Fern', 'dark', '#232323', '#1c1c1c', '#2b2b2b', '#3a3a3a', '#ededed', '#8e8e8e', '#4caf7d', {}),
-    ('flexoki-light', 'Flexoki Light', 'light', '#fffcf0', '#f2f0e5', '#fbf9ee', '#dad8ce', '#100f0f', '#6f6e69', '#205ea6',
+    ('pine-desk', 'Pine Desk', 'dark', '#1d1f1d', '#171917', '#252825', '#353935', '#e4e6e2', '#8d928b', '#5c9a5c', {}),
+    ('matcha', 'Matcha', 'dark', '#232323', '#1c1c1c', '#2b2b2b', '#3a3a3a', '#ededed', '#8e8e8e', '#4caf7d', {}),
+    # Colours after the Flexoki Light scheme.
+    ('washi', 'Washi', 'light', '#fffcf0', '#f2f0e5', '#fbf9ee', '#dad8ce', '#100f0f', '#6f6e69', '#205ea6',
      {'success': '#66800b', 'danger': '#af3029', 'warning': '#ad8301'}),
-    ('gruvbox', 'Gruvbox', 'dark', '#282828', '#1d2021', '#32302f', '#504945', '#ebdbb2', '#a89984', '#83a598',
+    # Colours after the Gruvbox scheme.
+    ('autumn-lodge', 'Autumn Lodge', 'dark', '#282828', '#1d2021', '#32302f', '#504945', '#ebdbb2', '#a89984', '#83a598',
      {'success': '#b8bb26', 'danger': '#fb4934', 'warning': '#fabd2f'}),
-    ('hackerman', 'Hackerman', 'dark', '#0c0f14', '#080a0e', '#131820', '#222a36', '#dff2ff', '#7d8a9a', '#7cf27c', {}),
-    ('jade-horse', 'Jade Horse', 'dark', '#18201c', '#121815', '#1f2a25', '#2f3d36', '#e2ece6', '#8aa196', '#7fbf9f', {}),
-    ('kanagawa', 'Kanagawa', 'dark', '#212124', '#1a1a1d', '#2a2a2e', '#3a3a40', '#dcd7ba', '#8a8980', '#7e9cd8',
+    ('terminal', 'Terminal', 'dark', '#0c0f14', '#080a0e', '#131820', '#222a36', '#dff2ff', '#7d8a9a', '#7cf27c', {}),
+    ('jade', 'Jade', 'dark', '#18201c', '#121815', '#1f2a25', '#2f3d36', '#e2ece6', '#8aa196', '#7fbf9f', {}),
+    # Colours after the Kanagawa scheme.
+    ('sumi-e', 'Sumi-e', 'dark', '#212124', '#1a1a1d', '#2a2a2e', '#3a3a40', '#dcd7ba', '#8a8980', '#7e9cd8',
      {'success': '#98bb6c', 'danger': '#e46876', 'warning': '#e6c384'}),
-    ('kanagawa-dragon', 'Kanagawa Dragon', 'dark', '#181616', '#12120f', '#201d1d', '#393836', '#c5c9c5', '#8a8980', '#8ba4b0',
+    # Colours after the Kanagawa Dragon scheme.
+    ('ink-dragon', 'Ink Dragon', 'dark', '#181616', '#12120f', '#201d1d', '#393836', '#c5c9c5', '#8a8980', '#8ba4b0',
      {'success': '#87a987', 'danger': '#c4746e', 'warning': '#c4b28a'}),
-    ('kanagawa-lotus', 'Kanagawa Lotus', 'light', '#f2ecbc', '#e5ddb0', '#f6f1cc', '#d5cea3', '#545464', '#8a8980', '#4d699b',
+    # Colours after the Kanagawa Lotus scheme.
+    ('lotus-pond', 'Lotus Pond', 'light', '#f2ecbc', '#e5ddb0', '#f6f1cc', '#d5cea3', '#545464', '#8a8980', '#4d699b',
      {'success': '#6f894e', 'danger': '#c84053', 'warning': '#77713f'}),
-    ('kanagawa-wave', 'Kanagawa Wave', 'dark', '#1f1f28', '#16161d', '#2a2a37', '#363646', '#dcd7ba', '#727169', '#7e9cd8',
+    # Colours after the Kanagawa Wave scheme.
+    ('great-wave', 'Great Wave', 'dark', '#1f1f28', '#16161d', '#2a2a37', '#363646', '#dcd7ba', '#727169', '#7e9cd8',
      {'success': '#98bb6c', 'danger': '#e46876', 'warning': '#e6c384'}),
-    ('kitsune', 'Kitsune', 'dark', '#000000', '#050505', '#0e0e0e', '#222222', '#f0e6ec', '#8a8088', '#e897b8', {}),
-    ('last-horizon', 'Last Horizon', 'dark', '#121212', '#0c0c0c', '#1a1a1a', '#333333', '#f2f2f2', '#8c8c8c', '#a88f8a', {}),
-    ('lupine', 'Lupine', 'dark', '#16161f', '#111118', '#1c1c28', '#2b2b3c', '#e6e6f2', '#8a8aa3', '#5b74f2', {}),
-    ('macrodata', 'Macrodata', 'dark', '#1a1f26', '#151a20', '#212832', '#303a48', '#e0eaf3', '#8796a8', '#8ec7e8', {}),
-    ('matte-black', 'Matte Black', 'dark', '#121212', '#0e0e0e', '#1a1a1a', '#2a2a2a', '#e8e2d8', '#8a8478', '#e0882a', {}),
-    ('meridian', 'Meridian', 'dark', '#17181c', '#111215', '#1e2026', '#2c2f38', '#eceef2', '#8c909c', '#5b8cf0', {}),
-    ('miasma', 'Miasma', 'dark', '#222222', '#1c1c1c', '#2a2a28', '#3a3a35', '#d7c483', '#908c7a', '#78824b',
+    ('fox-fire', 'Fox Fire', 'dark', '#000000', '#050505', '#0e0e0e', '#222222', '#f0e6ec', '#8a8088', '#e897b8', {}),
+    ('dusk-horizon', 'Dusk Horizon', 'dark', '#121212', '#0c0c0c', '#1a1a1a', '#333333', '#f2f2f2', '#8c8c8c', '#a88f8a', {}),
+    ('bluebell', 'Bluebell', 'dark', '#16161f', '#111118', '#1c1c28', '#2b2b3c', '#e6e6f2', '#8a8aa3', '#5b74f2', {}),
+    ('glacier', 'Glacier', 'dark', '#1a1f26', '#151a20', '#212832', '#303a48', '#e0eaf3', '#8796a8', '#8ec7e8', {}),
+    ('ember', 'Ember', 'dark', '#121212', '#0e0e0e', '#1a1a1a', '#2a2a2a', '#e8e2d8', '#8a8478', '#e0882a', {}),
+    ('clear-sky', 'Clear Sky', 'dark', '#17181c', '#111215', '#1e2026', '#2c2f38', '#eceef2', '#8c909c', '#5b8cf0', {}),
+    # Colours after the Miasma scheme.
+    ('olive-grove', 'Olive Grove', 'dark', '#222222', '#1c1c1c', '#2a2a28', '#3a3a35', '#d7c483', '#908c7a', '#78824b',
      {'success': '#5f875f', 'danger': '#b36d43', 'warning': '#c9a554'}),
-    ('midnight-rose', 'Midnight Rose', 'dark', '#15131c', '#100e16', '#1d1b3d', '#2e2b52', '#ece8f5', '#8f8aa6', '#c2185b', {}),
-    ('minimal', 'Minimal', 'dark', '#161616', '#111111', '#1e1e1e', '#2e2e2e', '#e8e8e8', '#8a8a8a', '#e0e0e0', {}),
-    ('monokai', 'Monokai', 'dark', '#272822', '#1f201b', '#2f302a', '#3e3d32', '#f8f8f2', '#90908a', '#ae81ff',
+    ('velvet', 'Velvet', 'dark', '#15131c', '#100e16', '#1d1b3d', '#2e2b52', '#ece8f5', '#8f8aa6', '#c2185b', {}),
+    ('monochrome', 'Monochrome', 'dark', '#161616', '#111111', '#1e1e1e', '#2e2e2e', '#e8e8e8', '#8a8a8a', '#e0e0e0', {}),
+    # Colours after the Monokai scheme.
+    ('electric-plum', 'Electric Plum', 'dark', '#272822', '#1f201b', '#2f302a', '#3e3d32', '#f8f8f2', '#90908a', '#ae81ff',
      {'success': '#a6e22e', 'danger': '#f92672', 'warning': '#e6db74'}),
-    ('nightwalker', 'Nightwalker', 'dark', '#2a2d36', '#23262e', '#31353f', '#434856', '#e3e6ee', '#9096a6', '#4f7cf0', {}),
-    ('nord', 'Nord', 'dark', '#2e3440', '#2a2f3a', '#3b4252', '#4c566a', '#eceff4', '#a3acbd', '#88c0d0',
+    ('night-shift', 'Night Shift', 'dark', '#2a2d36', '#23262e', '#31353f', '#434856', '#e3e6ee', '#9096a6', '#4f7cf0', {}),
+    # Colours after the Nord scheme.
+    ('fjord', 'Fjord', 'dark', '#2e3440', '#2a2f3a', '#3b4252', '#4c566a', '#eceff4', '#a3acbd', '#88c0d0',
      {'success': '#a3be8c', 'danger': '#bf616a', 'warning': '#ebcb8b'}),
-    ('one-dark', 'One Dark', 'dark', '#282c34', '#21252b', '#2f333d', '#3e4451', '#dcdfe4', '#8f96a3', '#61afef',
+    # Colours after the One Dark scheme.
+    ('harbor', 'Harbor', 'dark', '#282c34', '#21252b', '#2f333d', '#3e4451', '#dcdfe4', '#8f96a3', '#61afef',
      {'success': '#98c379', 'danger': '#e06c75', 'warning': '#e5c07b'}),
-    ('osaka-jade', 'Osaka Jade', 'dark', '#111c18', '#0c1512', '#172420', '#24372f', '#c1c497', '#81927f', '#549e6a', {'warning': '#d7c995'}),
-    ('perpetuity', 'Perpetuity', 'dark', '#141c22', '#10171c', '#1a252c', '#27353e', '#dff3f5', '#82a0a8', '#5ed6d8', {}),
-    ('retro-82', 'Retro 82', 'dark', '#0b1422', '#08101b', '#102036', '#1d3250', '#f6e7c8', '#8c94a6', '#f0a35e', {}),
-    ('ristretto', 'Ristretto', 'dark', '#2c2525', '#211c1c', '#403838', '#5b5353', '#fff1f3', '#948a8b', '#f38d70',
+    ('tea-house', 'Tea House', 'dark', '#111c18', '#0c1512', '#172420', '#24372f', '#c1c497', '#81927f', '#549e6a', {'warning': '#d7c995'}),
+    ('tidewater', 'Tidewater', 'dark', '#141c22', '#10171c', '#1a252c', '#27353e', '#dff3f5', '#82a0a8', '#5ed6d8', {}),
+    ('sunset-drive', 'Sunset Drive', 'dark', '#0b1422', '#08101b', '#102036', '#1d3250', '#f6e7c8', '#8c94a6', '#f0a35e', {}),
+    # Colours after the Monokai Pro Ristretto scheme.
+    ('espresso', 'Espresso', 'dark', '#2c2525', '#211c1c', '#403838', '#5b5353', '#fff1f3', '#948a8b', '#f38d70',
      {'success': '#adda78', 'danger': '#fd6883', 'warning': '#f9cc6c'}),
-    ('rose-pine', 'Rosé Pine', 'dark', '#191724', '#13111e', '#1f1d2e', '#26233a', '#e0def4', '#908caa', '#9ccfd8',
+    # Colours after the Rosé Pine scheme.
+    ('moonlit-pine', 'Moonlit Pine', 'dark', '#191724', '#13111e', '#1f1d2e', '#26233a', '#e0def4', '#908caa', '#9ccfd8',
      {'danger': '#eb6f92', 'warning': '#f6c177'}),
-    ('solitude', 'Solitude', 'dark', '#151515', '#101010', '#1c1c1c', '#2e2e2e', '#d8d8d8', '#858585', '#8f8f8f', {}),
-    ('spreadsheet', 'Spreadsheet', 'dark', '#161816', '#111311', '#1d201d', '#2d322d', '#e8ece8', '#8a938a', '#4c9a5e', {}),
-    ('spreadsheet-classic', 'Spreadsheet Classic', 'light', '#f3f5f9', '#dde3ef', '#ffffff', '#c8cfdc', '#111827', '#5b6475', '#2f55b8', {}),
-    ('synthwave', 'Synthwave', 'dark', '#1a1027', '#140b20', '#24153a', '#3a2656', '#f7eaff', '#9a86b3', '#ec5fa0',
+    ('silver-mist', 'Silver Mist', 'dark', '#151515', '#101010', '#1c1c1c', '#2e2e2e', '#d8d8d8', '#858585', '#8f8f8f', {}),
+    ('ledger', 'Ledger', 'dark', '#161816', '#111311', '#1d201d', '#2d322d', '#e8ece8', '#8a938a', '#4c9a5e', {}),
+    ('ledger-light', 'Ledger Light', 'light', '#f3f5f9', '#dde3ef', '#ffffff', '#c8cfdc', '#111827', '#5b6475', '#2f55b8', {}),
+    ('vaporwave', 'Vaporwave', 'dark', '#1a1027', '#140b20', '#24153a', '#3a2656', '#f7eaff', '#9a86b3', '#ec5fa0',
      {'success': '#72f1b8', 'danger': '#fe4450', 'warning': '#fede5d'}),
-    ('tangerine', 'Tangerine', 'dark', '#1b1d24', '#16181e', '#22252e', '#333743', '#e9e9ee', '#8a8e9a', '#e06a3a', {}),
-    ('terracotta', 'Terracotta', 'dark', '#1d1c1a', '#171614', '#252422', '#3a3836', '#e8e2da', '#8f8a82', '#d0714f', {}),
-    ('the-matrix', 'The Matrix', 'dark', '#050a05', '#030603', '#0b140b', '#163016', '#c8ffc8', '#5f9a5f', '#48f03c', {'success': '#48f03c'}),
-    ('tokyo-night', 'Tokyo Night', 'dark', '#1a1b26', '#16161e', '#24283b', '#3b4261', '#c0caf5', '#9aa5ce', '#7aa2f7',
+    ('persimmon', 'Persimmon', 'dark', '#1b1d24', '#16181e', '#22252e', '#333743', '#e9e9ee', '#8a8e9a', '#e06a3a', {}),
+    ('clay', 'Clay', 'dark', '#1d1c1a', '#171614', '#252422', '#3a3836', '#e8e2da', '#8f8a82', '#d0714f', {}),
+    ('phosphor', 'Phosphor', 'dark', '#050a05', '#030603', '#0b140b', '#163016', '#c8ffc8', '#5f9a5f', '#48f03c', {'success': '#48f03c'}),
+    # Colours after the Tokyo Night scheme.
+    ('shinjuku-night', 'Shinjuku Night', 'dark', '#1a1b26', '#16161e', '#24283b', '#3b4261', '#c0caf5', '#9aa5ce', '#7aa2f7',
      {'success': '#9ece6a', 'danger': '#f7768e', 'warning': '#e0af68'}),
-    ('vantablack', 'Vantablack', 'dark', '#000000', '#000000', '#0b0b0b', '#1f1f1f', '#f5f5f5', '#7d7d7d', '#9a9a9a', {}),
-    ('white', 'White', 'dark', '#18181b', '#131316', '#1f1f23', '#303036', '#f4f4f5', '#8f8f97', '#d4d4d8', {}),
+    ('void', 'Void', 'dark', '#000000', '#000000', '#0b0b0b', '#1f1f1f', '#f5f5f5', '#7d7d7d', '#9a9a9a', {}),
+    ('snowfall', 'Snowfall', 'dark', '#18181b', '#131316', '#1f1f23', '#303036', '#f4f4f5', '#8f8f97', '#d4d4d8', {}),
 ]
 
 DEFAULT_STATUS = {
@@ -302,7 +320,8 @@ def main():
     dark_body = block(css, '[data-theme=dark]')
     light_body = block(css, ':root')
     impaired_body = block(css, '[data-theme=dark][data-color-impaired]')
-    ids = {kind: [p[0] for p in PALETTES if p[2] == kind] for kind in ('dark', 'light')}
+    palettes = sorted(PALETTES, key=lambda palette: palette[1].lower())
+    ids = {kind: [p[0] for p in palettes if p[2] == kind] for kind in ('dark', 'light')}
 
     def selector(kind, suffix=''):
         return ',\n'.join(f'[data-theme={theme_id}]{suffix}' for theme_id in ids[kind])
@@ -317,7 +336,7 @@ def main():
     parts.append('')
     parts.append('/* The palettes. */')
     previews = []
-    for theme_id, name, kind, bg, sidebar, card, border, ink, muted, accent, extras in PALETTES:
+    for theme_id, name, kind, bg, sidebar, card, border, ink, muted, accent, extras in palettes:
         values = palette_vars(kind, bg, sidebar, card, border, ink, muted, accent, extras)
         lines = '\n'.join(f'  --t-{key}: {short(value)};' for key, value in values.items())
         parts.append(f'[data-theme={theme_id}] {{\n{lines}\n}}\n')

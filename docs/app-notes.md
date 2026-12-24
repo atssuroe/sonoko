@@ -483,7 +483,6 @@ colour for its palette expression (`var(--t-*)` or a `color-mix` of them), and w
 `--t-*` block per theme into the generated section of `themes.css`, and the picker's list into
 `Styles/Themes/palettes.ts`. Overlays on artwork and the torrent, Usenet and purple markers keep their colours. The
 `theme` UI setting is the theme's ID; `data-theme` carries it (Auto resolves to light or dark), the sign-in page sets
-it the same way, and `themeKind()` answers light or dark for the few places that pick an image by it. Themes that
-share names with published colour schemes use those schemes' colours; the others were sampled from a reference
-screenshot, and those named after other products were renamed (Cobalt, Fern, Cassette, Macrodata, Field Office,
-Midnight Rose).
+it the same way, and `themeKind()` answers light or dark for the few places that pick an image by it. Every theme has its own name; where its colours follow a published colour
+scheme (Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night, Rosé Pine, Kanagawa, Everforest, Monokai, One Dark, Darcula,
+Flexoki, Miasma), a comment in the script says which. The rest were sampled from a reference screenshot.

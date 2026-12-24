@@ -4,11 +4,11 @@
 
 ### Added
 
-- **50 colour themes** in Settings > UI, picked from a grid of previews, beside Sonoko's own Light, Dark and Auto.
-  Among them Catppuccin (Mocha and Latte), Dracula, Nord, Gruvbox, Tokyo Night, Rosé Pine, Kanagawa (Wave, Dragon,
-  Lotus), Everforest, Monokai, One Dark, Darcula, Flexoki Light, Synthwave, Cyberpunk, The Matrix and Vantablack.
-  Each is a small palette that `ui/scripts/build-themes.py` turns into every colour the interface uses, so pages,
-  forms, alerts, buttons and the header all follow it, and the sign-in page too.
+- **50 colour themes** in Settings > UI, picked from a grid of previews, beside Sonoko's own Light, Dark and Auto:
+  from Tidewater, Nocturne, Fjord and Shinjuku Night to Phosphor, Vaporwave and Void, five of them light (Café au
+  Lait, Washi, Lotus Pond, Tape Deck, Ledger Light). Each is a small palette that `ui/scripts/build-themes.py` turns
+  into every colour the interface uses, so pages, forms, alerts, buttons and the header all follow it, and the
+  sign-in page too.
 
 ## [0.1.15] - 2026-12-24
 
