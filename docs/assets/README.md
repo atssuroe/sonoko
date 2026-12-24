@@ -11,8 +11,10 @@ is `source/character.png`, supplied by the repository owner.
 - `how-sonoko-works.mp4` (1920 × 1080, 51 s): the explainer animation. The README plays a copy uploaded through
   GitHub's editor (a `user-attachments` link, the only kind GitHub plays inline); upload a new copy the same way when
   the video changes.
-- `slides/slide-1.gif` … `slide-5.gif` (960 × 540, 12 fps): scenes two to six of the animation, shown in the README
-  below the cover, each with its text. Each plays once and holds its last frame.
+- `slides/slide-1.gif` … `slide-6.gif` (960 × 540, 12 fps): shown in the README below the video, each with its text.
+  Each plays once and holds its last frame. Slides 1-4 and 6 are scenes two to six of the animation; slide 5, audio
+  language preferences, is not in the video: it is built by `source/build-language-slide.py` (into
+  `source/language-slide.html`, with the explainer's styles) and rendered the same way.
 - `source/explainer.html` is the animation itself: CSS animations on one timeline, in the banner's style.
   `source/render-explainer.js` pauses them and captures each frame with Playwright; ffmpeg encodes the frames.
   `source/build-explainer.py` writes `explainer.html` (edit the scenes there), with the full M PLUS Rounded 1c Latin

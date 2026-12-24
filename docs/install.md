@@ -21,37 +21,26 @@ able to *see* a few folders:
 These are the only places Sonoko writes. It never renames files in your library or decides where they go. Shoko
 does that.
 
-### Keep everything on one drive
+### Where each folder goes in Sonoko's container
 
-Put all of these folders on **the same drive**, inside **one shared folder**. There are two reasons:
+| Inside Sonoko | Mount your… | Matching setting elsewhere |
+| --- | --- | --- |
+| `/data/downloads/torrents` | qBittorrent download folder | qBittorrent's save path for the `sonoko` category |
+| `/data/downloads/usenet` | SABnzbd completed downloads folder | SABnzbd's completed download folder |
+| `/data/anime/drop` | Shoko drop folder | The Shoko managed folder marked **Drop Source** |
+| `/data/anime/library` | Root of your Shoko library | The folder holding your Shoko **Drop Destination** folders |
+| `/data/check/wronglanguage` | Folder for files with the wrong audio | Sonoko's **Wrong Audio Folder** (optional) |
+| `/data/check/duplicates` | Folder for extra copies of episodes | Sonoko's **Duplicates Folder** (optional) |
 
-- **Hardlinks only work on one drive.** A hardlink gives the same file a second name. With hardlinks, a torrent keeps
-  seeding from the download folder while Shoko uses the copy in your library, and the file only takes up space once.
-  Across two drives, Sonoko has to copy the file instead, which uses twice the space.
-- **Moving within one drive is instant.** Moving a file to another drive means copying all of it, then deleting the
-  original. That's slow for big video files.
+Mount the **root** of your Shoko library rather than each destination folder. Then one mount and one path map cover
+every destination folder inside it, including ones you add later.
 
-### A layout that works
+There are two ways to mount these. Pick one.
 
-Everything lives under `/mnt/data` on your computer. Every container sees that same folder as `/data`:
+### Option A: one mount per folder
 
-```text
-/mnt/data                      (seen as /data in every container)
-├── downloads
-│   ├── torrents               qBittorrent saves here (its "sonoko" category)
-│   └── usenet                 SABnzbd's completed folder
-├── anime
-│   ├── drop                   Shoko managed folder: Drop Source
-│   └── library                Shoko managed folder: Drop Destination (your collection)
-└── check
-    ├── wronglanguage          Sonoko: files without the audio you want
-    └── duplicates             Sonoko: extra copies of episodes
-```
-
-Inside each app, type the paths the way that app's container sees them: `/data/downloads/torrents`,
-`/data/anime/drop`, `/data/check/wronglanguage`, and so on.
-
-## A complete Docker Compose file
+Each folder is mounted on its own line. This is the easiest way to fit Sonoko around apps you already run, because
+every folder can live wherever it already is.
 
 ```yaml
 services:
@@ -64,7 +53,12 @@ services:
       - SONOKO_SECRET_KEY=<32 or more random characters: openssl rand -base64 32>
     volumes:
       - ./sonoko:/config
-      - /mnt/data:/data           # downloads, Shoko's folders and the check folders
+      - /srv/qbittorrent/downloads:/data/downloads/torrents   # qBittorrent's download folder
+      - /srv/sabnzbd/complete:/data/downloads/usenet          # SABnzbd's completed folder
+      - /srv/anime/drop:/data/anime/drop                      # Shoko's drop (source) folder
+      - /srv/anime/library:/data/anime/library                # the root of your Shoko library
+      - /srv/check/wronglanguage:/data/check/wronglanguage    # files removed for audio language issues
+      - /srv/check/duplicates:/data/check/duplicates          # duplicates moved out of the library
     ports:
       - 8995:8995
     restart: unless-stopped
@@ -77,7 +71,8 @@ services:
       - TZ=Europe/London
     volumes:
       - ./shoko:/home/shoko/.shoko
-      - /mnt/data:/data           # managed folders: /data/anime/drop and /data/anime/library
+      - /srv/anime/drop:/anime/drop          # managed folder: Drop Source
+      - /srv/anime/library:/anime/library    # destination folders live inside this one
     ports:
       - 8111:8111
     restart: unless-stopped
@@ -90,15 +85,63 @@ services:
       - TZ=Europe/London
     volumes:
       - ./qbittorrent:/config
-      - /mnt/data:/data           # save path: /data/downloads/torrents
+      - /srv/qbittorrent/downloads:/downloads   # save path for the "sonoko" category
     ports:
       - 8080:8080
     restart: unless-stopped
 ```
 
-SABnzbd works the same way, with its completed folder at `/data/downloads/usenet`.
+Here each app sees the same folders under its own paths, so Sonoko needs **path maps** to translate them:
 
-Because all three are in one Compose file, they share a Docker network and can reach each other by name:
+| In Sonoko | Path the app reports | Where Sonoko sees it |
+| --- | --- | --- |
+| **Settings > Download Clients > Remote Path Mappings** (qBittorrent) | `/downloads` | `/data/downloads/torrents` |
+| **Settings > Download Clients > Remote Path Mappings** (SABnzbd) | its completed folder, such as `/complete` | `/data/downloads/usenet` |
+| **Settings > Shoko > Path Maps** | `/anime/drop` | `/data/anime/drop` |
+| **Settings > Shoko > Path Maps** | `/anime/library` | `/data/anime/library` |
+
+The check folders need no path map, because only Sonoko uses them.
+
+**The trade-off: no hardlinks.** Linux treats every mount line as its own mount, even when the folders are on the
+same drive, and it can't hardlink or instantly move a file from one mount to another. So with Option A:
+
+- a finished torrent is **copied** into Shoko's drop folder. It takes twice the space, and the torrent keeps seeding
+  from its own copy.
+- moving a file into a check folder is a copy followed by a delete, which is slow for big files.
+
+If that matters to you, use Option B.
+
+### Option B: one shared mount (keeps hardlinks)
+
+Put all the folders under one parent folder on one drive, and mount that parent once, at the same path, in every app:
+
+```text
+/srv/data                      (mounted as /data in every container)
+├── downloads
+│   ├── torrents               qBittorrent saves here (its "sonoko" category)
+│   └── usenet                 SABnzbd's completed folder
+├── anime
+│   ├── drop                   Shoko managed folder: Drop Source
+│   └── library                Shoko destination folders live inside this one
+└── check
+    ├── wronglanguage          Sonoko: files without the audio you want
+    └── duplicates             Sonoko: extra copies of episodes
+```
+
+```yaml
+    volumes:
+      - ./sonoko:/config
+      - /srv/data:/data     # the same line for Shoko, qBittorrent and SABnzbd
+```
+
+Every app now sees the same paths (`/data/downloads/torrents`, `/data/anime/drop`, …), so you need **no path maps**.
+Torrents are hardlinked into the drop folder, so they keep seeding without using extra space, and moves to the check
+folders are instant.
+
+### Reaching the other apps
+
+When Sonoko, Shoko and your downloader are in one Compose file, they share a Docker network and can reach each other
+by name:
 
 - In Sonoko's **Settings > Shoko**, use `http://shoko:8111`.
 - In **Settings > Download Clients**, use the host `qbittorrent`.
@@ -118,7 +161,8 @@ Sonoko keeps its database, `config.yaml` and its backups in `/config`.
 
 ### Setting up the check folders
 
-1. Make the folders on your computer, for example `mkdir -p /mnt/data/check/wronglanguage /mnt/data/check/duplicates`.
+1. Make the folders on your computer and mount them at `/data/check/wronglanguage` and `/data/check/duplicates`
+   (Option A), or make them inside your shared folder (Option B).
 2. In Sonoko, open **Settings > Download Clients > Library Clean-up**. Enter `/data/check/wronglanguage` and
    `/data/check/duplicates`.
 3. Choose whether Sonoko moves files there automatically, or only when you press **Move** on Activity > Wrong Audio
