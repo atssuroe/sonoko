@@ -54,7 +54,14 @@ fn tracked(grab: &GrabRow) -> (&'static str, &'static str, Vec<Value>) {
             "warning",
             message("Shoko", grab.failure_reason.clone().unwrap_or_else(|| "Shoko did not identify it".into())),
         ),
-        "verified_other" => ("importBlocked", "warning", message("Shoko", "Shoko linked it to episodes the grab did not target".into())),
+        "verified_other" => (
+            "importBlocked",
+            "warning",
+            message(
+                "Shoko",
+                "Shoko linked it to none of the episodes it was grabbed for: check it in Shoko, or remove it from the queue".into(),
+            ),
+        ),
         "verified" => ("imported", "ok", Vec::new()),
         // Sonoko: a hardlinked torrent whose library links the clean-up removed; only the client has its files.
         "orphaned_language" => (
@@ -146,7 +153,11 @@ fn queue_record(grab: &GrabRow, clients: &HashMap<i64, String>, seasons: &HashMa
 /// Grabs the queue shows: everything not finished, and finished ones that need a look.
 async fn queue_grabs(state: &AppState) -> Result<Vec<GrabRow>, ApiError> {
     let mut grabs = state.store.active_grabs().await?;
+    let dismissed = state.store.dismissed_grabs().await?;
     for grab in state.store.recent_grabs(200).await? {
+        if dismissed.contains(&grab.id) {
+            continue;
+        }
         let orphaned = matches!(grab.state.as_str(), "orphaned_language" | "orphaned_duplicate") && !grab.client_removed;
         if (orphaned || matches!(grab.state.as_str(), "unrecognized" | "verified_other")) && !grabs.iter().any(|have| have.id == grab.id) {
             grabs.push(grab);
@@ -344,7 +355,10 @@ async fn remove_one(state: &AppState, id: i64, options: &RemoveQuery) -> Result<
             )
             .await?;
     }
-    if !matches!(grab.state.as_str(), "verified" | "verified_other") {
+    if matches!(grab.state.as_str(), "verified" | "verified_other") {
+        // Its files are in Shoko: it only leaves the queue.
+        state.store.dismiss_grab(id).await?;
+    } else {
         state.store.set_grab_state(id, "removed", Some("Removed from the queue")).await?;
         state.events.episodes_changed(state.store.set_episodes_status(&grab.eids, "missing").await?);
     }
@@ -439,11 +453,11 @@ pub struct ImportBody {
 }
 
 /// What importing one queue item did: started something (`ok`), or why there is nothing to do.
-async fn import_one(state: &AppState, id: i64) -> Result<(bool, String, String), ApiError> {
+async fn import_one(state: &AppState, id: i64) -> Result<(bool, String, String, bool), ApiError> {
     if id <= 0 {
-        return Ok((false, String::new(), "Not grabbed by Sonoko: map it to episodes first (the person icon)".into()));
+        return Ok((false, String::new(), "Not grabbed by Sonoko: map it to episodes first (the person icon)".into(), false));
     }
-    let Some(grab) = state.store.grab(id).await? else { return Ok((false, String::new(), "No longer in the queue".into())) };
+    let Some(grab) = state.store.grab(id).await? else { return Ok((false, String::new(), "No longer in the queue".into(), false)) };
     let finished = grab.client_status.as_deref() == Some("completed") || grab.client_removed;
     let (ok, message) = match grab.state.as_str() {
         "grabbed" | "downloading" if !finished => (false, "Still downloading: it is handed to Shoko once it finishes".into()),
@@ -465,14 +479,23 @@ async fn import_one(state: &AppState, id: i64) -> Result<(bool, String, String),
             (true, "Told Shoko about its files again; waiting for Shoko to identify them once more".into())
         }
         "needs_target" => (false, "Choose a Shoko folder for it first (from its status)".into()),
-        "verified_other" => (false, "Shoko already has it, linked to other episodes: fix the links in Shoko, or remove it".into()),
+        "verified_other" => (
+            false,
+            "Shoko already has it, but linked to none of the episodes it was grabbed for: check the links in Shoko, or remove it from the queue".into(),
+        ),
         "verified" => (false, "Already in Shoko".into()),
         "orphaned_language" | "orphaned_duplicate" => {
             (false, "Its files left Shoko's library on purpose (clean-up); only the download client has them".into())
         }
         _ => (false, "Nothing to import".into()),
     };
-    Ok((ok, grab.release_title, message))
+    // What can leave the queue from here: anything finished that Import cannot move on.
+    let removable = !ok
+        && matches!(
+            grab.state.as_str(),
+            "verified" | "verified_other" | "unrecognized" | "orphaned_language" | "orphaned_duplicate" | "needs_target"
+        );
+    Ok((ok, grab.release_title, message, removable))
 }
 
 /// `POST /queue/import` with `{ ids }`: Sonoko's Import for queue items. A finished download is handed to Shoko now
@@ -481,11 +504,11 @@ async fn import_one(state: &AppState, id: i64) -> Result<(bool, String, String),
 pub async fn import(State(state): State<AppState>, Json(body): Json<ImportBody>) -> Result<Json<Value>, ApiError> {
     let mut results = Vec::new();
     for id in body.ids {
-        let (ok, title, message) = match import_one(&state, id).await {
+        let (ok, title, message, removable) = match import_one(&state, id).await {
             Ok(outcome) => outcome,
-            Err(error) => (false, String::new(), error.message()),
+            Err(error) => (false, String::new(), error.message(), false),
         };
-        results.push(json!({ "id": id, "title": title, "ok": ok, "message": message }));
+        results.push(json!({ "id": id, "title": title, "ok": ok, "message": message, "removable": removable }));
     }
     crate::queue::poll_soon(&state).await;
     Ok(Json(json!(results)))

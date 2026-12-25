@@ -317,6 +317,27 @@ impl Store {
         self.set_grab_state(id, "placed", None).await
     }
 
+    /// Takes a finished grab off the queue without changing its state (Remove on Activity > Queue).
+    pub async fn dismiss_grab(&self, id: i64) -> Result<()> {
+        sqlx::query("UPDATE grab SET dismissed = 1 WHERE id = ?").bind(id).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// Grabs taken off the queue by hand.
+    pub async fn dismissed_grabs(&self) -> Result<std::collections::HashSet<i64>> {
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM grab WHERE dismissed = 1").fetch_all(self.pool()).await?;
+        Ok(ids.into_iter().collect())
+    }
+
+    /// Recent grabs Shoko linked to other episodes than they targeted, to judge again.
+    pub async fn grabs_verified_other(&self) -> Result<Vec<GrabRow>> {
+        let rows =
+            sqlx::query(&format!("SELECT {COLUMNS} FROM grab WHERE state = 'verified_other' AND dismissed = 0 ORDER BY id DESC LIMIT 200"))
+                .fetch_all(self.pool())
+                .await?;
+        Ok(rows.iter().map(grab_row).collect())
+    }
+
     /// Records the audio check of a verified grab.
     pub async fn set_grab_audio(&self, id: i64, check: &str, tracks: &[String]) -> Result<()> {
         sqlx::query("UPDATE grab SET audio_check = ?, audio_tracks_json = ? WHERE id = ?")

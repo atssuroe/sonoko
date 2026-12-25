@@ -491,7 +491,8 @@ pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, 
     let linked: BTreeSet<i64> = links.iter().map(|(_, eid)| *eid).collect();
     let expected: BTreeSet<i64> = grab.eids.iter().copied().collect();
     let other: Vec<i64> = linked.difference(&expected).copied().collect();
-    let state_name = if other.is_empty() { "verified" } else { "verified_other" };
+    let state_name = verdict(&expected, &linked);
+    let wrong = state_name == "verified_other";
     state.store.set_grab_state(grab.id, state_name, None).await?;
     tracing::info!(grab = grab.id, release = %grab.release_title, files = files.len(), episodes = linked.len(), complete, "Shoko identified a placed download");
     state.events.publish(Event::HandoffVerified { grab: GrabRef::from(grab), shoko_file_ids: files.clone(), other_eids: other.clone() });
@@ -504,24 +505,51 @@ pub async fn verify(state: &AppState, grab: &GrabRow) -> Result<Option<String>, 
     let _ = state.library.refresh_status().await;
     history(
         state,
-        if other.is_empty() { "importVerified" } else { "importOtherEpisodes" },
+        if wrong { "importOtherEpisodes" } else { "importVerified" },
         grab.franchise_id,
         &grab.eids,
         json!({ "grabId": grab.id, "releaseTitle": grab.release_title, "shokoFileIds": files, "linkedEids": linked, "otherEids": other,
             "placedFiles": grab.placed_paths.len(), "complete": complete }),
     )
     .await;
-    if settings.remove_replaced_files && other.is_empty() {
+    if settings.remove_replaced_files && !wrong {
         remove_replaced(state, grab, &files).await;
     }
     if let Ok(Some(grab)) = state.store.grab(grab.id).await {
         check_imported_audio(state, &grab).await;
     }
-    Ok(Some(if other.is_empty() {
+    Ok(Some(if wrong {
+        format!("Shoko linked it to none of the episodes it was grabbed for, but to {other:?}. Check it in Shoko")
+    } else if other.is_empty() {
         format!("Verified: Shoko linked it to {} episode(s)", linked.len())
     } else {
-        format!("Shoko linked it to episodes the grab did not target: {other:?}. Check it in Review")
+        format!(
+            "Verified: Shoko linked it to {} episode(s), {} more than it was grabbed for (extras in a batch)",
+            linked.len(),
+            other.len()
+        )
     }))
+}
+
+/// A verified download's state: `verified` when Shoko linked at least one of the episodes it was grabbed for (a
+/// batch's openings, endings and specials, or a whole season grabbed for one episode, are extras, not a mistake), else
+/// `verified_other`: Shoko placed it somewhere else entirely.
+fn verdict(expected: &BTreeSet<i64>, linked: &BTreeSet<i64>) -> &'static str {
+    if expected.is_empty() || !expected.is_disjoint(linked) { "verified" } else { "verified_other" }
+}
+
+/// Judges downloads marked `verified_other` again by `verdict`, for those marked before it counted extras as fine.
+pub async fn recheck_verified_other(state: &AppState) {
+    let Ok(grabs) = state.store.grabs_verified_other().await else { return };
+    for grab in grabs {
+        let Ok(links) = state.store.file_episode_links(&grab.shoko_file_ids).await else { continue };
+        let linked: BTreeSet<i64> = links.iter().map(|(_, eid)| *eid).collect();
+        let expected: BTreeSet<i64> = grab.eids.iter().copied().collect();
+        if !linked.is_empty() && verdict(&expected, &linked) == "verified" {
+            tracing::info!(grab = grab.id, release = %grab.release_title, "a download linked to its episodes and extras counts as verified");
+            let _ = state.store.set_grab_state(grab.id, "verified", None).await;
+        }
+    }
 }
 
 /// Layer three of the audio rule: once Shoko has verified a grab, reads its files' audio tracks from Shoko's media

@@ -533,16 +533,14 @@ async fn without_a_managed_folder_a_grab_waits_for_a_target() {
     sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
     tx.commit().await.unwrap();
     command(&state, json!({ "name": "ClientPoll" })).await;
+    // Linked to its episode 5 and an extra one: verified (a batch's extras are not a mistake), and off the queue.
     let grab = state.store.grab(grab.id).await.unwrap().unwrap();
-    assert_eq!(grab.state, "verified_other");
+    assert_eq!(grab.state, "verified");
     let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=10", None).await.body;
-    assert_eq!(
-        (queue["records"][0]["trackedDownloadState"].as_str(), queue["records"][0]["trackedDownloadStatus"].as_str()),
-        (Some("importBlocked"), Some("warning"))
-    );
+    assert_eq!(queue["totalRecords"], 0, "{queue}");
     let history = api(&state, "GET", "/api/v3/history?page=1&pageSize=50", None).await.body;
     let events: Vec<&str> = history["records"].as_array().unwrap().iter().map(|record| record["sonokoEvent"].as_str().unwrap()).collect();
-    assert!(events.contains(&"importOtherEpisodes") && events.contains(&"needsTarget") && events.contains(&"grabbed"), "{events:?}");
+    assert!(events.contains(&"importVerified") && events.contains(&"needsTarget") && events.contains(&"grabbed"), "{events:?}");
     let grabbed = history["records"].as_array().unwrap().iter().find(|record| record["eventType"] == "grabbed").unwrap();
     assert_eq!(
         (grabbed["sourceTitle"].as_str(), grabbed["quality"]["quality"]["name"].as_str()),
@@ -1945,5 +1943,69 @@ async fn import_hands_a_seeding_torrent_to_shoko_now() {
     let again = api(&state, "POST", "/api/v3/queue/import", Some(json!({ "ids": [grab.id] }))).await;
     assert_eq!(again.body[0]["ok"], false, "Shoko is not connected in this test: {}", again.body);
     assert!(again.body[0]["message"].as_str().unwrap().contains("Shoko is not connected"), "{}", again.body);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A download Shoko linked to none of the episodes it was grabbed for stays on the queue with a warning until removed:
+/// Remove (the x, or Remove in Import's window) takes it off without touching its files, which are in Shoko. One
+/// marked so before extras counted as fine is judged again on the next poll.
+#[tokio::test]
+async fn a_download_linked_elsewhere_can_be_removed_from_the_queue() {
+    let dir = scratch("elsewhere");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let row = |title: &str, eids: Vec<i64>| sonoko_store::GrabRow {
+        franchise_id: Some(1),
+        eids,
+        release_title: title.into(),
+        protocol: "torrent".into(),
+        client_id: 1,
+        ..sonoko_store::GrabRow::default()
+    };
+    let wrong = state.store.insert_grab(&row("Kaiju Gakuen Promo", vec![105])).await.unwrap();
+    let batch = state.store.insert_grab(&row("Kaiju Gakuen S01 [Batch]", vec![105])).await.unwrap();
+    for (id, file) in [(wrong, 71), (batch, 72)] {
+        state.store.set_grab_shoko_files(id, &[file]).await.unwrap();
+        state.store.set_grab_state(id, "verified_other", None).await.unwrap();
+    }
+    let mut tx = state.store.begin().await.unwrap();
+    for (file, eid) in [(71, 112), (72, 105)] {
+        let file = FileRow {
+            shoko_file_id: file,
+            size: 1000,
+            release_group: None,
+            group: None,
+            crc32: None,
+            version: Some(1),
+            locations: vec![LocationRow {
+                location_id: file,
+                managed_folder_id: 1,
+                relative_path: format!("{file}.mkv"),
+                path: format!("/drop/{file}.mkv"),
+            }],
+            episodes: vec![
+                FileEpisodeRow { eid, aid: 1, percent: 100, shoko_episode_id: None },
+                FileEpisodeRow { eid: 106, aid: 1, percent: 100, shoko_episode_id: None },
+            ],
+        };
+        sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    // The poll judges both again: the batch has its episode 5 and is verified; the promo has none of its episodes.
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    assert_eq!(state.store.grab(batch).await.unwrap().unwrap().state, "verified");
+    assert_eq!(state.store.grab(wrong).await.unwrap().unwrap().state, "verified_other");
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=10", None).await.body;
+    let ids: Vec<i64> = queue["records"].as_array().unwrap().iter().map(|record| record["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids, [wrong], "{queue}");
+
+    let imported = api(&state, "POST", "/api/v3/queue/import", Some(json!({ "ids": [wrong] }))).await.body;
+    assert_eq!((imported[0]["ok"].as_bool(), imported[0]["removable"].as_bool()), (Some(false), Some(true)), "{imported}");
+    let removed = api(&state, "DELETE", &format!("/api/v3/queue/{wrong}?removeFromClient=false&blocklist=false"), None).await;
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    let queue = api(&state, "GET", "/api/v3/queue?page=1&pageSize=10", None).await.body;
+    assert_eq!(queue["totalRecords"], 0, "{queue}");
+    let kept = state.store.grab(wrong).await.unwrap().unwrap();
+    assert_eq!(kept.state, "verified_other", "its files are in Shoko: only the queue forgets it");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Remove did nothing for a download Shoko had linked to other episodes**: it stayed on the queue for good, whether
+  removed with the x or Remove Selected. Removing it now takes it off the queue; its files stay in Shoko.
+- **Batches with extras were flagged "linked to other episodes".** A download counted as linked elsewhere as soon as
+  Shoko linked any episode it wasn't grabbed for, so a season pack with openings, endings or specials, or a whole
+  season grabbed for one episode, was flagged although Shoko had imported what was wanted. It now counts as imported
+  when Shoko linked at least one of its episodes; only a download linked to none of them is flagged. Downloads
+  flagged before are judged again on the next queue poll.
+- **Import's window offers Remove from queue** (and Remove All) for finished downloads it can't move on, rather than
+  only saying to remove them.
+
 ## [0.1.20] - 2026-12-25
 
 ### Added
