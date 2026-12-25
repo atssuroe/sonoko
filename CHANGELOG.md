@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Monotone**, a theme after qui's Perpetuity: one cyan on deep teal, text included, solid cyan buttons and selected
+  items with dark text, and the whole interface in a monospace font. Themes can now set their own font
+  (`ui/scripts/build-themes.py`).
+
 ### Fixed
 
 - **Import Selected** and the person icon on the queue opened Sonarr's manual import, which Sonoko never had, so they

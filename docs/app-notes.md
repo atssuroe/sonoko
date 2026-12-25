@@ -488,8 +488,8 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
 
 ## Colour themes
 
-`ui/scripts/build-themes.py` holds 50 palettes (background, sidebar, card, border, text, muted text, accent; optionally
-header and success, danger and warning colours) and derives the rest (hover, strong border, soft and faint text, deep
+`ui/scripts/build-themes.py` holds 51 palettes (background, sidebar, card, border, text, muted text, accent; optionally
+header and success, danger and warning colours, a monospace `font`, and `vars` the theme sets itself) and derives the rest (hover, strong border, soft and faint text, deep
 accent). It reads Sonoko's own dark and light blocks in `Styles/Themes/themes.css` as templates, swaps each literal
 colour for its palette expression (`var(--t-*)` or a `color-mix` of them), and writes one shared block per kind plus a
 `--t-*` block per theme into the generated section of `themes.css`, and the picker's list into
@@ -498,6 +498,11 @@ colour for its palette expression (`var(--t-*)` or a `color-mix` of them), and w
 it the same way, and `themeKind()` answers light or dark for the few places that pick an image by it. Every theme has its own name; where its colours follow a published colour
 scheme (Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night, Rosé Pine, Kanagawa, Everforest, Monokai, One Dark, Darcula,
 Flexoki, Miasma), a comment in the script says which. The rest were sampled from a reference screenshot.
+
+A theme's `font: 'mono'` sets `--themeFontFamily` (read by `body` in `scaffolding.css`, falling back to Inter) and
+`--defaultFontFamily`. `vars` are written after the palette, so they win over the shared block: Monotone uses them for
+solid cyan primary buttons and a solid cyan active sidebar item, with dark text (`--sidebarActiveColor`, falling back
+to `--ink`) and a dark backing behind the item's count badge (`--sidebarActiveStatusBackgroundColor`).
 
 ## Seasonal anime and the calendar (AnimeSchedule.net)
 

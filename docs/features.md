@@ -328,7 +328,7 @@ settings (any redirect address will do; Sonoko does not use it), and copy its ap
 | **Short Date Format**, **Long Date Format**, **Time Format** | How dates and times are shown. |
 | **Time Zone** | The time zone the interface shows times in. Scheduled tasks follow the container's `TZ`. |
 | **Show Relative Dates** | Show "Today", "Yesterday" and "in 2 hours" instead of dates. |
-| **Theme** | A grid of previews: Sonoko's own **Light** and **Dark**, **Auto** to follow your device, or one of 50 colour themes, such as Tidewater, Nocturne, Fjord, Shinjuku Night, Moss Garden or Phosphor (five of them light: Café au Lait, Washi, Lotus Pond, Tape Deck and Ledger Light). Press **Save** to apply. The sign-in page follows it too. |
+| **Theme** | A grid of previews: Sonoko's own **Light** and **Dark**, **Auto** to follow your device, or one of 51 colour themes, such as Tidewater, Nocturne, Fjord, Shinjuku Night, Moss Garden or Phosphor (five of them light: Café au Lait, Washi, Lotus Pond, Tape Deck and Ledger Light). **Monotone** is one cyan on deep teal, text included, in a monospace font. Press **Save** to apply. The sign-in page follows it too. |
 | **Header Color** | The color of the bar at the top of the page. |
 | **Enable Color-Impaired Mode** | Changes the colors that carry meaning so they are easier to tell apart. |
 | **UI Language** | The interface language (needs a browser reload). |

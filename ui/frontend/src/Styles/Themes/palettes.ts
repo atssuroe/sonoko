@@ -369,6 +369,20 @@ export const paletteThemes: PaletteTheme[] = [
     },
   },
   {
+    id: 'monotone',
+    name: 'Monotone',
+    kind: 'dark',
+    colors: {
+      bg: '#0a191f',
+      sidebar: '#0a191f',
+      card: '#0d2a30',
+      border: '#1e3b43',
+      ink: '#6adddf',
+      muted: '#50aaad',
+      accent: '#4ee7e7',
+    },
+  },
+  {
     id: 'moonlit-pine',
     name: 'Moonlit Pine',
     kind: 'dark',

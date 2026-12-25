@@ -488,6 +488,7 @@
 [data-theme=ledger],
 [data-theme=matcha],
 [data-theme=monochrome],
+[data-theme=monotone],
 [data-theme=moonlit-pine],
 [data-theme=moss-garden],
 [data-theme=neon-district],
@@ -739,6 +740,7 @@
 [data-theme=ledger][data-color-impaired],
 [data-theme=matcha][data-color-impaired],
 [data-theme=monochrome][data-color-impaired],
+[data-theme=monotone][data-color-impaired],
 [data-theme=moonlit-pine][data-color-impaired],
 [data-theme=moss-garden][data-color-impaired],
 [data-theme=neon-district][data-color-impaired],
@@ -1545,6 +1547,38 @@
   --t-success: #5fbf7f;
   --t-danger: #e0605a;
   --t-warning: #e8b45a;
+}
+
+[data-theme=monotone] {
+  --t-bg: #0a191f;
+  --t-bg2: #0c2228;
+  --t-card: #0d2a30;
+  --t-hover: #14383e;
+  --t-border: #1e3b43;
+  --t-border2: #2c585f;
+  --t-sidebar: #0a191f;
+  --t-deep: #061014;
+  --t-ink: #6adddf;
+  --t-ink2: #61cbce;
+  --t-muted: #50aaad;
+  --t-faint: #38777b;
+  --t-accent: #4ee7e7;
+  --t-accent2: #40bebf;
+  --t-header: #0a191f;
+  --t-headerInk: #6adddf;
+  --t-success: #5fbf7f;
+  --t-danger: #e0605a;
+  --t-warning: #e8b45a;
+  --themeFontFamily: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', 'Fira Code', Menlo, Consolas, 'Ubuntu Mono', monospace;
+  --defaultFontFamily: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', 'Fira Code', Menlo, Consolas, 'Ubuntu Mono', monospace;
+  --primaryBackgroundColor: #4ee7e7;
+  --primaryBorderColor: #4ee7e7;
+  --primaryHoverBackgroundColor: #7aeeee;
+  --primaryHoverBorderColor: #7aeeee;
+  --primaryButtonColor: #0a191f;
+  --sidebarActiveBackgroundColor: #4ee7e7;
+  --sidebarActiveColor: #0a191f;
+  --sidebarActiveStatusBackgroundColor: #0a191f;
 }
 
 [data-theme=moonlit-pine] {

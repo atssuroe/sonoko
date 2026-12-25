@@ -13,6 +13,9 @@ and writes:
   its palette;
 - Styles/Themes/palettes.ts: the list the theme picker in Settings > UI shows, with each theme's preview colours.
 
+Besides colours, `extras` can hold `font: 'mono'` (the whole interface in a monospace font) and `vars`, interface
+variables the theme sets itself, after the derived ones (such as solid primary buttons with dark text).
+
 Run it again after changing a palette, and commit both files.
 """
 import os
@@ -24,6 +27,9 @@ CSS = os.path.join(THEMES, 'themes.css')
 TS = os.path.join(THEMES, 'palettes.ts')
 BEGIN = '/* BEGIN GENERATED THEMES: ui/scripts/build-themes.py */'
 END = '/* END GENERATED THEMES */'
+
+# The interface in a monospace font, for themes with `font: 'mono'`.
+MONO_FONT = "ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', 'Fira Code', Menlo, Consolas, 'Ubuntu Mono', monospace"
 
 # id, name, kind, bg, sidebar, card, border, ink, muted, accent, extras
 PALETTES = [
@@ -94,6 +100,13 @@ PALETTES = [
     ('harbor', 'Harbor', 'dark', '#282c34', '#21252b', '#2f333d', '#3e4451', '#dcdfe4', '#8f96a3', '#61afef',
      {'success': '#98c379', 'danger': '#e06c75', 'warning': '#e5c07b'}),
     ('tea-house', 'Tea House', 'dark', '#111c18', '#0c1512', '#172420', '#24372f', '#c1c497', '#81927f', '#549e6a', {'warning': '#d7c995'}),
+    # Colours after qui's Perpetuity theme: one cyan on deep teal, text included, in a monospace font.
+    ('monotone', 'Monotone', 'dark', '#0a191f', '#0a191f', '#0d2a30', '#1e3b43', '#6adddf', '#50aaad', '#4ee7e7',
+     {'header': '#0a191f', 'headerInk': '#6adddf', 'font': 'mono',
+      'vars': {'primaryBackgroundColor': '#4ee7e7', 'primaryBorderColor': '#4ee7e7', 'primaryHoverBackgroundColor': '#7aeeee',
+               'primaryHoverBorderColor': '#7aeeee', 'primaryButtonColor': '#0a191f',
+               'sidebarActiveBackgroundColor': '#4ee7e7', 'sidebarActiveColor': '#0a191f',
+               'sidebarActiveStatusBackgroundColor': '#0a191f'}}),
     ('tidewater', 'Tidewater', 'dark', '#141c22', '#10171c', '#1a252c', '#27353e', '#dff3f5', '#82a0a8', '#5ed6d8', {}),
     ('sunset-drive', 'Sunset Drive', 'dark', '#0b1422', '#08101b', '#102036', '#1d3250', '#f6e7c8', '#8c94a6', '#f0a35e', {}),
     # Colours after the Monokai Pro Ristretto scheme.
@@ -339,6 +352,10 @@ def main():
     for theme_id, name, kind, bg, sidebar, card, border, ink, muted, accent, extras in palettes:
         values = palette_vars(kind, bg, sidebar, card, border, ink, muted, accent, extras)
         lines = '\n'.join(f'  --t-{key}: {short(value)};' for key, value in values.items())
+        if extras.get('font') == 'mono':
+            lines += f'\n  --themeFontFamily: {MONO_FONT};\n  --defaultFontFamily: {MONO_FONT};'
+        for key, value in extras.get('vars', {}).items():
+            lines += f'\n  --{key}: {short(value) if value.startswith("#") else value};'
         parts.append(f'[data-theme={theme_id}] {{\n{lines}\n}}\n')
         colors = {'bg': bg, 'sidebar': sidebar, 'card': card, 'border': border, 'ink': ink, 'muted': muted, 'accent': accent}
         color_lines = ''.join(f"      {key}: '{value}',\n" for key, value in colors.items())

@@ -16,7 +16,8 @@
 html,
 body {
   color: var(--textColor);
-  font-family: 'Inter', ui-sans-serif, system-ui, 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;
+  /* Sonoko: a theme can set its own font (ui/scripts/build-themes.py, `font`). */
+  font-family: var(--themeFontFamily, 'Inter', ui-sans-serif, system-ui, 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-variant-ligatures: none;
