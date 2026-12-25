@@ -28,7 +28,6 @@ import useEpisodes from 'Episode/useEpisodes';
 import { useCustomFiltersList } from 'Filters/useCustomFilters';
 import { align, icons, kinds } from 'Helpers/Props';
 import { SortDirection } from 'Helpers/Props/sortDirections';
-import InteractiveImportModal from 'InteractiveImport/InteractiveImportModal';
 import { CheckInputChanged } from 'typings/inputs';
 import QueueModel from 'typings/Queue';
 import { TableOptionsChangePayload } from 'typings/Table';
@@ -52,6 +51,7 @@ import {
 } from './queueRefresh';
 import QueueRow from './QueueRow';
 import RemoveQueueItemModal from './RemoveQueueItemModal';
+import ImportQueueModal from './Sonoko/ImportQueueModal';
 import useQueueStatus from './Status/useQueueStatus';
 import useQueue, {
   useFilters,
@@ -113,18 +113,13 @@ function QueueContent() {
     });
   }, [records, selectedIds]);
 
-  const completedDownloadIds = useMemo(
+  // Sonoko: Import hands the selected queue items to Shoko (ImportQueueModal), by queue ID.
+  const importTitles = useMemo(
     () =>
-      selectedIds
-        .map((id) => {
-          const item = records.find(
-            (i) => i.id === id && i.status === 'completed'
-          );
-
-          return item?.downloadId;
-        })
-        .filter((id): id is string => !!id),
-    [records, selectedIds]
+      Object.fromEntries(
+        records.map((item) => [item.id, item.title ?? ''])
+      ) as Record<number, string>,
+    [records]
   );
 
   const [isQueueRowModalOpen, setIsQueueRowModalOpen] = useState(false);
@@ -132,8 +127,7 @@ function QueueContent() {
   const [isConfirmRemoveModalOpen, setIsConfirmRemoveModalOpen] =
     useState(false);
 
-  const [isInteractiveImportDownloadIds, setIsInteractiveImportDownloadIds] =
-    useState<string[]>(() => []);
+  const [importIds, setImportIds] = useState<number[]>(() => []);
 
   const isRefreshing =
     isLoading || isEpisodesFetching || isRefreshMonitoredDownloadsExecuting;
@@ -148,14 +142,13 @@ function QueueContent() {
   const hasError = error || episodesError;
   const selectedCount = selectedIds.length;
   const disableSelectedActions = selectedCount === 0;
-  const disableImportSelected =
-    selectedCount === 0 || completedDownloadIds.length === 0;
+  const disableImportSelected = selectedCount === 0;
 
   const isRefreshBlocked =
     selectedCount > 0 ||
     isQueueRowModalOpen ||
     isConfirmRemoveModalOpen ||
-    isInteractiveImportDownloadIds.length > 0 ||
+    importIds.length > 0 ||
     isRemoving ||
     isGrabbing;
 
@@ -200,11 +193,11 @@ function QueueContent() {
   }, []);
 
   const handleImportSelectedPress = useCallback(() => {
-    setIsInteractiveImportDownloadIds(completedDownloadIds);
-  }, [completedDownloadIds]);
+    setImportIds(selectedIds);
+  }, [selectedIds]);
 
   const handleImportSelectedModalClose = useCallback(() => {
-    setIsInteractiveImportDownloadIds([]);
+    setImportIds([]);
   }, []);
 
   const handleFilterSelect = useCallback(
@@ -445,10 +438,9 @@ function QueueContent() {
         onModalClose={handleConfirmRemoveModalClose}
       />
 
-      <InteractiveImportModal
-        isOpen={isInteractiveImportDownloadIds.length > 0}
-        downloadIds={isInteractiveImportDownloadIds}
-        title={translate('InteractiveImportMultipleQueueItems')}
+      <ImportQueueModal
+        ids={importIds}
+        titles={importTitles}
         onModalClose={handleImportSelectedModalClose}
       />
 

@@ -266,7 +266,7 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
     Ok(())
 }
 
-async fn queue_hand_off(state: &AppState, grab_id: i64) {
+pub(crate) async fn queue_hand_off(state: &AppState, grab_id: i64) {
     let job = NewJob::new("HandOff").payload(json!({ "grabId": grab_id })).dedupe(format!("handoff:{grab_id}"));
     if let Err(error) = state.jobs.enqueue(job).await {
         tracing::warn!(%error, grab_id, "could not queue a hand-off");

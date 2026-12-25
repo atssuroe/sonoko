@@ -295,6 +295,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/queue/bulk", delete(activity::remove_bulk))
         .route("/api/v3/queue/unknown/suggest", get(unknown::suggest))
         .route("/api/v3/queue/unknown/map", post(unknown::map))
+        .route("/api/v3/queue/import", post(activity::import))
         .route("/api/v3/queue/{id}", delete(activity::remove))
         .route("/api/v3/queue/{id}/target", put(activity::set_target))
         .route("/api/v3/queue/{id}/notify", post(activity::notify_again))

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Import Selected** and the person icon on the queue opened Sonarr's manual import, which Sonoko never had, so they
+  always answered "No video files were found", under a "Multiple Queue Items" title even for one item. They now
+  import into Shoko: a finished download is handed off now (a torrent waiting to finish seeding with Seed, then move
+  stops waiting), a blocked hand-off is tried again, and an unrecognized download is sent to Shoko again. A window
+  lists what happened to each item, or what it needs instead. The person icon also shows for torrents waiting to
+  finish seeding.
+
 ## [0.1.19] - 2026-12-24
 
 ### Fixed

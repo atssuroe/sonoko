@@ -16,7 +16,6 @@ import EpisodeLanguages from 'Episode/EpisodeLanguages';
 import EpisodeQuality from 'Episode/EpisodeQuality';
 import { useEpisodesWithIds } from 'Episode/useEpisode';
 import { icons, kinds, tooltipPositions } from 'Helpers/Props';
-import InteractiveImportModal from 'InteractiveImport/InteractiveImportModal';
 import Language from 'Language/Language';
 import { QualityModel } from 'Quality/Quality';
 import SeriesTitleLink from 'Series/SeriesTitleLink';
@@ -39,6 +38,7 @@ import EpisodeCellContent from './EpisodeCellContent';
 import EpisodeTitleCellContent from './EpisodeTitleCellContent';
 import QueueStatusCell from './QueueStatusCell';
 import RemoveQueueItemModal from './RemoveQueueItemModal';
+import ImportQueueModal from './Sonoko/ImportQueueModal';
 import MapUnknownModal from './Sonoko/MapUnknownModal';
 import TorrentFilesModal from './Sonoko/TorrentFilesModal';
 import TimeLeftCell from './TimeLeftCell';
@@ -203,11 +203,15 @@ function QueueRow(props: QueueRowProps) {
   );
 
   const progress = 100 - (sizeLeft / size) * 100;
+  // Sonoko: Import (ImportQueueModal) for a finished download stuck or waiting: a warning, or waiting to import
+  // (such as seeding before it moves).
   const showInteractiveImport =
-    status === 'completed' && trackedDownloadStatus === 'warning';
+    status === 'completed' &&
+    (trackedDownloadStatus === 'warning' ||
+      trackedDownloadState === 'importPending');
   const isPending =
     status === 'delay' || status === 'downloadClientUnavailable';
-  const interactiveImportLabel = translate('InteractiveImportWithTitle', {
+  const interactiveImportLabel = translate('ImportToShokoWithTitle', {
     title,
   });
   const grabLabel = translate('GrabWithTitle', { title });
@@ -489,10 +493,9 @@ function QueueRow(props: QueueRowProps) {
         return null;
       })}
 
-      <InteractiveImportModal
-        isOpen={isInteractiveImportModalOpen}
-        downloadIds={[downloadId]}
-        title={title}
+      <ImportQueueModal
+        ids={isInteractiveImportModalOpen ? [id] : []}
+        titles={{ [id]: title }}
         onModalClose={handleInteractiveImportModalClose}
       />
 

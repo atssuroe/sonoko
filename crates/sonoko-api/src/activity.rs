@@ -418,13 +418,77 @@ pub async fn notify_again(State(state): State<AppState>, Path(id): Path<i64>) ->
     if !matches!(grab.state.as_str(), "unrecognized" | "placed" | "hashing") {
         return Err(ApiError::bad_request("Only a placed download can be sent to Shoko again"));
     }
+    send_to_shoko_again(&state, &grab).await?;
+    Ok(Json(json!({})))
+}
+
+/// Tells Shoko about a placed download's files again, and restarts the wait for Shoko to identify them.
+async fn send_to_shoko_again(state: &AppState, grab: &GrabRow) -> Result<(), ApiError> {
     let shoko = state.shoko.client().ok_or_else(|| ApiError::bad_request("Shoko is not connected"))?;
     for path in &grab.placed_paths {
         shoko.notify_change_detected(path).await.map_err(|error| ApiError::bad_request(format!("Shoko refused: {error}")))?;
     }
-    state.store.restart_verification(id).await?;
-    history(&state, "shokoNotified", grab.franchise_id, &grab.eids, json!({ "grabId": id, "paths": grab.placed_paths })).await;
-    Ok(Json(json!({})))
+    state.store.restart_verification(grab.id).await?;
+    history(state, "shokoNotified", grab.franchise_id, &grab.eids, json!({ "grabId": grab.id, "paths": grab.placed_paths })).await;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportBody {
+    pub ids: Vec<i64>,
+}
+
+/// What importing one queue item did: started something (`ok`), or why there is nothing to do.
+async fn import_one(state: &AppState, id: i64) -> Result<(bool, String, String), ApiError> {
+    if id <= 0 {
+        return Ok((false, String::new(), "Not grabbed by Sonoko: map it to episodes first (the person icon)".into()));
+    }
+    let Some(grab) = state.store.grab(id).await? else { return Ok((false, String::new(), "No longer in the queue".into())) };
+    let finished = grab.client_status.as_deref() == Some("completed") || grab.client_removed;
+    let (ok, message) = match grab.state.as_str() {
+        "grabbed" | "downloading" if !finished => (false, "Still downloading: it is handed to Shoko once it finishes".into()),
+        // Finished: waiting to seed (Seed, then move) or between polls. Now, whatever it is waiting for.
+        "grabbed" | "downloading" => {
+            crate::queue::queue_hand_off(state, grab.id).await;
+            (
+                true,
+                if grab.seeding { "Stopped waiting for it to finish seeding: handing it to Shoko now" } else { "Handing it to Shoko now" }
+                    .into(),
+            )
+        }
+        "import_blocked" => {
+            crate::queue::queue_hand_off(state, grab.id).await;
+            (true, "Trying the hand-off again".into())
+        }
+        "unrecognized" | "placed" | "hashing" => {
+            send_to_shoko_again(state, &grab).await?;
+            (true, "Told Shoko about its files again; waiting for Shoko to identify them once more".into())
+        }
+        "needs_target" => (false, "Choose a Shoko folder for it first (from its status)".into()),
+        "verified_other" => (false, "Shoko already has it, linked to other episodes: fix the links in Shoko, or remove it".into()),
+        "verified" => (false, "Already in Shoko".into()),
+        "orphaned_language" | "orphaned_duplicate" => {
+            (false, "Its files left Shoko's library on purpose (clean-up); only the download client has them".into())
+        }
+        _ => (false, "Nothing to import".into()),
+    };
+    Ok((ok, grab.release_title, message))
+}
+
+/// `POST /queue/import` with `{ ids }`: Sonoko's Import for queue items. A finished download is handed to Shoko now
+/// (a torrent waiting to finish seeding stops waiting), a blocked hand-off is tried again, and an unrecognized one is
+/// sent to Shoko again. For anything else, the answer says what is needed instead.
+pub async fn import(State(state): State<AppState>, Json(body): Json<ImportBody>) -> Result<Json<Value>, ApiError> {
+    let mut results = Vec::new();
+    for id in body.ids {
+        let (ok, title, message) = match import_one(&state, id).await {
+            Ok(outcome) => outcome,
+            Err(error) => (false, String::new(), error.message()),
+        };
+        results.push(json!({ "id": id, "title": title, "ok": ok, "message": message }));
+    }
+    crate::queue::poll_soon(&state).await;
+    Ok(Json(json!(results)))
 }
 
 // ── History ─────────────────────────────────────────────────────────────────

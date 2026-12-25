@@ -1875,3 +1875,75 @@ async fn a_finished_torrent_hands_off_every_video_file() {
     assert!(names.iter().all(|name| base.join(name).exists()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Import on the queue: with Seed, then move, a finished torrent still seeding waits in the client; Import hands it to
+/// Shoko now. A download Sonoko did not grab, and one that is gone, get an answer saying so.
+#[tokio::test]
+async fn import_hands_a_seeding_torrent_to_shoko_now() {
+    let dir = scratch("import");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _prowlarr = prowlarr(&state).await;
+    let saved = api(&state, "PUT", "/api/v3/settings/handoff", Some(json!({ "torrentTransfer": "seedThenMove" }))).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    let qbit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    for route in ["/api/v2/torrents/add", "/api/v2/torrents/delete"] {
+        Mock::given(method("POST")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_string("Ok.")).mount(&qbit).await;
+    }
+    add_client(&state, "QBittorrent", &qbit, json!({ "password": "pw" }), json!({ "username": "admin" })).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = found
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|release| release["release"]["protocol"] == "torrent" && release["release"]["title"].as_str().unwrap().contains("- 05"))
+        .unwrap()
+        .clone();
+    let grabbed =
+        api(&state, "POST", "/api/v3/release", Some(json!({ "guid": release["guid"], "indexerId": release["release"]["indexerId"] })))
+            .await;
+    assert_eq!(grabbed.status, 200, "{}", grabbed.body);
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    let finished = dir.join("downloads/[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv");
+    video(&finished, 50);
+    let torrents = json!([{ "hash": grab.client_item_id, "name": "x", "state": "uploading", "progress": 1.0, "eta": 8640000, "size": 52428800,
+        "amount_left": 0, "content_path": finished.display().to_string(), "num_seeds": 3, "category": "sonoko" }]);
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(torrents))
+        .mount(&qbit)
+        .await;
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(state.store.grab(grab.id).await.unwrap().unwrap().state, "downloading", "waiting while it seeds");
+
+    let imported = api(&state, "POST", "/api/v3/queue/import", Some(json!({ "ids": [grab.id, -4, 9999] }))).await;
+    assert_eq!(imported.status, 200, "{}", imported.body);
+    let results = imported.body.as_array().unwrap();
+    assert_eq!(results[0]["ok"], true, "{}", imported.body);
+    assert!(results[0]["message"].as_str().unwrap().contains("Stopped waiting"), "{}", imported.body);
+    assert_eq!((results[1]["ok"].as_bool(), results[2]["ok"].as_bool()), (Some(false), Some(false)));
+    assert!(results[1]["message"].as_str().unwrap().contains("map it"), "{}", imported.body);
+    let mut placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if placed.state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    }
+    assert_eq!(placed.state, "placed", "{placed:?}");
+    assert!(placed.client_removed && !finished.exists());
+
+    // Placed: Import now has nothing to start until Shoko answers, except telling Shoko again.
+    let again = api(&state, "POST", "/api/v3/queue/import", Some(json!({ "ids": [grab.id] }))).await;
+    assert_eq!(again.body[0]["ok"], false, "Shoko is not connected in this test: {}", again.body);
+    assert!(again.body[0]["message"].as_str().unwrap().contains("Shoko is not connected"), "{}", again.body);
+    let _ = std::fs::remove_dir_all(&dir);
+}
