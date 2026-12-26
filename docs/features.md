@@ -10,6 +10,7 @@ Defaults are given where they matter. "Automatic search" means a search Sonoko s
 ## Contents
 
 - [Settings > Shoko](#settings--shoko)
+  - [Shoko Groups](#shoko-groups)
 - [Settings > Profiles](#settings--profiles)
 - [Settings > Quality](#settings--quality)
 - [Settings > Custom Formats](#settings--custom-formats)
@@ -61,6 +62,40 @@ Each map translates a path Shoko reports into the path Sonoko sees for the same 
 → `/data/anime/library`. Needed whenever Shoko's container and Sonoko's mount the folder at different paths. Sonoko
 tests each map with real files when you save it. One map for the root of your library covers every destination folder
 inside it. The library clean-up uses these maps to find files to move.
+
+### Shoko Groups
+
+Keeps Sonoko's franchises and Shoko's groups in step. Off by default.
+
+| Setting | Effect |
+| --- | --- |
+| **Direction** | **Off**: nothing is synced. **Franchises drive Shoko groups**: each franchise's series go into one Shoko group, and recorded group details are written to it. **Shoko groups drive franchises**: each top-level Shoko group becomes one franchise, and its details are recorded; Shoko is only read. **Franchises place new series, then Shoko groups win**: a series Sonoko hasn't placed yet goes into its franchise's group; a series you move to another group in Shoko takes its franchise along, and the group's details are recorded. A saved direction syncs every 6 hours. |
+| **Name Groups After Franchises** | When Sonoko writes groups: a group with no recorded name gets its franchise's name, as a custom name in Shoko. Off: such groups keep Shoko's automatic names. |
+| **Preview Changes** | Lists what a sync in the selected direction would change, without changing anything: groups created or updated and the series moved, anime moved between franchises, and group details to write. |
+| **Sync Now** | Runs a sync in the saved direction. |
+
+How it works:
+
+- **One group per series.** Shoko keeps a series in exactly one group, so an anime can't be in two groups at once. Groups
+  can sit inside groups: Sonoko treats each top-level group as one franchise, and its subgroups as part of it.
+- **Group details are kept.** When Shoko's groups lead, each franchise records everything set on its group: the custom
+  name (which also becomes the franchise's title), the custom description, the preferred series, your tags on it,
+  its preferred image of each type, and its subgroups, nested, with their series and their own details. When
+  franchises lead, these are written back. A Shoko installed afresh (or a fresh Sonoko restored from a backup) gets
+  its groups exactly as they were.
+- **Only collected anime take part.** Entries Shoko doesn't have yet, such as an upcoming sequel, stay where AniDB's
+  relations put them, so Sonoko keeps searching for them in the right franchise.
+- **Series outside franchises are never moved**, and a group shared with them is never taken over.
+- **Shoko regrouping everything** (its "recreate all groups") isn't mistaken for your moves: when most series Sonoko
+  placed change groups at once, franchises stay as they are and the series are placed again.
+- **Connecting to another Shoko** (a new URL) forgets which groups were synced; the recorded details stay and are
+  written to the new Shoko.
+- Images are kept by their ID in Shoko, which comes from their source, so the same TMDB or AniDB image is found in
+  any Shoko once it has the anime's metadata (until then, a sync reports images waiting). An image you uploaded
+  yourself exists only in the Shoko you uploaded it to: Sonoko keeps a copy in its database and uploads it again.
+- Counts, sizes, dates and watched state aren't group settings in Shoko (it works them out from episodes and
+  files), so they aren't part of the sync.
+- Press **Preview Changes** before saving a direction: the first sync can move many series or anime.
 
 ## Settings > Profiles
 
@@ -368,6 +403,7 @@ Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs t
 | **RSS Sync** | Every 5 minutes | Reads new releases from RSS indexers (grabbing only if RSS Sync is on in Settings > Indexers > Options). Can be switched off. |
 | **Re-search Deleted Episodes** | Every 5 minutes | Searches again for episodes whose files were deleted (if Re-search on Delete is on). Can be switched off. |
 | **Check Library Files** | Every 6 hours | Reads the audio tracks of files in franchises with an audio rule (except those Audio Check Scope skips), then moves wrong-audio files and extra duplicates if the automatic moves are on. Can be switched off. |
+| **Sync Shoko Groups** | Every 6 hours | Keeps franchises and Shoko's groups in step, in the direction set in Settings > Shoko > Shoko Groups (does nothing while that is Off). Can be switched off. |
 
 ## Add New and the Calendar
 

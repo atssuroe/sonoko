@@ -123,6 +123,10 @@ pub async fn put_shoko(State(state): State<AppState>, Json(body): Json<ShokoConf
     let stored = stored_shoko(&state).await?;
     let (row, settings) = merged_shoko(&state, &stored, body)?;
     state.store.set_shoko_config(&row).await?;
+    if stored.url.trim_end_matches('/') != row.url.trim_end_matches('/') {
+        // Group IDs are another Shoko's now (Shoko group sync).
+        state.store.forget_shoko_groups().await?;
+    }
     state.shoko.connect(settings, state.run_services).map_err(|error| ApiError::bad_request(error.to_string()))?;
     let row = stored_shoko(&state).await?;
     Ok(Json(shoko_resource(&state, &row)))

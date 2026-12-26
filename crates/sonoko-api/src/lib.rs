@@ -16,6 +16,7 @@ pub mod events;
 mod feeds;
 mod files;
 mod grab;
+mod groups;
 mod handoff;
 mod hub;
 mod import;
@@ -310,6 +311,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/duplicates/location/{id}", delete(activity::delete_location))
         .route("/api/v3/duplicates/location/{id}/move", post(cleanup::move_duplicate))
         .route("/api/v3/season", get(schedule::season))
+        .route("/api/v3/shoko/groups/preview", get(groups::preview))
         .route("/api/v3/torrentfeed", get(feeds::list).post(feeds::add))
         .route("/api/v3/torrentfeed/test", post(feeds::test))
         .route("/api/v3/torrentfeed/{id}", put(feeds::edit).delete(feeds::delete))

@@ -551,3 +551,39 @@ queue (`queue::waits_to_move`) holds a finished torrent while qBittorrent report
 (`stoppedUP`/`pausedUP`), the hand-off moves its files, then removes it from the client with what is left of its
 data, as Move does. The queue shows it as "Seeding" meanwhile. Hardlink and Move are unchanged and apply to feed torrents as to any
 other.
+
+## Shoko group sync
+
+`sonoko-api/src/groups.rs` (task `SyncShokoGroups`, every 6 hours, a no-op while `groupSync` in settings section
+`groups` is `off`, the default). It reads every Shoko series (`/api/v3/Series`: `IDs.ParentGroup`, `TopLevelGroup`,
+`AniDB`) and every group (`/api/v3/Group?topLevelOnly=false&includeEmpty=true`), and works per top-level group,
+because Shoko keeps a series in exactly one group.
+
+- **franchises**: `push_plan` gives each franchise one top-level group: the one it was synced to (`shoko_group_link`)
+  if still pure, else the pure group holding most of its series, else a new one. "Pure" means every series in it is
+  the franchise's, so series outside franchises are never moved and their groups never taken. Writes go through
+  `POST/PUT /api/v3/Group` (`GroupWrite`); Shoko removes groups left empty.
+- **groups**: `pull_plan` pairs groups with franchises greedily (most series, then the largest share of the
+  franchise). The group's other anime move with `Library::move_anime` (a pin; if the anime anchored the franchise it
+  leaves, that franchise is re-anchored on its next entry, or removed when it has none, so the two never merge back),
+  and a group left without a franchise splits its first anime off (`Library::split_anime`, a detach) and moves the
+  rest to it.
+- **hybrid**: `shoko_series_placement` keeps each anime's Shoko series and top-level group after a sync. Anime whose
+  same series is now in another group are pulled; then series not placed before are pushed. If more than half of
+  the known series moved (and at least 4), it's taken as Shoko regrouping and nothing is pulled. A different series
+  ID for an anime means another Shoko, not a move.
+
+Group details (`groups/details.rs`, migration `0023`): when groups lead, `record` stores each franchise's group tree in
+`shoko_group_meta`/`shoko_group_member`/`shoko_group_image`: custom name and description (only when Shoko marks them
+custom), preferred series as an aid, the user's tags (`/Group/{id}/UserData`), the preferred image of each type
+(`/Group/{id}/Images`, `Preferred` is the group's own link) by `UID`, and subgroups with the aids directly in them. A
+custom group name also becomes the franchise's title override. When franchises lead, `plan` compares the recorded
+tree with Shoko as it is and `apply` writes only the differences: series moved into or out of subgroups, missing
+subgroups created under their parent (one holding only subgroups starts with a borrowed series), names, descriptions,
+preferred series, tags, and images via `PUT /Group/{id}/Images/{type}/Default`. Shoko makes image UIDs from source and
+resource ID, so they carry across Shoko installs; a `User` image (uploaded, resource ID is its MD5) is stored as a
+BLOB, since Sonoko's backups are the database alone, and uploaded again (`.../Upload?preferred=true`) on a 404. A
+non-uploaded image Shoko lacks is reported as waiting and tried next sync. Without recorded details, subgroups are left
+alone. Saving a different Shoko URL clears links and placements (`forget_shoko_groups`), not the details.
+`tests/groups.rs` covers each direction, the regroup guard, and a round trip from one Shoko through a fresh Sonoko to a
+fresh Shoko against a stateful stand-in, then checks that a second sync writes nothing.

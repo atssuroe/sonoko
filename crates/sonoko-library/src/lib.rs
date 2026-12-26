@@ -475,6 +475,79 @@ impl Library {
         Ok(id)
     }
 
+    /// Moves an anime into another franchise and keeps it there, whatever AniDB's relations say (a pin; earlier pins of
+    /// it give way). The franchise it leaves is built from its next entry if the anime was its anchor, or removed when
+    /// it has no other entry; it is recomputed before the receiving one, so the two never merge.
+    pub async fn move_anime(&self, aid: i64, to: i64) -> Result<()> {
+        let from = {
+            let _guard = self.lock.lock().await;
+            if self.store.franchise(to).await?.is_none() {
+                return Err(LibraryError::Invalid(format!("no franchise {to}")));
+            }
+            if self.store.anime(aid).await?.is_none() {
+                return Err(LibraryError::Invalid(format!("anime {aid} is not in the mirror")));
+            }
+            let from = self.store.franchise_of(aid).await?;
+            if from == Some(to) {
+                return Ok(());
+            }
+            let mut tx = self.store.begin().await?;
+            sonoko_store::delete_pins_of(&mut tx, aid).await?;
+            let payload = serde_json::to_string(&OverrideAction::Pin {}).expect("overrides serialize");
+            sonoko_store::insert_override(&mut tx, to, Some(aid), "pin", &payload).await?;
+            if let Some(from) = from {
+                self.leave_locked(&mut tx, from, aid).await?;
+            }
+            tx.commit().await?;
+            from
+        };
+        if let Some(from) = from {
+            if self.store.franchise(from).await?.is_some() {
+                self.recompute(from).await?;
+            } else {
+                self.emit(LibraryEvent::Removed(from));
+            }
+        }
+        self.recompute(to).await?;
+        let _guard = self.lock.lock().await;
+        self.refresh_status_locked().await
+    }
+
+    /// Splits an anime off into a franchise of its own (a detach), re-anchoring the franchise it leaves first if the
+    /// anime was its anchor. Nothing to do when it is alone in its franchise already.
+    pub async fn split_anime(&self, aid: i64) -> Result<()> {
+        let Some(from) = self.store.franchise_of(aid).await? else { return Ok(()) };
+        if self.store.entries(from).await?.iter().all(|entry| entry.aid == aid) {
+            return Ok(());
+        }
+        {
+            let _guard = self.lock.lock().await;
+            let mut tx = self.store.begin().await?;
+            sonoko_store::delete_pins_of(&mut tx, aid).await?;
+            self.leave_locked(&mut tx, from, aid).await?;
+            tx.commit().await?;
+        }
+        self.add_override(from, Some(aid), OverrideAction::Detach { cuts: Vec::new() }).await?;
+        Ok(())
+    }
+
+    /// Readies a franchise for losing an anime: built from its next entry if the anime was its anchor, or removed when
+    /// the anime was its only entry.
+    async fn leave_locked(&self, tx: &mut sonoko_store::SqliteConnection, from: i64, aid: i64) -> Result<()> {
+        let Some(franchise) = sonoko_store::franchise_row(tx, from).await? else { return Ok(()) };
+        if franchise.anchor_aid != aid {
+            return Ok(());
+        }
+        let next = sonoko_store::entry_rows(tx, from).await?.into_iter().map(|entry| entry.aid).find(|other| *other != aid);
+        match next {
+            Some(next) => sonoko_store::set_franchise_anchor(tx, from, next).await?,
+            None => {
+                sonoko_store::delete_franchise(tx, from).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Removes an override and recomputes its franchise. `false` when there was none.
     pub async fn delete_override(&self, id: i64) -> Result<bool> {
         let franchise_id = {

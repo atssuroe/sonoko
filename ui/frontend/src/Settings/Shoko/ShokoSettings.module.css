@@ -41,3 +41,40 @@
   display: inline-block;
   padding-top: 7px;
 }
+
+/* Sonoko: Shoko Groups. */
+.groupsButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  margin-top: 10px;
+}
+
+.groupsPreview {
+  margin-top: 16px;
+}
+
+.groupsSummary {
+  margin-top: 12px;
+  color: var(--inkSoft);
+}
+
+.groupsList {
+  overflow-y: auto;
+  margin: 10px 0 0;
+  padding-left: 18px;
+  max-height: 360px;
+  color: var(--inkSoft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.groupsFranchise {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.groupsResult {
+  margin-top: 14px;
+}

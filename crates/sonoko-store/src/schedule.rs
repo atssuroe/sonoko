@@ -1,4 +1,5 @@
-//! Links between AniDB anime and AnimeSchedule.net's anime, for the seasonal lists and the calendar.
+//! Links to other services: AniDB anime to AnimeSchedule.net's anime (seasonal lists, calendar), and franchises to
+//! the Shoko groups Sonoko keeps their series in.
 
 use std::collections::HashMap;
 
@@ -25,6 +26,57 @@ impl Store {
     pub async fn schedule_links(&self) -> Result<HashMap<i64, (Option<String>, String)>> {
         let rows = sqlx::query("SELECT aid, route, checked_at FROM animeschedule_link").fetch_all(self.pool()).await?;
         Ok(rows.iter().map(|row| (row.get(0), (row.get(1), row.get(2)))).collect())
+    }
+
+    /// The Shoko group each franchise was last synced to.
+    pub async fn shoko_group_links(&self) -> Result<HashMap<i64, i64>> {
+        let rows = sqlx::query("SELECT franchise_id, shoko_group_id FROM shoko_group_link").fetch_all(self.pool()).await?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
+    pub async fn set_shoko_group_link(&self, franchise_id: i64, group_id: i64) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO shoko_group_link (franchise_id, shoko_group_id, synced_at) VALUES (?, ?, ?)
+             ON CONFLICT (franchise_id) DO UPDATE SET shoko_group_id = excluded.shoko_group_id, synced_at = excluded.synced_at",
+        )
+        .bind(franchise_id)
+        .bind(group_id)
+        .bind(now())
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Where each anime's Shoko series was after the last group sync: aid to (Shoko series, top-level Shoko group).
+    pub async fn shoko_series_placements(&self) -> Result<HashMap<i64, (i64, i64)>> {
+        let rows = sqlx::query("SELECT aid, shoko_series_id, shoko_group_id FROM shoko_series_placement").fetch_all(self.pool()).await?;
+        Ok(rows.iter().map(|row| (row.get(0), (row.get(1), row.get(2)))).collect())
+    }
+
+    /// Replaces every recorded placement.
+    pub async fn set_shoko_series_placements(&self, placements: &HashMap<i64, (i64, i64)>) -> Result<()> {
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("DELETE FROM shoko_series_placement").execute(&mut *tx).await?;
+        let at = now();
+        for (aid, (series, group)) in placements {
+            sqlx::query("INSERT INTO shoko_series_placement (aid, shoko_series_id, shoko_group_id, placed_at) VALUES (?, ?, ?, ?)")
+                .bind(aid)
+                .bind(series)
+                .bind(group)
+                .bind(&at)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Forgets which Shoko groups franchises were synced to and where series were placed: they name another Shoko's
+    /// groups once Sonoko connects to a different one. The recorded group details stay; they are written to the new one.
+    pub async fn forget_shoko_groups(&self) -> Result<()> {
+        sqlx::query("DELETE FROM shoko_group_link").execute(self.pool()).await?;
+        sqlx::query("DELETE FROM shoko_series_placement").execute(self.pool()).await?;
+        Ok(())
     }
 
     /// Every pair of related anime, in both directions as AniDB lists them: `(aid, related_aid)`.

@@ -120,6 +120,12 @@ fn default_section(section: &str) -> Option<Value> {
         // Sonoko: AnimeSchedule.net, for Add New's seasonal anime and the calendar. The token is sealed when stored and
         // reads back as `********`. `subSchedule` says where subbed episodes' dates come from: `shoko` (Shoko's
         // airing calendar) or `animeschedule`; dubbed ones always come from AnimeSchedule.
+        // Sonoko: franchises and Shoko's groups kept in step (groups.rs): `off` (default), `franchises` (franchises
+        // drive groups), `groups` (groups drive franchises) or `hybrid` (franchises place new series, then groups win).
+        "groups" => Some(json!({
+            "groupSync": "off",
+            "nameGroupsAfterFranchises": true,
+        })),
         "schedule" => Some(json!({
             "animeScheduleToken": "",
             "subSchedule": "shoko",

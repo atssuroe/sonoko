@@ -25,6 +25,7 @@ import { InputChanged } from 'typings/inputs';
 import translate from 'Utilities/String/translate';
 import { apiErrorText, usePostJson } from './connection';
 import PathMaps from './PathMaps/PathMaps';
+import ShokoGroups from './ShokoGroups';
 import styles from './ShokoSettings.module.css';
 
 export interface ShokoConfig {
@@ -354,6 +355,8 @@ function ShokoSettings() {
           <ShokoFolders />
 
           <PathMaps service="shoko" />
+
+          <ShokoGroups />
         </div>
       </PageContentBody>
     </SettingsPage>

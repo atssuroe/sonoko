@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Shoko Groups** (Settings > Shoko, off by default): keep franchises and Shoko's groups in step, in the direction
+  you choose. Franchises drive groups; Shoko's groups drive franchises; or franchises place new series and your moves
+  in Shoko win. When groups lead, each franchise records everything set on its group: custom name (also the
+  franchise's title) and description, preferred series, your tags, preferred images (with a copy of images you
+  uploaded), and nested subgroups with their series. When franchises lead, these are written back, so a Shoko installed
+  afresh gets its groups exactly as they were. **Preview Changes** shows what a sync would do; the **Sync Shoko
+  Groups** task runs every 6 hours.
+
 ### Fixed
 
 - **Remove did nothing for a download Shoko had linked to other episodes**: it stayed on the queue for good, whether

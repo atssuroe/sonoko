@@ -379,6 +379,135 @@ pub struct PluginStatus {
     pub enabled: bool,
 }
 
+// ── Series and groups (`GET /api/v3/Series`, `/api/v3/Group`) ─────────────
+
+/// A Shoko series, the parts Sonoko reads to keep Shoko's groups in step with its franchises.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShokoSeries {
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "IDs")]
+    pub ids: ShokoSeriesIds,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShokoSeriesIds {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(default)]
+    pub parent_group: i64,
+    #[serde(default)]
+    pub top_level_group: i64,
+    #[serde(rename = "AniDB", default)]
+    pub anidb: i64,
+}
+
+/// A Shoko group.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShokoGroup {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub has_custom_name: bool,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub has_custom_description: bool,
+    #[serde(rename = "IDs")]
+    pub ids: ShokoGroupIds,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShokoGroupIds {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(default)]
+    pub main_series: i64,
+    /// The series the user chose to stand for the group, if any.
+    #[serde(default)]
+    pub preferred_series: Option<i64>,
+    #[serde(default)]
+    pub parent_group: Option<i64>,
+    #[serde(default)]
+    pub top_level_group: i64,
+}
+
+/// What a group create or update sets. `None` leaves a detail as it is (on create: Shoko's automatic name and
+/// description, top level).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GroupWrite {
+    /// Series moved into the group (directly, out of their groups).
+    pub series: Vec<i64>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub preferred_series: Option<i64>,
+    pub parent_group: Option<i64>,
+}
+
+/// A group's user data for the signed-in user (`/api/v3/Group/{id}/UserData`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GroupUserData {
+    #[serde(default)]
+    pub user_tags: Vec<String>,
+}
+
+/// An image as Shoko lists it. `uid` is made from the source and resource ID, so it is the same in every Shoko.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShokoImage {
+    #[serde(rename = "UID")]
+    pub uid: String,
+    #[serde(default)]
+    pub source: serde_json::Value,
+    #[serde(rename = "ResourceID", default)]
+    pub resource_id: String,
+    #[serde(default)]
+    pub content_type: String,
+    /// The entity's own preferred image of its type.
+    #[serde(default)]
+    pub preferred: bool,
+}
+
+impl ShokoImage {
+    pub fn source_name(&self) -> String {
+        match &self.source {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// An entity's images by type (`GET /api/v3/Group/{id}/Images`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ShokoImages {
+    #[serde(default)]
+    pub posters: Vec<ShokoImage>,
+    #[serde(default)]
+    pub backdrops: Vec<ShokoImage>,
+    #[serde(default)]
+    pub banners: Vec<ShokoImage>,
+    #[serde(default)]
+    pub logos: Vec<ShokoImage>,
+    #[serde(default)]
+    pub discs: Vec<ShokoImage>,
+}
+
+impl ShokoImages {
+    /// The preferred image of each type, by the type's name in image routes (Primary, Backdrop, Banner, Logo, Disc).
+    pub fn preferred(&self) -> Vec<(&'static str, &ShokoImage)> {
+        [("Primary", &self.posters), ("Backdrop", &self.backdrops), ("Banner", &self.banners), ("Logo", &self.logos), ("Disc", &self.discs)]
+            .into_iter()
+            .filter_map(|(kind, list)| list.iter().find(|image| image.preferred).map(|image| (kind, image)))
+            .collect()
+    }
+}
+
 // ── Airing calendar (`GET /api/v3/AiringSchedule/Calendar`) ────────────────
 
 /// One day of Shoko's airing calendar.

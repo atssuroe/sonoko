@@ -253,6 +253,94 @@ impl ShokoClient {
         Ok(page.list)
     }
 
+    /// `GET /api/v3/Series`: one page (from 1) of every Shoko series, with its group and AniDB anime.
+    pub async fn series_page(&self, page: u32, page_size: u32) -> Result<ListResult<crate::models::ShokoSeries>, ShokoError> {
+        let query = [("pageSize", page_size.clamp(1, 100).to_string()), ("page", page.max(1).to_string())];
+        self.get("api/v3/Series", &query).await
+    }
+
+    /// `GET /api/v3/Group`: one page (from 1) of every group, subgroups and empty ones included.
+    pub async fn groups_page(&self, page: u32, page_size: u32) -> Result<ListResult<crate::models::ShokoGroup>, ShokoError> {
+        let query = [
+            ("pageSize", page_size.clamp(1, 100).to_string()),
+            ("page", page.max(1).to_string()),
+            ("includeEmpty", "true".into()),
+            ("topLevelOnly", "false".into()),
+        ];
+        self.get("api/v3/Group", &query).await
+    }
+
+    /// `GET /api/v3/Group/{id}/UserData`: the signed-in user's tags on a group.
+    pub async fn group_user_data(&self, group_id: i64) -> Result<crate::models::GroupUserData, ShokoError> {
+        self.get(&format!("api/v3/Group/{group_id}/UserData"), &[]).await
+    }
+
+    /// `PUT /api/v3/Group/{id}/UserData`: sets the signed-in user's tags on a group.
+    pub async fn set_group_user_tags(&self, group_id: i64, tags: &[String]) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Group/{group_id}/UserData");
+        let response = self.send_body(Method::PUT, &route, &[], Some(&serde_json::json!({ "UserTags": tags }))).await?;
+        check(&route, response).await
+    }
+
+    /// `GET /api/v3/Group/{id}/Images`: a group's images by type, its preferred ones marked.
+    pub async fn group_images(&self, group_id: i64) -> Result<crate::models::ShokoImages, ShokoError> {
+        self.get(&format!("api/v3/Group/{group_id}/Images"), &[]).await
+    }
+
+    /// `PUT /api/v3/Group/{id}/Images/{type}/Default`: makes an image the group's preferred one of a type. `false`
+    /// when this Shoko does not have the image.
+    pub async fn set_group_default_image(&self, group_id: i64, image_type: &str, uid: &str) -> Result<bool, ShokoError> {
+        let route = format!("api/v3/Group/{group_id}/Images/{image_type}/Default");
+        let response = self.send_body(Method::PUT, &route, &[], Some(&serde_json::json!({ "ID": uid }))).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        check(&route, response).await.map(|()| true)
+    }
+
+    /// `POST /api/v3/Group/{id}/Images/{type}/Upload?preferred=true`: uploads an image as the group's preferred one.
+    pub async fn upload_group_image(&self, group_id: i64, image_type: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Group/{group_id}/Images/{image_type}/Upload");
+        let url = self.base.join(&route)?;
+        let key = self.api_key().await?;
+        let content_type = if content_type.contains('/') { content_type } else { "application/octet-stream" };
+        let part = reqwest::multipart::Part::bytes(bytes).file_name("image").mime_str(content_type)?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let response = self.http.post(url).query(&[("preferred", "true")]).header("apikey", &key).multipart(form).send().await?;
+        check(&route, response).await
+    }
+
+    /// `GET /api/v3/Image/{uid}`: an image's bytes, or `None` when Shoko does not hold it.
+    pub async fn image_bytes(&self, uid: &str) -> Result<Option<Vec<u8>>, ShokoError> {
+        let route = format!("api/v3/Image/{uid}");
+        let response = self.send(Method::GET, &route, &[]).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ShokoError::Status { status: status.as_u16(), route, body: String::new() });
+        }
+        Ok(Some(response.bytes().await?.to_vec()))
+    }
+
+    /// `POST /api/v3/Group`: a new group holding these series (moved out of their groups; Shoko removes groups left
+    /// empty), under `parent_group` or at the top level. Needs an admin key.
+    pub async fn create_group(&self, write: &crate::models::GroupWrite) -> Result<crate::models::ShokoGroup, ShokoError> {
+        let route = "api/v3/Group";
+        let body = group_body(write);
+        let response = self.send_body(Method::POST, route, &[], Some(&body)).await?;
+        decode(route, response).await
+    }
+
+    /// `PUT /api/v3/Group/{id}`: moves these series into the group and sets the details given.
+    pub async fn update_group(&self, group_id: i64, write: &crate::models::GroupWrite) -> Result<crate::models::ShokoGroup, ShokoError> {
+        let route = format!("api/v3/Group/{group_id}");
+        let body = group_body(write);
+        let response = self.send_body(Method::PUT, &route, &[], Some(&body)).await?;
+        decode(&route, response).await
+    }
+
     /// `GET /api/v3/AiringSchedule/Calendar`: the original and subtitled airings between two times (RFC 3339), one per
     /// episode, by UTC day, for every anime Shoko knows (in the collection or not). Date-only AniDB entries are left
     /// out: Sonoko has those dates itself.
@@ -346,6 +434,26 @@ impl ShokoClient {
 }
 
 /// Accepts any successful answer, whatever its body.
+/// Shoko's `CreateOrUpdateGroupBody`: the series to put in the group, a custom name, and the preferred series.
+fn group_body(write: &crate::models::GroupWrite) -> serde_json::Value {
+    let mut body = serde_json::json!({ "SeriesIDs": write.series });
+    if let Some(name) = &write.name {
+        body["Name"] = serde_json::json!(name);
+        body["HasCustomName"] = serde_json::json!(true);
+    }
+    if let Some(description) = &write.description {
+        body["Description"] = serde_json::json!(description);
+        body["HasCustomDescription"] = serde_json::json!(true);
+    }
+    if let Some(main) = write.preferred_series {
+        body["PreferredSeriesID"] = serde_json::json!(main);
+    }
+    if let Some(parent) = write.parent_group {
+        body["ParentGroupID"] = serde_json::json!(parent);
+    }
+    body
+}
+
 async fn check(route: &str, response: reqwest::Response) -> Result<(), ShokoError> {
     let status = response.status();
     if status.is_success() {

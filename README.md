@@ -178,6 +178,9 @@ Sonoko never renames your files or decides where they live in your library. That
 - **Done means done.** An episode only counts as downloaded once Shoko has identified the file.
 - **Failed downloads** are blocklisted and searched for again. Stalled torrents count as failed after a while.
 - **Path maps** fix things when your apps see the same folder under different paths.
+- **Shoko groups** (optional): franchises can arrange Shoko's groups, Shoko's groups can reshape franchises, or
+  franchises place new series and your moves in Shoko win. Everything set on a group (name, description, preferred
+  series, tags, images, subgroups) is kept with its franchise, so a fresh Shoko gets its groups back as they were.
 
 ### Library clean-up
 
@@ -442,7 +445,8 @@ The most useful settings are below. [docs/features.md](docs/features.md) explain
 | Settings > General | **Import from Sonarr** | Copy your Sonarr settings in one step. |
 | Settings > General | **AnimeSchedule.net** | The token for Add New's seasonal anime and the calendar's dub dates, and where subbed episode times come from. |
 | Settings > Connect | **Notifications** | Webhook or Discord. |
-| System > Tasks | **Enabled** | Switch scheduled jobs on or off: Missing Episode Search (off at first), RSS Sync, Re-search Deleted Episodes, Backup and Check Library Files. |
+| Settings > Shoko | **Shoko Groups** | Off by default. Which leads: franchises, Shoko's groups, or franchises for new series and Shoko afterwards. |
+| System > Tasks | **Enabled** | Switch scheduled jobs on or off: Missing Episode Search (off at first), RSS Sync, Re-search Deleted Episodes, Backup, Check Library Files and Sync Shoko Groups. |
 
 ## Words used here
 

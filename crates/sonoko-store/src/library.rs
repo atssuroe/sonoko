@@ -401,6 +401,18 @@ pub async fn edit_franchise(conn: &mut SqliteConnection, id: i64, edit: &Franchi
     Ok(())
 }
 
+/// Builds a franchise from another of its anime from now on.
+pub async fn set_franchise_anchor(conn: &mut SqliteConnection, id: i64, aid: i64) -> Result<()> {
+    sqlx::query("UPDATE franchise SET anchor_aid = ? WHERE id = ?").bind(aid).bind(id).execute(&mut *conn).await?;
+    Ok(())
+}
+
+/// Removes every pin of an anime, in whichever franchise.
+pub async fn delete_pins_of(conn: &mut SqliteConnection, aid: i64) -> Result<()> {
+    sqlx::query("DELETE FROM franchise_override WHERE aid = ? AND kind = 'pin'").bind(aid).execute(&mut *conn).await?;
+    Ok(())
+}
+
 /// Removes a franchise with its entries, links, episode states and overrides. Files are never touched.
 pub async fn delete_franchise(conn: &mut SqliteConnection, id: i64) -> Result<bool> {
     sqlx::query("DELETE FROM franchise_override WHERE franchise_id = ?").bind(id).execute(&mut *conn).await?;
