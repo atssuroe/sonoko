@@ -468,6 +468,7 @@ The most useful settings are below. [docs/features.md](docs/features.md) explain
 - [Install in detail](docs/install.md): folders, path maps, a full Docker Compose file, running without Docker
 - [Reference](docs/reference.md): how it works inside, environment variables, the API, building from source
 - [The Shoko plugin](docs/plugin.md): what it fetches, its settings and its API
+- [Shoko Groups with Shokofin](docs/shokofin.md): franchises as Jellyfin shows or collections, in every configuration
 - [Changelog](CHANGELOG.md) · [Design](docs/design-bible.md) · [Milestones](docs/milestones.md)
 
 ## Status

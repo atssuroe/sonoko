@@ -96,6 +96,8 @@ How it works:
 - Counts, sizes, dates and watched state aren't group settings in Shoko (it works them out from episodes and
   files), so they aren't part of the sync.
 - Press **Preview Changes** before saving a direction: the first sync can move many series or anime.
+- With Jellyfin, [Shoko Groups with Shokofin](shokofin.md) explains which settings make a franchise one show, a
+  collection, or several shows.
 
 ## Settings > Profiles
 
