@@ -5,6 +5,8 @@ import SectionHeading from 'Components/SectionHeading';
 import settingsStyles from 'Settings/Settings.module.css';
 import SettingsPage from 'Settings/SettingsPage';
 import translate from 'Utilities/String/translate';
+// Sonoko: the Jellyfin connection, for System > Status.
+import JellyfinSettings from './JellyfinSettings';
 import Notifications from './Notifications/Notifications';
 
 function NotificationSettings() {
@@ -24,6 +26,10 @@ function NotificationSettings() {
             />
 
             <Notifications />
+          </div>
+
+          <div className={settingsStyles.pageSection}>
+            <JellyfinSettings />
           </div>
         </div>
       </PageContentBody>

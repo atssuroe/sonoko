@@ -126,6 +126,11 @@ fn default_section(section: &str) -> Option<Value> {
             "groupSync": "off",
             "nameGroupsAfterFranchises": true,
         })),
+        // Sonoko: Jellyfin, for System > Status (its state and the Shokofin plugin's). The key is sealed when stored.
+        "jellyfin" => Some(json!({
+            "url": "",
+            "apiKey": "",
+        })),
         "schedule" => Some(json!({
             "animeScheduleToken": "",
             "subSchedule": "shoko",
@@ -135,7 +140,7 @@ fn default_section(section: &str) -> Option<Value> {
 }
 
 /// Fields stored sealed, by section: they read back as `********`, and `********` in a body keeps the stored value.
-const SECRET_FIELDS: &[(&str, &str)] = &[("schedule", "animeScheduleToken")];
+const SECRET_FIELDS: &[(&str, &str)] = &[("schedule", "animeScheduleToken"), ("jellyfin", "apiKey")];
 
 fn is_secret(section: &str, key: &str) -> bool {
     SECRET_FIELDS.iter().any(|(s, k)| *s == section && *k == key)

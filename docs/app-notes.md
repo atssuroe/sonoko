@@ -587,3 +587,21 @@ non-uploaded image Shoko lacks is reported as waiting and tried next sync. Witho
 alone. Saving a different Shoko URL clears links and placements (`forget_shoko_groups`), not the details.
 `tests/groups.rs` covers each direction, the regroup guard, and a round trip from one Shoko through a fresh Sonoko to a
 fresh Shoko against a stateful stand-in, then checks that a second sync writes nothing.
+
+## Services on System > Status
+
+`services.rs` builds one row per service (`ServiceStatus`: state `ok`, `disabled`, `notConfigured`, `warning` or
+`error`, the worst issue as the message, other issues and plain details) and keeps the last check on a `ServiceBoard`.
+`CheckHealth` calls `services::refresh` (and takes download-client findings from its rows, so clients are tested once);
+`GET /api/v3/system/services` serves the last check (checking first if none has run) and `POST .../check` checks now.
+Services are checked concurrently, each within 20 seconds.
+
+`jellyfin.rs` talks to Jellyfin with the key in `Authorization: MediaBrowser Token="..."`, never in the URL, and drops
+URLs from transport errors. It reads `System/Info`, `ScheduledTasks` (`RefreshLibrary` running), `Plugins` (Shokofin
+by its plugin ID `5216ccbf-…`, compared without dashes, as Jellyfin writes IDs that way),
+`Plugins/{id}/Configuration` (`SignalR_AutoConnectEnabled`, `SignalR_FileEvents`, `DefaultLibraryStructure`), and
+Shokofin's own `Shokofin/SignalR/Status` (`IsActive`/`State`) and `Shokofin/Host/Version` (HTTP 502 when Shokofin
+can't reach Shoko). Field names are matched without regard to case. Scheduled tasks and plugin settings need an
+administrator's key; with another key those checks are skipped. The connection is the `jellyfin` settings section
+with `apiKey` sealed (`SECRET_FIELDS`). Endpoints were taken from Shokofin 6.1.1's controllers; Jellyfin's are its
+standard API.

@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **System > Status > Services**: a row for every service Sonoko works with, working or not: Shoko, Jellyfin, the
+  Shokofin plugin, Prowlarr and each download client (SABnzbd, qBittorrent), with its state, version and what is
+  wrong. For Shokofin it shows whether its live link to Shoko is up (without it, new files reach Jellyfin only through
+  library scans), whether Auto Connect on Start and File Events are on, and whether Shoko is reachable; for Jellyfin,
+  whether a library scan is running, which holds back new files. Checked every 15 minutes by Check Health, or at once
+  with the refresh button. Jellyfin's and Shokofin's problems also appear under Health.
+- **Settings > Connect > Jellyfin**: Jellyfin's address and an API key (sealed), with Test. Sonoko only reads from
+  Jellyfin.
+
 ## [0.1.21] - 2026-12-26
 
 ### Added

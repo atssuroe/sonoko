@@ -1,0 +1,60 @@
+/* Sonoko: System > Status > Services. */
+.legend {
+  display: flex;
+  align-items: center;
+}
+
+.loading {
+  composes: loading from 'Components/Loading/LoadingIndicator.module.css';
+
+  margin-top: 2px;
+  margin-left: 10px;
+  text-align: left;
+}
+
+.checkNow {
+  margin-left: auto;
+}
+
+.status {
+  width: 20px;
+}
+
+.link {
+  font-weight: bold;
+}
+
+.kind,
+.details,
+.checkedAt {
+  color: var(--helpTextColor);
+  font-size: 0.9em;
+}
+
+.ok {
+  color: inherit;
+}
+
+.list,
+.details {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.notConfigured,
+.disabled {
+  color: var(--helpTextColor);
+}
+
+.warning {
+  color: var(--warningColor);
+}
+
+.error {
+  color: var(--dangerColor);
+}
+
+.checkedAt {
+  margin-bottom: 25px;
+  padding-top: 8px;
+}

@@ -223,6 +223,9 @@ writes groups (recipe C's collections, with TMDB's shows inside).
 
 ## Applying changes in Jellyfin
 
+Add Jellyfin in Sonoko's Settings > Connect to see, on System > Status, whether Shokofin's live link to Shoko is up,
+how its events are set, its library structure, and whether a library scan is running.
+
 Shokofin builds its library folders (its virtual file system) when Jellyfin scans the library. After a Sonoko group
 sync, or after changing a Shokofin structure setting:
 

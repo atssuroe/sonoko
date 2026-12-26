@@ -1,0 +1,198 @@
+//! Jellyfin, and the Shokofin plugin inside it, as far as System > Status needs them: Jellyfin's version and whether a
+//! library scan is running, Shokofin's version, settings, live link to Shoko, and whether it reaches Shoko.
+//!
+//! The connection is the `jellyfin` settings section (Settings > Connect > Jellyfin): a URL and an API key made in
+//! Jellyfin (Dashboard > API Keys), sealed when stored. Requests carry the key in Jellyfin's `Authorization` header,
+//! never in the URL, and errors never carry the URL.
+
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::State;
+use reqwest::StatusCode;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::settings::MASK;
+use crate::{ApiError, AppState};
+
+/// Shokofin's plugin ID (`Shokofin/Plugin.cs`).
+pub const SHOKOFIN_ID: &str = "5216ccbf-d24a-4eb3-8a7e-7da4230b7052";
+
+#[derive(Debug, thiserror::Error)]
+pub enum JellyfinError {
+    #[error("Jellyfin refused the API key (HTTP {0})")]
+    Unauthorized(u16),
+    #[error("{route} answered HTTP {status}")]
+    Status { status: u16, route: String },
+    #[error("Jellyfin did not answer: {0}")]
+    Transport(String),
+    #[error("{route} answered something unexpected")]
+    Decode { route: String },
+}
+
+impl JellyfinError {
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Self::Unauthorized(status) | Self::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct JellyfinClient {
+    http: reqwest::Client,
+    base: url::Url,
+    key: String,
+}
+
+impl JellyfinClient {
+    pub fn new(base: &str, key: &str) -> Result<Self, String> {
+        let mut base: url::Url = base.trim().parse().map_err(|_| format!("{base} is not a URL"))?;
+        if !matches!(base.scheme(), "http" | "https") {
+            return Err("Jellyfin's URL must start with http:// or https://".into());
+        }
+        if !base.path().ends_with('/') {
+            let path = format!("{}/", base.path());
+            base.set_path(&path);
+        }
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self { http, base, key: key.to_string() })
+    }
+
+    async fn get(&self, route: &str) -> Result<Value, JellyfinError> {
+        let url = self.base.join(route).map_err(|_| JellyfinError::Decode { route: route.into() })?;
+        let response = self
+            .http
+            .get(url)
+            .header("Authorization", format!("MediaBrowser Token=\"{}\"", self.key))
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(JellyfinError::Unauthorized(status.as_u16()));
+        }
+        if !status.is_success() {
+            return Err(JellyfinError::Status { status: status.as_u16(), route: route.split('?').next().unwrap_or(route).into() });
+        }
+        let text = response.text().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;
+        serde_json::from_str(&text).map_err(|_| JellyfinError::Decode { route: route.into() })
+    }
+
+    /// `GET /System/Info`: the server's name and version.
+    pub async fn system_info(&self) -> Result<(String, String), JellyfinError> {
+        let info = self.get("System/Info").await?;
+        let text = |name: &str| field(&info, name).and_then(Value::as_str).unwrap_or_default().to_string();
+        Ok((text("ServerName"), text("Version")))
+    }
+
+    /// `GET /Plugins`: Shokofin's entry (`Name`, `Version`, `Status`), if installed.
+    pub async fn shokofin_plugin(&self) -> Result<Option<Value>, JellyfinError> {
+        let plugins = self.get("Plugins").await?;
+        let wanted = SHOKOFIN_ID.replace('-', "");
+        Ok(plugins
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|plugin| field(plugin, "Id").and_then(Value::as_str).is_some_and(|id| id.replace('-', "").eq_ignore_ascii_case(&wanted)))
+            .cloned())
+    }
+
+    /// `GET /Plugins/{id}/Configuration`: Shokofin's settings.
+    pub async fn shokofin_configuration(&self) -> Result<Value, JellyfinError> {
+        self.get(&format!("Plugins/{SHOKOFIN_ID}/Configuration")).await
+    }
+
+    /// `GET /Shokofin/SignalR/Status`: Shokofin's live link to Shoko (`IsUsable`, `IsActive`, `State`).
+    pub async fn shokofin_signalr(&self) -> Result<Value, JellyfinError> {
+        self.get("Shokofin/SignalR/Status").await
+    }
+
+    /// `GET /Shokofin/Host/Version`: the Shoko version Shokofin reaches (HTTP 502 when it can't reach Shoko).
+    pub async fn shokofin_shoko_version(&self) -> Result<Option<String>, JellyfinError> {
+        let version = self.get("Shokofin/Host/Version").await?;
+        Ok(field(&version, "Version").and_then(Value::as_str).map(str::to_string))
+    }
+
+    /// `GET /ScheduledTasks`: the library scan's progress (0 to 100) when one is running.
+    pub async fn library_scan(&self) -> Result<Option<f64>, JellyfinError> {
+        let tasks = self.get("ScheduledTasks?isHidden=false").await?;
+        Ok(tasks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|task| field(task, "Key").and_then(Value::as_str) == Some("RefreshLibrary"))
+            .filter(|task| field(task, "State").and_then(Value::as_str) == Some("Running"))
+            .map(|task| field(task, "CurrentProgressPercentage").and_then(Value::as_f64).unwrap_or(0.0)))
+    }
+}
+
+/// A JSON object's field, whatever the case of its name (Jellyfin answers in PascalCase, some proxies don't).
+pub fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    value.as_object()?.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value)
+}
+
+/// The stored connection: `None` when no URL is set.
+pub async fn stored_client(state: &AppState) -> Result<Option<JellyfinClient>, String> {
+    let section = crate::app::read_section(state, "jellyfin").await.map_err(|error| error.message())?;
+    let url = section["url"].as_str().unwrap_or_default().trim().to_string();
+    if url.is_empty() {
+        return Ok(None);
+    }
+    let key = crate::app::section_secret(state, "jellyfin", "apiKey").await.map_err(|error| error.message())?.unwrap_or_default();
+    if key.is_empty() {
+        return Err("Jellyfin needs an API key (Dashboard > API Keys in Jellyfin)".into());
+    }
+    JellyfinClient::new(&url, &key).map(Some)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestBody {
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    api_key: String,
+}
+
+/// `POST /api/v3/jellyfin/test`: tries a URL and key (`********` keeps the stored key) without saving them, and
+/// reports Jellyfin's and Shokofin's versions and Shokofin's live link to Shoko.
+pub async fn test(State(state): State<AppState>, Json(body): Json<TestBody>) -> Result<Json<Value>, ApiError> {
+    let key = if body.api_key.trim() == MASK || body.api_key.trim().is_empty() {
+        crate::app::section_secret(&state, "jellyfin", "apiKey").await?.unwrap_or_default()
+    } else {
+        body.api_key.trim().to_string()
+    };
+    if body.url.trim().is_empty() {
+        return Err(ApiError::bad_request("Jellyfin needs a URL"));
+    }
+    if key.is_empty() {
+        return Err(ApiError::bad_request("Jellyfin needs an API key (Dashboard > API Keys in Jellyfin)"));
+    }
+    let client = JellyfinClient::new(&body.url, &key).map_err(ApiError::bad_request)?;
+    let (name, version) = client.system_info().await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let plugin = client.shokofin_plugin().await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let link = match &plugin {
+        Some(_) => client.shokofin_signalr().await.ok(),
+        None => None,
+    };
+    Ok(Json(json!({
+        "serverName": name,
+        "version": version,
+        "shokofinVersion": plugin.as_ref().and_then(|plugin| field(plugin, "Version")).and_then(Value::as_str),
+        "shokofinConnected": link.as_ref().map(link_connected),
+    })))
+}
+
+/// Whether Shokofin's live link to Shoko is up.
+pub fn link_connected(status: &Value) -> bool {
+    field(status, "IsActive").and_then(Value::as_bool).unwrap_or(false)
+        || field(status, "State").and_then(Value::as_str) == Some("Connected")
+}

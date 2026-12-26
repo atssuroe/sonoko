@@ -568,7 +568,7 @@ pub(crate) fn client_settings(state: &AppState, row: &DownloadClientRow) -> Resu
 }
 
 /// Tests a client; answers what it found, or Sonarr's validation failure.
-async fn test_client_row(state: &AppState, row: &DownloadClientRow) -> Result<sonoko_clients::ClientHealth, ApiError> {
+pub(crate) async fn test_client_row(state: &AppState, row: &DownloadClientRow) -> Result<sonoko_clients::ClientHealth, ApiError> {
     let settings = client_settings(state, row).map_err(|problem| validation_failure("host", problem))?;
     let health = settings.test().await.map_err(|error| match &error {
         ClientError::Unauthorized(_) => {
@@ -899,16 +899,16 @@ pub async fn delete_path_map(State(state): State<AppState>, Path(id): Path<i64>)
 
 // ── The health job ──────────────────────────────────────────────────────────
 
-/// The `CheckHealth` job: every enabled client reachable with its category, every path map resolving (bible,
-/// "Observability").
+/// The `CheckHealth` job: every service checked for System > Status (enabled clients reachable with their category,
+/// Jellyfin and Shokofin among them), and every path map resolving (bible, "Observability").
 pub async fn check_health(state: &AppState) -> JobResult {
     let store_error = |error: sonoko_store::StoreError| JobError::Retry(error.to_string());
     let mut client_checks = Vec::new();
     let clients = state.store.download_clients().await.map_err(store_error)?;
-    for row in clients.iter().filter(|row| row.enable) {
-        if let Err(error) = test_client_row(state, row).await {
-            let message = error.body.get(0).and_then(|failure| failure["errorMessage"].as_str()).unwrap_or("unavailable").to_string();
-            client_checks.push(finding("DownloadClientCheck", HealthLevel::Error, format!("{}: {message}", row.name)));
+    let services = crate::services::refresh(state).await;
+    for row in services.iter().filter(|row| matches!(row.service, "sabnzbd" | "qbittorrent")) {
+        if row.state == crate::services::ServiceState::Error {
+            client_checks.push(finding("DownloadClientCheck", HealthLevel::Error, format!("{}: {}", row.name, row.message)));
         }
     }
     if clients.iter().all(|row| !row.enable) {
@@ -926,7 +926,7 @@ pub async fn check_health(state: &AppState) -> JobResult {
         }
     }
     state.health.set("pathmaps", map_checks);
-    Ok(format!("Checked {} download clients and the path maps", clients.iter().filter(|row| row.enable).count()))
+    Ok(format!("Checked {} services and the path maps", services.len()))
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ Defaults are given where they matter. "Automatic search" means a search Sonoko s
 - [Settings > General](#settings--general)
 - [Settings > UI](#settings--ui)
 - [A franchise's Edit window](#a-franchises-edit-window)
+- [System > Status](#system--status)
 - [System > Tasks](#system--tasks)
 - [Add New and the Calendar](#add-new-and-the-calendar)
 - [Buttons that start work](#buttons-that-start-work)
@@ -321,6 +322,16 @@ Notifications by **Webhook** (Sonarr's payload format, for scripts and other app
 
 Failed sends are retried for timeouts and server errors, and never hold up a download.
 
+### Jellyfin
+
+Lets System > Status show how Jellyfin and its Shokofin plugin are doing. Sonoko only reads from Jellyfin.
+
+| Setting | Effect |
+| --- | --- |
+| **URL** | Jellyfin's address as Sonoko reaches it, such as `http://jellyfin:8096`. |
+| **API Key** | A key made in Jellyfin (Dashboard > API Keys), stored sealed. An administrator's key also lets Sonoko read Shokofin's settings and see running library scans; without one, those checks are left out. |
+| **Test** | Checks the address and key without saving, and reports Jellyfin's version, whether Shokofin is installed, and whether its live link to Shoko is up. |
+
 ## Settings > Tags
 
 Tags connect franchises to delay profiles, release profiles, download clients and notifications. This page lists
@@ -389,6 +400,25 @@ at once from the Series page: switch on select mode, tick the franchises, and pr
 line, change its order, cut a relation, split an entry into its own franchise, or pull one in. Each change is kept as
 an override and survives later updates from AniDB. **Search aliases** add other names that searches should also try.
 
+## System > Status
+
+### Services
+
+A row for every service Sonoko works with, working or not: its state, version, what's wrong (or what's fine), and
+useful facts. The service's name links to its settings. The **Check Health** task checks every 15 minutes; the
+refresh button checks at once.
+
+| Service | What is checked |
+| --- | --- |
+| **Shoko** | It answers (version); its live events are connected; the Sonoko plugin is installed and enabled; AniDB isn't paused; when the library was last copied. |
+| **Jellyfin** | It answers with the key (version, server name); whether a library scan is running. Shokofin holds back new files during a scan. |
+| **Shokofin** | It's installed and active in Jellyfin (version); it reaches Shoko; its live link to Shoko is connected, without which new files reach Jellyfin only through library scans; **Auto Connect on Start** and **File Events** are on; its library structure (and whether that builds shows from groups while Shoko Groups sync is on). |
+| **Prowlarr** | It answers (version); how many indexers are enabled; indexers paused after failures. |
+| **SABnzbd**, **qBittorrent** | Each download client answers with its credentials (version) and has its category. Disabled clients are shown as such; a kind with no client is shown as not set up. |
+
+Jellyfin and Shokofin are checked only when Jellyfin is set up in Settings > Connect. Their problems also appear under
+**Health**.
+
 ## System > Tasks
 
 Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs that can be switched off.
@@ -399,7 +429,7 @@ Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs t
 | **Housekeeping** | Daily | Clears old finished jobs and tidies the database. |
 | **Backup** | Weekly | Backs up Sonoko's database (the last 4 are kept). Can be switched off. |
 | **Indexer Status Refresh** | Every 15 minutes | Reads the indexer list and their status from Prowlarr. |
-| **Check Health** | Every 15 minutes | Checks Shoko, Prowlarr, download clients and path maps, and updates System > Status. |
+| **Check Health** | Every 15 minutes | Checks Shoko, Jellyfin and Shokofin, Prowlarr, download clients and path maps, and updates System > Status. |
 | **Missing Episode Search** | Daily | Off at first. Searches for monitored missing episodes, those searched longest ago first. |
 | **Download Client Poll** | Every minute | Follows downloads, hands finished ones to Shoko, and checks what Shoko identified. |
 | **RSS Sync** | Every 5 minutes | Reads new releases from RSS indexers (grabbing only if RSS Sync is on in Settings > Indexers > Options). Can be switched off. |

@@ -21,6 +21,7 @@ mod handoff;
 mod hub;
 mod import;
 mod integrations;
+mod jellyfin;
 mod jobs;
 mod notifications;
 pub mod plugin;
@@ -31,6 +32,7 @@ mod rss;
 mod schedule;
 mod search;
 mod series;
+mod services;
 mod settings;
 pub mod ui;
 mod unknown;
@@ -130,6 +132,8 @@ pub struct AppState {
     pub jobs: Jobs,
     /// Health findings for Prowlarr, the download clients and path maps, as their checks last found.
     pub health: integrations::HealthBoard,
+    /// System > Status > Services, as the last check found them.
+    pub services: services::ServiceBoard,
     /// Whether changed settings start background services (off in tests).
     pub run_services: bool,
     /// Restarts the process.
@@ -173,6 +177,7 @@ impl AppState {
             run_services: false,
             control: Control::default(),
             health: integrations::HealthBoard::default(),
+            services: services::ServiceBoard::default(),
             search_cache: search::SearchCache::default(),
             tosho_cache: search::ToshoCache::default(),
             audio_cache: search::AudioCache::default(),
@@ -191,6 +196,9 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/api/v3/system/status", get(system_status))
         .route("/api/v3/health", get(health))
+        .route("/api/v3/system/services", get(services::list))
+        .route("/api/v3/system/services/check", post(services::check))
+        .route("/api/v3/jellyfin/test", post(jellyfin::test))
         .route("/api/v3/ws", get(events::socket))
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))

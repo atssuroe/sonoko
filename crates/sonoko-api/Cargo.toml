@@ -31,6 +31,7 @@ sonoko-tosho.workspace = true
 sonoko-animeschedule.workspace = true
 sonoko-rss.workspace = true
 reqwest.workspace = true
+thiserror.workspace = true
 sonoko-sonarr.workspace = true
 sonoko-shoko.workspace = true
 sonoko-store.workspace = true
