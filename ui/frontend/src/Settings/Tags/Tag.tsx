@@ -112,11 +112,6 @@ function Tag({ id, label }: TagProps) {
             labelPlural={translate('DownloadClients')}
             count={downloadClientIds.length}
           />
-
-          <TagInUse
-            label={translate('AutoTagging')}
-            count={autoTagIds.length}
-          />
         </div>
       ) : (
         <div>{translate('NoLinks')}</div>
@@ -132,7 +127,6 @@ function Tag({ id, label }: TagProps) {
         releaseProfileIds={mergedReleaseProfileIds}
         indexerIds={indexerIds}
         downloadClientIds={downloadClientIds}
-        autoTagIds={autoTagIds}
         isOpen={isDetailsModalOpen}
         onModalClose={handeDetailsModalClose}
         onDeleteTagPress={handleDeleteTagPress}

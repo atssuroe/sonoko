@@ -8,6 +8,11 @@
   Tag details now list every use of a tag (franchises, download clients, notifications, release and delay profiles),
   so a tag in use is no longer shown as unused, and the page treats a missing list as empty.
 
+### Removed
+
+- **Auto Tagging** on Settings > Tags, which came with Sonarr's interface. Sonoko has no auto-tagging, so its Add
+  Auto Tag window could not save, and a tag's details window asked for auto tags that don't exist.
+
 ## [0.1.22] - 2026-12-27
 
 ### Added
