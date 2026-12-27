@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.22] - 2026-12-27
 
 ### Added
 
@@ -12,6 +12,8 @@
   with the refresh button. Jellyfin's and Shokofin's problems also appear under Health.
 - **Settings > Connect > Jellyfin**: Jellyfin's address and an API key (sealed), with Test. Sonoko only reads from
   Jellyfin.
+- **Shoko Groups with Shokofin** (`docs/shokofin.md`): which Sonoko, Shoko and Shokofin settings make a franchise one
+  Jellyfin show, a collection, or several shows, with recipes and troubleshooting.
 
 ## [0.1.21] - 2026-12-26
 
