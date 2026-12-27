@@ -376,7 +376,9 @@ function FranchiseEntry({
               size={18}
               to={anidbAnimeUrl(aid)}
             />
-          ) : null}
+          ) : (
+            <span className={styles.actionPlaceholder} aria-hidden="true" />
+          )}
 
           {shokoUrl ? (
             <IconButton
@@ -387,7 +389,10 @@ function FranchiseEntry({
               size={18}
               to={shokoUrl}
             />
-          ) : null}
+          ) : (
+            // Every entry keeps the same buttons' width, so the expand arrows line up.
+            <span className={styles.actionPlaceholder} aria-hidden="true" />
+          )}
         </div>
       </div>
 

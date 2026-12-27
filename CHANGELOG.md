@@ -7,6 +7,8 @@
 - **Settings > Tags gave an error** as soon as any tag existed: the page read lists Sonoko's tag details didn't send.
   Tag details now list every use of a tag (franchises, download clients, notifications, release and delay profiles),
   so a tag in use is no longer shown as unused, and the page treats a missing list as empty.
+- **A franchise's expand arrows didn't line up**: each was centered in the space its title left, so longer titles
+  pushed it right. The arrows now sit at the right end, beside the entry's buttons, in one column.
 
 ### Removed
 
