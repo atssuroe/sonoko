@@ -40,6 +40,7 @@ import {
 import FranchiseEntry from 'Series/Franchise/FranchiseEntry';
 import FranchiseLayoutModal from 'Series/Franchise/FranchiseLayoutModal';
 import FranchiseLinks from 'Series/Franchise/FranchiseLinks';
+import JellyfinViewModal from 'Series/Franchise/JellyfinViewModal';
 import Series, { Image, SeriesStatus, Statistics } from 'Series/Series';
 import SeriesGenres from 'Series/SeriesGenres';
 import SeriesPoster from 'Series/SeriesPoster';
@@ -178,6 +179,14 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   // Sonoko: the Layout editor.
   const [isLayoutModalOpen, setIsLayoutModalOpen] = useState(false);
   const [isDeleteSeriesModalOpen, setIsDeleteSeriesModalOpen] = useState(false);
+  // Sonoko: the Jellyfin view, offered only once Jellyfin has a URL and an API key (Settings > Connect).
+  const [isJellyfinViewOpen, setIsJellyfinViewOpen] = useState(false);
+  const { data: jellyfinSettings } = useApiQuery<{
+    url: string;
+    apiKey: string;
+  }>({ path: '/settings/jellyfin' });
+  const hasJellyfin =
+    !!jellyfinSettings?.url?.trim() && !!jellyfinSettings?.apiKey;
   const [isOverviewExpanded, setIsOverviewExpanded] = useState(false);
 
   const handleToggleOverview = useCallback(() => {
@@ -211,6 +220,14 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   const handleLayoutPress = useCallback(() => {
     setIsEditSeriesModalOpen(false);
     setIsLayoutModalOpen(true);
+  }, []);
+
+  const handleJellyfinViewPress = useCallback(() => {
+    setIsJellyfinViewOpen(true);
+  }, []);
+
+  const handleJellyfinViewClose = useCallback(() => {
+    setIsJellyfinViewOpen(false);
   }, []);
 
   const handleLayoutModalClose = useCallback(() => {
@@ -452,6 +469,18 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             isDisabled={!shokoUrl}
             onPress={handleOpenInShokoPress}
           />
+
+          {hasJellyfin ? (
+            <ToolbarItem
+              id="jellyfin-view"
+              priority={1}
+              groupId="left-a"
+              label={translate('JellyfinView')}
+              iconName={icons.INFO}
+              title={translate('JellyfinViewTooltip')}
+              onPress={handleJellyfinViewPress}
+            />
+          ) : null}
 
           <OverflowDivider groupId="left-a">
             <PageToolbarSeparator />
@@ -842,6 +871,14 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
             seriesId={seriesId}
             onModalClose={handleLayoutModalClose}
           />
+
+          {hasJellyfin ? (
+            <JellyfinViewModal
+              isOpen={isJellyfinViewOpen}
+              seriesId={seriesId}
+              onModalClose={handleJellyfinViewClose}
+            />
+          ) : null}
 
           <DeleteSeriesModal
             isOpen={isDeleteSeriesModalOpen}

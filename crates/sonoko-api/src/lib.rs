@@ -199,6 +199,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/system/services", get(services::list))
         .route("/api/v3/system/services/check", post(services::check))
         .route("/api/v3/jellyfin/test", post(jellyfin::test))
+        .route("/api/v3/series/{id}/jellyfin", get(jellyfin::franchise_view))
         .route("/api/v3/ws", get(events::socket))
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))

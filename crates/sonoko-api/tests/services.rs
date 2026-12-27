@@ -6,7 +6,7 @@ mod common;
 use common::api;
 use serde_json::{Value, json};
 use sonoko_api::AppState;
-use sonoko_store::DownloadClientRow;
+use sonoko_store::{AnimeRow, DownloadClientRow, EpisodeRow, TitleRow};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockGuard, MockServer, ResponseTemplate};
 
@@ -182,4 +182,99 @@ async fn download_clients_and_prowlarr_show_their_versions() {
     assert_eq!(row(&services, "qbittorrent")["state"], "notConfigured", "no qBittorrent client is set up");
     let prowlarr = row(&services, "prowlarr");
     assert_eq!((prowlarr["state"].as_str(), prowlarr["version"].as_str()), (Some("ok"), Some("1.30.2")), "{prowlarr}");
+}
+
+/// A franchise of anime 1 and 2 (sequel and prequel), both in Shoko as series 101 and 102.
+async fn franchise(state: &AppState) -> i64 {
+    let mut tx = state.store.begin().await.unwrap();
+    for aid in [1, 2] {
+        let row = AnimeRow {
+            aid,
+            kind: "tv_series".into(),
+            main_title: format!("Anime {aid}"),
+            eps_regular: Some(1),
+            start_date: Some(format!("20{:02}-01-01", 10 + aid)),
+            end_date: None,
+            restricted: false,
+            description: None,
+            poster_url: None,
+            shoko_series_id: Some(100 + aid),
+            titles: vec![TitleRow { kind: "main".into(), lang: "x-jat".into(), title: format!("Anime {aid}") }],
+        };
+        sonoko_store::upsert_anime(&mut tx, &row).await.unwrap();
+        let episode = EpisodeRow {
+            eid: aid * 10,
+            aid,
+            ep_type: 1,
+            ep_number: 1,
+            title_en: None,
+            title_romaji: None,
+            air_date: Some("2020-01-01".into()),
+        };
+        sonoko_store::upsert_episode(&mut tx, &episode).await.unwrap();
+    }
+    for (aid, related_aid, kind) in [(1, 2, "sequel"), (2, 1, "prequel")] {
+        sonoko_store::upsert_relation(&mut tx, &sonoko_store::RelationRow { aid, related_aid, kind: kind.into() }).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let added = api(state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await;
+    added.body["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn a_franchise_shows_what_jellyfin_sends_for_its_shows() {
+    let state = common::state().await;
+    let id = franchise(&state).await;
+    let missing = api(&state, "GET", &format!("/api/v3/series/{id}/jellyfin"), None).await;
+    assert_eq!(missing.status.as_u16(), 400, "Jellyfin isn't set up yet");
+
+    let server = jellyfin().await;
+    api(&state, "PUT", "/api/v3/settings/jellyfin", Some(json!({ "url": server.uri(), "apiKey": "jf-key" }))).await;
+    let shows = json!({ "Items": [
+        { "Id": "aa11", "Name": "Anime 1", "ProviderIds": { "Shoko Series": "101", "Shoko Group": "7" } },
+        { "Id": "bb22", "Name": "Something else", "ProviderIds": { "Shoko Series": "999" } },
+    ] });
+    // Specials says 14, but only 2 are there: 12 are missing episodes. Season 2's episodes carry no season number.
+    let seasons = json!({ "Items": [
+        { "Id": "s0", "Name": "Specials", "IndexNumber": 0, "ChildCount": 14 },
+        { "Id": "s1", "Name": "Anime 1", "IndexNumber": 1, "ChildCount": 2 },
+        { "Id": "s2", "Name": "Anime 2", "IndexNumber": 2, "ChildCount": 1 },
+    ] });
+    let mut episodes = vec![
+        json!({ "SeasonId": "s1", "ParentIndexNumber": 1, "LocationType": "FileSystem" }),
+        json!({ "SeasonId": "s1", "ParentIndexNumber": 1, "LocationType": "FileSystem" }),
+        json!({ "SeasonId": "s2", "LocationType": "FileSystem" }),
+        json!({ "SeasonId": "s0", "ParentIndexNumber": 0, "LocationType": "FileSystem" }),
+        json!({ "SeasonId": "s0", "ParentIndexNumber": 0, "LocationType": "FileSystem" }),
+    ];
+    episodes.extend((0..12).map(|_| json!({ "SeasonId": "s0", "ParentIndexNumber": 0, "LocationType": "Virtual" })));
+    for (route, body) in [("/Items", shows), ("/Shows/aa11/Seasons", seasons), ("/Shows/aa11/Episodes", json!({ "Items": episodes }))] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(header("Authorization", "MediaBrowser Token=\"jf-key\""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+
+    let view = api(&state, "GET", &format!("/api/v3/series/{id}/jellyfin"), None).await;
+    assert_eq!(view.status.as_u16(), 200, "{}", view.body);
+    assert_eq!(view.body["entries"].as_array().unwrap().len(), 2);
+    let shows = view.body["shows"].as_array().unwrap();
+    assert_eq!(shows.len(), 1, "only the show of the franchise's series: {}", view.body);
+    let show = &shows[0];
+    assert_eq!((show["name"].as_str(), show["episodes"].as_i64(), show["missing"].as_i64()), (Some("Anime 1"), Some(17), Some(12)));
+    assert!(show["url"].as_str().unwrap().ends_with("web/#/details?id=aa11"));
+    let specials = &show["seasons"][0];
+    assert_eq!(
+        (specials["childCount"].as_i64(), specials["episodes"].as_i64(), specials["missing"].as_i64()),
+        (Some(14), Some(14), Some(12))
+    );
+    let numbers: Vec<(Option<i64>, i64)> = show["episodesBySeasonNumber"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["number"].as_i64(), row["episodes"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(numbers, [(None, 1), (Some(0), 14), (Some(1), 2)], "an episode without a season number is counted apart");
 }

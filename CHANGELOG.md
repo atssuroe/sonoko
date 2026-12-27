@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Jellyfin** button on a franchise's page, once Jellyfin has a URL and an API key (Settings > Connect): the Jellyfin
+  shows holding the franchise's anime, with each show's seasons and episodes exactly as Jellyfin sends them to every
+  app, missing episodes counted apart. Shows whether an app that shows fewer seasons is leaving them out, or Jellyfin
+  has fewer.
+
 ## [0.1.23] - 2026-12-27
 
 ### Fixed

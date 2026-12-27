@@ -453,6 +453,7 @@ These are pages, not settings, but their choices change what they show.
 | Where | Button | Effect |
 | --- | --- | --- |
 | A franchise's page | **Search Monitored** | Searches for every monitored missing episode of the franchise. |
+| A franchise's page | **Jellyfin** | Shown only once Jellyfin has a URL and an API key (Settings > Connect). Lists the Jellyfin shows holding the franchise's anime, found by the Shoko series and group Shokofin puts on them, with each show's seasons (name, number, the season's own count, the episodes Jellyfin lists for it and how many of those are missing) and the season numbers on its episodes. That's exactly what Jellyfin sends every app: if an app shows fewer seasons or episodes, the app leaves them out. A season whose count is higher than its list usually has missing episodes, which Jellyfin counts but hides. Read-only. |
 | An episode or entry | **Search** / the person icon | Automatic search, or interactive search to pick a release yourself. |
 | Calendar | **Search for Missing** | Searches for the missing episodes shown in the calendar's range that have already aired. |
 | Calendar | **RSS Sync** | Reads the indexers' newest releases now. |

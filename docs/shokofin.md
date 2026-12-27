@@ -268,4 +268,6 @@ A fresh Sonoko restored from a Sonoko backup keeps the recorded details too: the
 | The movie isn't a season | **Separate Movies from Shows** is on | Turn it off, or use the collection it creates. |
 | No collection for a franchise | Collections are off, or it holds one entry while **Require Two Entries** is on | Set **Collections** to *movies and shows*. |
 | Nothing changed after a sync | Jellyfin hasn't scanned since | [Applying changes in Jellyfin](#applying-changes-in-jellyfin). |
+| An app shows fewer seasons than Jellyfin's web client | The app, not Jellyfin | The franchise page's **Jellyfin** button lists what Jellyfin sends every app. |
+| A season's count is higher than the episodes it lists | Missing episodes, which Shokofin adds (**Add Missing Episodes/Seasons**) and Jellyfin counts but hides | Show missing episodes in your Jellyfin display settings, or turn the Shokofin setting off. |
 | Groups went back to Sonoko's layout after you rearranged them in Shoko | Direction is *Franchises drive Shoko groups*, so Sonoko's franchises win | Use the hybrid direction (recipe B) or *Shoko groups drive franchises* (recipe E). |

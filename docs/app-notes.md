@@ -605,3 +605,11 @@ can't reach Shoko). Field names are matched without regard to case. Scheduled ta
 administrator's key; with another key those checks are skipped. The connection is the `jellyfin` settings section
 with `apiKey` sealed (`SECRET_FIELDS`). Endpoints were taken from Shokofin 6.1.1's controllers; Jellyfin's are its
 standard API.
+
+The franchise page's Jellyfin view (`GET /api/v3/series/{id}/jellyfin`, `jellyfin::franchise_view`) reads every show
+(`/Items?IncludeItemTypes=Series&Fields=ProviderIds`) and keeps those whose `Shoko Series` is one of the franchise's
+Shoko series, or whose `Shoko Group` is the group Shoko Group sync linked the franchise to. For each, it reads
+`/Shows/{id}/Seasons` (with `ChildCount`) and `/Shows/{id}/Episodes`, the calls apps make, and counts episodes per
+season by `SeasonId`, per `ParentIndexNumber`, and `LocationType: Virtual` (missing) apart. Shokofin's seasons carry no
+Shoko IDs, so seasons are not mapped back to entries; they are named after them. The UI shows the button only when the
+`jellyfin` section has a URL and a stored key (`apiKey` reads back as `********`).

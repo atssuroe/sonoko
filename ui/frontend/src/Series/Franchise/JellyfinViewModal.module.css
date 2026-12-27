@@ -1,0 +1,50 @@
+/* Sonoko: the franchise page's Jellyfin view. */
+.show {
+  margin-top: 20px;
+}
+
+.showTitle {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-weight: bold;
+  font-size: 16px;
+  gap: 12px;
+}
+
+.ids,
+.summary,
+.entries {
+  color: var(--helpTextColor);
+  font-weight: normal;
+  font-size: 13px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--borderColor);
+    text-align: left;
+  }
+
+  th {
+    color: var(--helpTextColor);
+    font-weight: normal;
+  }
+}
+
+.mismatch td {
+  color: var(--warningColor);
+}
+
+.summary {
+  margin: 8px 0;
+}
+
+.entries {
+  margin-top: 16px;
+}
