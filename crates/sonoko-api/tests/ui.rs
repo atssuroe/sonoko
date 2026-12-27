@@ -217,6 +217,27 @@ async fn the_resources_the_ui_loads_first() {
         StatusCode::ACCEPTED
     );
     assert_eq!(api(&state, "GET", "/api/v3/tag/detail", None).await.json()[0]["label"], "airing");
+    // The details list every use, each list always present (the Tags page reads them all).
+    let profile =
+        json!({ "name": "Airing only", "enabled": true, "required": ["1080p"], "ignored": [], "tags": [tag_id], "excludedTags": [] });
+    let added = api(&state, "POST", "/api/v3/releaseprofile", Some(profile)).await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.json());
+    let detail = api(&state, "GET", "/api/v3/tag/detail", None).await.json()[0].clone();
+    for key in [
+        "seriesIds",
+        "delayProfileIds",
+        "importListIds",
+        "notificationIds",
+        "restrictionIds",
+        "excludedReleaseProfileIds",
+        "indexerIds",
+        "downloadClientIds",
+        "autoTagIds",
+    ] {
+        assert!(detail[key].is_array(), "{key} missing: {detail}");
+    }
+    assert_eq!(detail["restrictionIds"], json!([added.json()["id"]]), "{detail}");
+    api(&state, "DELETE", &format!("/api/v3/releaseprofile/{}", added.json()["id"]), None).await;
     assert_eq!(api(&state, "DELETE", &format!("/api/v3/tag/{tag_id}"), None).await.status, StatusCode::OK);
     assert_eq!(api(&state, "POST", "/api/v3/tag", Some(json!({ "label": "" }))).await.status, StatusCode::BAD_REQUEST);
 

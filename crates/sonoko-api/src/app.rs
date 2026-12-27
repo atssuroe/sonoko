@@ -257,9 +257,28 @@ pub async fn delete_tag(State(state): State<AppState>, Path(id): Path<i64>) -> R
     if state.store.delete_tag(id).await? { Ok(Json(json!({}))) } else { Err(ApiError::not_found()) }
 }
 
-/// `GET /tag/detail`: each tag with what uses it (only franchises so far).
+/// `GET /tag/detail`: each tag with what uses it: franchises, download clients, notifications, release profiles (as
+/// `restrictionIds`, and `excludedReleaseProfileIds` for those excluding it) and delay profiles. Every list is always
+/// present: the Tags page reads them all.
 pub async fn tag_details(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    use sonoko_store::JsonTable;
     let by_franchise = state.store.franchise_tags().await?;
+    let ids_in = |json: &Value| -> Vec<i64> { json.as_array().into_iter().flatten().filter_map(Value::as_i64).collect() };
+    let parse = |text: &str| serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+    let clients: Vec<(i64, Vec<i64>)> =
+        state.store.download_clients().await?.iter().map(|row| (row.id, ids_in(&parse(&row.tags_json)))).collect();
+    let notifications: Vec<(i64, Vec<i64>)> =
+        state.store.notifications().await?.iter().map(|row| (row.id, ids_in(&parse(&row.tags_json)))).collect();
+    let release: Vec<(i64, Value)> =
+        state.store.json_rows(JsonTable::ReleaseProfile).await?.into_iter().map(|(id, body)| (id, parse(&body))).collect();
+    let delay: Vec<(i64, Value)> =
+        state.store.json_rows(JsonTable::DelayProfile).await?.into_iter().map(|(id, body)| (id, parse(&body))).collect();
+    let users = |tag: i64, rows: &[(i64, Vec<i64>)]| -> Vec<i64> {
+        rows.iter().filter(|(_, tags)| tags.contains(&tag)).map(|(id, _)| *id).collect()
+    };
+    let users_by = |tag: i64, rows: &[(i64, Value)], key: &str| -> Vec<i64> {
+        rows.iter().filter(|(_, body)| ids_in(&body[key]).contains(&tag)).map(|(id, _)| *id).collect()
+    };
     let details: Vec<Value> = state
         .store
         .tags()
@@ -269,8 +288,17 @@ pub async fn tag_details(State(state): State<AppState>) -> Result<Json<Value>, A
             let mut series: Vec<i64> = by_franchise.iter().filter(|(_, tags)| tags.contains(&tag.id)).map(|(id, _)| *id).collect();
             series.sort_unstable();
             json!({
-                "id": tag.id, "label": tag.label, "seriesIds": series, "delayProfileIds": [], "importListIds": [],
-                "notificationIds": [], "releaseProfileIds": [], "indexerIds": [], "downloadClientIds": [], "autoTagIds": [],
+                "id": tag.id,
+                "label": tag.label,
+                "seriesIds": series,
+                "delayProfileIds": users_by(tag.id, &delay, "tags"),
+                "importListIds": [],
+                "notificationIds": users(tag.id, &notifications),
+                "restrictionIds": users_by(tag.id, &release, "tags"),
+                "excludedReleaseProfileIds": users_by(tag.id, &release, "excludedTags"),
+                "indexerIds": [],
+                "downloadClientIds": users(tag.id, &clients),
+                "autoTagIds": [],
             })
         })
         .collect();

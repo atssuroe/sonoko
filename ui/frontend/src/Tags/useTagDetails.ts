@@ -29,20 +29,24 @@ const useTagDetails = () => {
 
 export default useTagDetails;
 
+// Sonoko: every list defaults to empty, so a field the server leaves out can't break the Tags page.
+const EMPTY_TAG_DETAIL = {
+  delayProfileIds: [],
+  importListIds: [],
+  notificationIds: [],
+  restrictionIds: [],
+  excludedReleaseProfileIds: [],
+  indexerIds: [],
+  downloadClientIds: [],
+  autoTagIds: [],
+  seriesIds: [],
+};
+
 export const useTagDetail = (id: number) => {
   const { data: tagDetails } = useTagDetails();
 
-  return (
-    tagDetails.find((tagDetail) => tagDetail.id === id) ?? {
-      delayProfileIds: [],
-      importListIds: [],
-      notificationIds: [],
-      restrictionIds: [],
-      excludedReleaseProfileIds: [],
-      indexerIds: [],
-      downloadClientIds: [],
-      autoTagIds: [],
-      seriesIds: [],
-    }
-  );
+  return {
+    ...EMPTY_TAG_DETAIL,
+    ...tagDetails.find((tagDetail) => tagDetail.id === id),
+  };
 };
