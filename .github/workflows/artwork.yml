@@ -1,0 +1,39 @@
+name: artwork
+
+# How artwork chosen in Shoko reaches Jellyfin through Shokofin (docs/artwork.md): a real Shoko Server 6.0.1 built from
+# its tag, Jellyfin 12.4 and Shokofin 6.1.1, once for each of Shokofin's library structures.
+
+on:
+  push:
+    paths: ["scripts/live-shoko.sh", "scripts/live_artwork_check.py", "fixtures/shoko-live/**", ".github/workflows/artwork.yml"]
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shokofin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        structure: [anidb, groups, tmdb, strict]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: plugin/global.json
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - name: Start Shoko
+        env:
+          SHOKO_BUNDLE_PLUGINS: "true"
+        run: scripts/live-shoko.sh start "$RUNNER_TEMP/shoko"
+      - name: Check
+        run: sudo -E python3 scripts/live_artwork_check.py "$RUNNER_TEMP/artwork" "$RUNNER_TEMP/shoko/live-shoko.env" ${{ matrix.structure }}
+      - name: Shoko's log
+        if: failure()
+        run: tail -80 "$RUNNER_TEMP/shoko/shoko.log" "$RUNNER_TEMP/shoko/build.log" || true

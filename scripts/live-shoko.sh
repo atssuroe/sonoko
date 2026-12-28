@@ -5,6 +5,7 @@
 #   scripts/live-shoko.sh start <dir>   build (once), start, set up; writes <dir>/live-shoko.env
 #   scripts/live-shoko.sh stop <dir>
 #
+# SHOKO_BUNDLE_PLUGINS=true bundles the plugins official builds carry, TMDB's among them (needs the network).
 # SHOKO_SRC=<checkout> builds from that folder instead of cloning ShokoServer at SHOKO_TAG (default v6.0.1).
 set -euo pipefail
 
@@ -29,7 +30,7 @@ if [ ! -f "$dir/build/Shoko.CLI.dll" ]; then
   rm -rf "$dir/build-src" && mkdir -p "$dir/build-src"
   (cd "$src" && tar --exclude=.git -cf - .) | (cd "$dir/build-src" && tar xf -)
   dotnet build -c Release -r linux-x64 -f net10.0 -o "$dir/build" "$dir/build-src/Shoko.CLI/Shoko.CLI.csproj" \
-    /p:ShokoBundleReleasedPlugins=false > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; exit 1; }
+    "/p:ShokoBundleReleasedPlugins=${SHOKO_BUNDLE_PLUGINS:-false}" > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; exit 1; }
 fi
 
 dotnet build "$repo/plugin/Sonoko.Plugin.slnx" -c Release > "$dir/plugin-build.log" 2>&1 || { tail -30 "$dir/plugin-build.log"; exit 1; }
@@ -84,5 +85,6 @@ cat > "$dir/live-shoko.env" <<ENV
 SONOKO_LIVE_SHOKO_URL=http://127.0.0.1:$port
 SONOKO_LIVE_SHOKO_KEY=$key
 SONOKO_LIVE_SHOKO_DROP=$dir/drop
+SONOKO_LIVE_SHOKO_LIBRARY=$dir/library
 ENV
 echo "Shoko $(curl -s --noproxy '*' "$api/v3/Init/Version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Server"]["Version"])') is up on $port; variables in $dir/live-shoko.env"
