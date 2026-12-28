@@ -26,6 +26,14 @@ interface SeasonRow {
   missing: number;
   seasonEpisodes: number;
   seasonMissing: number;
+  images: {
+    episodes: number;
+    stills: number;
+    none: number;
+    showPoster: number;
+    posterShaped: number;
+    poster: number;
+  };
 }
 
 interface NumberRow {
@@ -42,6 +50,8 @@ interface JellyfinShow {
   shokoGroupId: string | null;
   seasons: SeasonRow[];
   notInShowList: number;
+  posterImages: number;
+  noImages: number;
   episodes: number;
   missing: number;
   episodesBySeasonNumber: NumberRow[];
@@ -65,6 +75,37 @@ function isSplit(season: SeasonRow) {
     season.seasonEpisodes - season.seasonMissing >
     season.episodes - season.missing
   );
+}
+
+/** What a season's episodes show as their picture, in a few words. */
+function pictures(images: SeasonRow['images']) {
+  if (!images.episodes) {
+    return '-';
+  }
+
+  const parts = [];
+
+  if (images.stills) {
+    parts.push(translate('JellyfinViewStills', { count: images.stills }));
+  }
+
+  if (images.showPoster) {
+    parts.push(
+      translate('JellyfinViewShowPosters', { count: images.showPoster })
+    );
+  }
+
+  if (images.posterShaped) {
+    parts.push(
+      translate('JellyfinViewPosters', { count: images.posterShaped })
+    );
+  }
+
+  if (images.none) {
+    parts.push(translate('JellyfinViewNoPictures', { count: images.none }));
+  }
+
+  return parts.join(', ');
 }
 
 function Show({ show }: { show: JellyfinShow }) {
@@ -91,6 +132,20 @@ function Show({ show }: { show: JellyfinShow }) {
         </Alert>
       ) : null}
 
+      {show.posterImages ? (
+        <Alert kind={kinds.WARNING}>
+          {translate('JellyfinViewPosterImages', {
+            episodes: show.posterImages,
+          })}
+        </Alert>
+      ) : null}
+
+      {show.noImages ? (
+        <Alert kind={kinds.INFO}>
+          {translate('JellyfinViewNoImages', { episodes: show.noImages })}
+        </Alert>
+      ) : null}
+
       <table className={styles.table}>
         <thead>
           <tr>
@@ -99,19 +154,25 @@ function Show({ show }: { show: JellyfinShow }) {
             <th>{translate('JellyfinViewCount')}</th>
             <th>{translate('JellyfinViewListed')}</th>
             <th>{translate('JellyfinViewSeasonList')}</th>
+            <th>{translate('JellyfinViewPictures')}</th>
           </tr>
         </thead>
         <tbody>
           {show.seasons.map((season, index) => (
             <tr
               key={`${season.number}-${index}`}
-              className={isSplit(season) ? styles.mismatch : undefined}
+              className={
+                isSplit(season) || season.images.poster
+                  ? styles.mismatch
+                  : undefined
+              }
             >
               <td>{season.name}</td>
               <td>{season.number ?? translate('JellyfinViewNoNumber')}</td>
               <td>{season.childCount ?? '-'}</td>
               <td>{count(season.episodes, season.missing)}</td>
               <td>{count(season.seasonEpisodes, season.seasonMissing)}</td>
+              <td>{pictures(season.images)}</td>
             </tr>
           ))}
         </tbody>

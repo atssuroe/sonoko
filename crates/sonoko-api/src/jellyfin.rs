@@ -173,16 +173,43 @@ impl JellyfinClient {
     /// finds these by the season's folder, and a show's whole list by the show's key on each episode, so the two can
     /// disagree.
     pub async fn season_episodes(&self, show_id: &str, season_id: &str) -> Result<Vec<Value>, JellyfinError> {
-        let route =
-            format!("Shows/{}/Episodes?seasonId={}&EnableImages=false&EnableUserData=false", safe_id(show_id)?, safe_id(season_id)?);
+        let route = format!("Shows/{}/Episodes?seasonId={}&{EPISODE_FIELDS}", safe_id(show_id)?, safe_id(season_id)?);
         let page = self.get(&route).await?;
         Ok(items(&page))
     }
 
     /// `GET /Shows/{id}/Episodes`: every episode of a show in one list, as clients ask for them.
     pub async fn episodes(&self, show_id: &str) -> Result<Vec<Value>, JellyfinError> {
-        let page = self.get(&format!("Shows/{}/Episodes?EnableImages=false&EnableUserData=false", safe_id(show_id)?)).await?;
+        let page = self.get(&format!("Shows/{}/Episodes?{EPISODE_FIELDS}", safe_id(show_id)?)).await?;
         Ok(items(&page))
+    }
+}
+
+/// Episodes come with their primary image's tag and shape, and the show's poster tag, so their pictures can be told
+/// from the show's poster.
+const EPISODE_FIELDS: &str =
+    "Fields=PrimaryImageAspectRatio&EnableImages=true&EnableImageTypes=Primary&ImageTypeLimit=1&EnableUserData=false";
+
+/// What an episode's own picture is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EpisodeImage {
+    None,
+    /// The very file the show's poster is (the same image tag).
+    ShowPoster,
+    /// Taller than wide: a poster, not a still.
+    PosterShaped,
+    Still,
+}
+
+pub fn episode_image(episode: &Value) -> EpisodeImage {
+    let tag = field(episode, "ImageTags").and_then(|tags| field(tags, "Primary")).and_then(Value::as_str);
+    let Some(tag) = tag.filter(|tag| !tag.is_empty()) else { return EpisodeImage::None };
+    if field(episode, "SeriesPrimaryImageTag").and_then(Value::as_str) == Some(tag) {
+        return EpisodeImage::ShowPoster;
+    }
+    match field(episode, "PrimaryImageAspectRatio").and_then(Value::as_f64) {
+        Some(ratio) if ratio < 1.0 => EpisodeImage::PosterShaped,
+        _ => EpisodeImage::Still,
     }
 }
 
@@ -300,6 +327,7 @@ pub async fn franchise_view(State(state): State<AppState>, Path(franchise_id): P
         let missing = |episode: &Value| field(episode, "LocationType").and_then(Value::as_str) == Some("Virtual");
         let mut season_rows = Vec::new();
         let mut split = 0usize;
+        let (mut no_image, mut poster) = (0usize, 0usize);
         for season in &seasons {
             let season_id = field(season, "Id").and_then(Value::as_str);
             let listed: Vec<&Value> =
@@ -313,7 +341,23 @@ pub async fn franchise_view(State(state): State<AppState>, Path(franchise_id): P
             let own_present = own.len() - own_missing;
             let listed_present = listed.len() - listed.iter().filter(|episode| missing(episode)).count();
             split += own_present.saturating_sub(listed_present);
+            // The pictures of the episodes there are (missing ones have none to show).
+            let kinds: Vec<EpisodeImage> = own.iter().filter(|episode| !missing(episode)).map(episode_image).collect();
+            let count = |kind: EpisodeImage| kinds.iter().filter(|found| **found == kind).count();
+            // The show's own poster is never an episode's picture. Another tall picture is one too many only in a
+            // season of several episodes: a movie's one episode rightly has the movie's poster.
+            let season_poster = count(EpisodeImage::ShowPoster) + if kinds.len() > 1 { count(EpisodeImage::PosterShaped) } else { 0 };
+            no_image += count(EpisodeImage::None);
+            poster += season_poster;
             season_rows.push(json!({
+                "images": {
+                    "episodes": kinds.len(),
+                    "stills": count(EpisodeImage::Still),
+                    "none": count(EpisodeImage::None),
+                    "showPoster": count(EpisodeImage::ShowPoster),
+                    "posterShaped": count(EpisodeImage::PosterShaped),
+                    "poster": season_poster,
+                },
                 "name": field(season, "Name"),
                 "number": field(season, "IndexNumber"),
                 "childCount": field(season, "ChildCount"),
@@ -342,6 +386,9 @@ pub async fn franchise_view(State(state): State<AppState>, Path(franchise_id): P
             // go don't see them. Jellyfin keys the whole list on a show key saved on each episode, which goes stale
             // when episodes move between shows (a regrouping); Refresh Metadata with Replace all metadata saves it again.
             "notInShowList": split,
+            // Episodes whose own picture is a poster (the show's, or poster-shaped), and those with none.
+            "posterImages": poster,
+            "noImages": no_image,
             "episodes": episodes.len(),
             "missing": episodes.iter().filter(|episode| missing(episode)).count(),
             "episodesBySeasonNumber": by_number

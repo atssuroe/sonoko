@@ -244,21 +244,43 @@ async fn a_franchise_shows_what_jellyfin_sends_for_its_shows() {
         { "Id": "e0", "Name": "Specials", "IndexNumber": 0, "ChildCount": 14 },
         { "Id": "e1", "Name": "Anime 1", "IndexNumber": 1, "ChildCount": 3 },
         { "Id": "e2", "Name": "Anime 2", "IndexNumber": 2, "ChildCount": 3 },
+        { "Id": "e3", "Name": "The Movie", "IndexNumber": 3, "ChildCount": 1 },
     ] });
-    let present =
-        |season: &str, number: Option<i64>| json!({ "SeasonId": season, "ParentIndexNumber": number, "LocationType": "FileSystem" });
+    // Episodes there are, with a still of their own unless said otherwise; the show's poster has the tag "show".
+    let present = |season: &str, number: Option<i64>| {
+        json!({ "SeasonId": season, "ParentIndexNumber": number, "LocationType": "FileSystem",
+                "ImageTags": { "Primary": format!("still-{season}") }, "PrimaryImageAspectRatio": 1.78, "SeriesPrimaryImageTag": "show" })
+    };
+    let pictured = |tag: Option<&str>, ratio: f64| {
+        let mut episode = present("e2", Some(2));
+        episode["ImageTags"] = tag.map_or(json!({}), |tag| json!({ "Primary": tag }));
+        episode["PrimaryImageAspectRatio"] = json!(ratio);
+        episode
+    };
     let virtual_special = || json!({ "SeasonId": "e0", "ParentIndexNumber": 0, "LocationType": "Virtual" });
     // The show's whole list: 2 specials there and 12 missing, anime 1's episodes (one with no season number), and none
     // of anime 2's, whose episodes carry a stale show key.
     let mut whole =
         vec![present("e1", Some(1)), present("e1", Some(1)), present("e1", None), present("e0", Some(0)), present("e0", Some(0))];
     whole.extend((0..12).map(|_| virtual_special()));
+    whole.push(present("e3", Some(3)));
     let mut specials = vec![present("e0", Some(0)), present("e0", Some(0))];
     specials.extend((0..12).map(|_| virtual_special()));
     let season_lists = [
         ("e0", specials),
         ("e1", vec![present("e1", Some(1)), present("e1", Some(1)), present("e1", None)]),
-        ("e2", vec![present("e2", Some(2)), present("e2", Some(2)), present("e2", Some(2))]),
+        // Anime 2's three: the show's poster itself, another poster-shaped picture, and none.
+        ("e2", vec![pictured(Some("show"), 0.68), pictured(Some("other-poster"), 0.7), pictured(None, 1.78)]),
+        // A movie: its one episode rightly has the movie's poster.
+        (
+            "e3",
+            vec![{
+                let mut movie = present("e3", Some(3));
+                movie["ImageTags"] = json!({ "Primary": "movie-poster" });
+                movie["PrimaryImageAspectRatio"] = json!(0.68);
+                movie
+            }],
+        ),
     ];
     for (route, body) in [("/Items", shows), ("/Users", users)] {
         Mock::given(method("GET"))
@@ -298,7 +320,7 @@ async fn a_franchise_shows_what_jellyfin_sends_for_its_shows() {
     let shows = view.body["shows"].as_array().unwrap();
     assert_eq!(shows.len(), 1, "only the show of the franchise's series: {}", view.body);
     let show = &shows[0];
-    assert_eq!((show["name"].as_str(), show["episodes"].as_i64(), show["missing"].as_i64()), (Some("Anime 1"), Some(17), Some(12)));
+    assert_eq!((show["name"].as_str(), show["episodes"].as_i64(), show["missing"].as_i64()), (Some("Anime 1"), Some(18), Some(12)));
     assert!(show["url"].as_str().unwrap().ends_with("web/#/details?id=aa11"));
     let specials = &show["seasons"][0];
     assert_eq!(
@@ -312,11 +334,26 @@ async fn a_franchise_shows_what_jellyfin_sends_for_its_shows() {
         (Some(0), Some(3), Some(0))
     );
     assert_eq!(show["notInShowList"], 3, "{show}");
+    let images = &second["images"];
+    assert_eq!(
+        (
+            images["episodes"].as_i64(),
+            images["showPoster"].as_i64(),
+            images["posterShaped"].as_i64(),
+            images["none"].as_i64(),
+            images["stills"].as_i64()
+        ),
+        (Some(3), Some(1), Some(1), Some(1), Some(0)),
+        "{second}"
+    );
+    assert_eq!(show["seasons"][1]["images"]["stills"], 3, "anime 1's episodes have stills of their own");
+    assert_eq!(show["seasons"][3]["images"]["poster"], 0, "a movie's own poster isn't counted: {show}");
+    assert_eq!((show["posterImages"].as_i64(), show["noImages"].as_i64()), (Some(2), Some(1)), "{show}");
     let numbers: Vec<(Option<i64>, i64)> = show["episodesBySeasonNumber"]
         .as_array()
         .unwrap()
         .iter()
         .map(|row| (row["number"].as_i64(), row["episodes"].as_i64().unwrap()))
         .collect();
-    assert_eq!(numbers, [(None, 1), (Some(0), 14), (Some(1), 2)], "an episode without a season number is counted apart");
+    assert_eq!(numbers, [(None, 1), (Some(0), 14), (Some(1), 2), (Some(3), 1)], "an episode without a season number is counted apart");
 }

@@ -623,3 +623,11 @@ they can keep the old key: the web client, which asks per season, still shows th
 lists beyond its share of the whole list; Replace all metadata on the show saves the episodes again. Seasons are asked
 for with an administrator's user ID (`/Users`) so they carry `ChildCount`; with an API key and no user, Jellyfin includes
 missing episodes in every list.
+
+Episode pictures in the view come from the same episode lists, asked for with `EnableImages=true`,
+`EnableImageTypes=Primary` and `Fields=PrimaryImageAspectRatio`. An episode's picture is the show's poster when its
+`ImageTags.Primary` equals its `SeriesPrimaryImageTag` (Jellyfin's tag names an image file, so the same tag is the same
+file), poster-shaped when `PrimaryImageAspectRatio` is under 1, a still otherwise, and none without a tag. Only present
+episodes are counted. Poster-shaped pictures count as a problem only in seasons of more than one episode: Shokofin
+gives a movie's one episode the movie's poster. Apps such as Moonfin can also be set to show the show's art for every
+episode; that setting isn't visible to Jellyfin.

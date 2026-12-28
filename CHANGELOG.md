@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The franchise page's Jellyfin window checks episode pictures**: per season, how many of the episodes you have show
+  a still, the show's poster, another poster, or nothing. Episodes in TV seasons whose picture is a poster are flagged,
+  with the fix in Jellyfin (Refresh Metadata with Replace all metadata and Replace existing images); a movie's own
+  poster on its one episode isn't.
+
 ## [0.1.25] - 2026-12-28
 
 ### Added
