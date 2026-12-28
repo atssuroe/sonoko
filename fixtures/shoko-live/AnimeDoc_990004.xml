@@ -15,5 +15,6 @@
   <description>A made-up anime for testing Sonoko.</description>
   <episodes>
     <episode id="990004001" update="2026-12-01"><epno type="1">1</epno><length>90</length><airdate>2025-07-01</airdate><title xml:lang="en">Complete Movie</title></episode>
+    <episode id="990004002" update="2026-12-01"><epno type="2">S1</epno><length>5</length><airdate>2025-07-02</airdate><title xml:lang="en">Special</title></episode>
   </episodes>
 </anime>

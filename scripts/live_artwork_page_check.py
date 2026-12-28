@@ -22,7 +22,7 @@ import live_artwork_check as live
 from live_artwork_check import S, SHOKO, Jellyfin, Stop, call, group_of, poster, prefer, prefer_tmdb, record, request, until
 
 SONOKO = "http://127.0.0.1:18996"
-ANIME = ((990001, 3), (990002, 2), (990004, 1), (990005, 2))
+ANIME = ((990001, 3), (990002, 2), (990004, 2), (990005, 2))  # and how many files; 990004's second is a special
 FILMS = {990004001: ("12 Angry Men", 389), 990005001: ("Paddington", 116149), 990005002: ("Paddington 2", 346648)}
 SHOWS = (("Anime", "tvshows"),)
 ALL = (("Anime", "tvshows"), ("Films", "movies"), ("Anime again", "tvshows"))
@@ -151,7 +151,7 @@ def anidb(sonoko, series, episodes):
     for aid in series:
         if aid != 990001 and group_of(series[aid]) == group_of(series[990001]):
             regroup({f"Alone {aid}": (None, [series[aid]])})
-    setup("anidb: films as shows", sonoko, structure, {"show": 4, "season": 4})
+    setup("anidb: films as shows", sonoko, structure, {"show": 4, "season": 5})
     setup("anidb: film library, collections by series", sonoko,
           {**structure, "SeparateMovies": True, "CollectionGrouping": "Movies"}, {"show": 2, "movie": 3, "collection": 1}, ALL[:2])
     setup("anidb: strict", sonoko, {**structure, "DefaultLibraryOperationMode": "Strict"}, {"show": 2})
@@ -181,7 +181,7 @@ def groups(sonoko, series, episodes):
 
     # Everything in one group: the films become seasons.
     regroup({"Sonoko all": (None, [one, two, film, parts])})
-    setup("groups: films as seasons", sonoko, structure, {"show": 1, "season": 4}, after=ignored)
+    setup("groups: films as seasons", sonoko, structure, {"show": 1, "season": 5}, after=ignored)
 
     def merged(name, jellyfin, page):
         seasons = [s for show in page["shows"] for s in show["seasons"] if set(s["anime"]) >= {990001, 990002}]
@@ -190,7 +190,7 @@ def groups(sonoko, series, episodes):
 
     tag(one, "Merge/Group/A/Target")
     tag(two, "Merge/Group/A/Source")
-    setup("groups: two anime merged", sonoko, {**structure, "SeasonMerging_Enabled": True}, {"show": 1, "season": 3}, after=merged)
+    setup("groups: two anime merged", sonoko, {**structure, "SeasonMerging_Enabled": True}, {"show": 1, "season": 4}, after=merged)
 
 
 def tmdb(sonoko, series, episodes):

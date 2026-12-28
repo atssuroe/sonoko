@@ -294,7 +294,8 @@ class Jellyfin:
                 wait_idle()
 
     def items(self, kinds):
-        query = f"Recursive=true&IncludeItemTypes={kinds}&Fields=ProviderIds,Path,ParentId&SortBy=SortName"
+        # Without the flag, items in a collection are answered as the collection.
+        query = f"Recursive=true&CollapseBoxSetItems=false&IncludeItemTypes={kinds}&Fields=ProviderIds,Path,ParentId&SortBy=SortName"
         return call("GET", f"{JELLYFIN}/Items?{query}", self.auth)["Items"]
 
     def layout(self):
