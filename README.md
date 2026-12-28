@@ -367,8 +367,8 @@ Docker.
 ### Step 3: Make your account and connect Shoko
 
 1. Open `http://<your server>:8995` and create your account.
-2. Go to **Settings > Shoko**. Enter Shoko's address (for example `http://shoko:8111`) and an API key made in Shoko,
-   or a Shoko admin username and password.
+2. Go to **Settings > Shoko**. Enter Shoko's address (for example `http://shoko:8111`) and an API key made in Shoko
+   **by an administrator**, or an administrator's username and password. Other users may not change groups or images.
 3. Press **Test**, then **Save**. Sonoko copies what Shoko knows and builds your franchises. On a big collection
    this takes a minute or two.
 

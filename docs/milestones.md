@@ -500,6 +500,20 @@ the drop source hashed by Shoko and mirrored; and, once linked to episode 1 in S
 **Not checked**: identification by AniDB itself (no AniDB access), Shoko moving files out of the drop source, and
 Shoko v5.
 
+## Artwork phase 0: proof
+
+The design is `docs/artwork.md`. Phase 0 asks whether a preferred image in Shoko reaches Jellyfin through Shokofin and
+stays there.
+
+**Gate**: the poster shows after a scan, after "Replace existing images" and after a regrouping, in Shokofin's three
+library structures.
+
+**Passed** on Shoko Server 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1, with the two made-up anime of `fixtures/shoko-live`
+(the `artwork` workflow, `scripts/live_artwork_check.py`). What it showed, and what it did not test, is in
+`docs/artwork.md` under "What phase 0 showed". The TheMovieDb job reads one real show from TMDB, so it needs TMDB to be up.
+
+No feature code yet. Next is phase 1: the `sonoko-jellyfin` crate and a read-only Artwork page.
+
 ## Release (v0.1.0)
 
 **Scope**

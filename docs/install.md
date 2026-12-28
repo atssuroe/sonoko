@@ -224,7 +224,8 @@ Without Docker, the plugin isn't built in. To let Shoko install it from Sonoko, 
 ## The first start
 
 - Sonoko writes `config/config.yaml` with a new API key.
-- Open the web page, make your account, and point Sonoko at Shoko in **Settings > Shoko**. You can also set the
+- Open the web page, make your account, and point Sonoko at Shoko in **Settings > Shoko**. The API key must be made in
+  Shoko **by an administrator**: other users may not change groups or images. You can also set the
   `SONOKO_SHOKO_*` variables, which are saved into the database every time Sonoko starts.
 - Set `SONOKO_SECRET_KEY` to 32 or more random characters (`openssl rand -base64 32`). Sonoko uses it to lock the
   passwords and API keys it saves. Without it, Sonoko makes `config/secret.key` and shows a warning. A key stored
