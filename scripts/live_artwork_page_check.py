@@ -13,6 +13,7 @@ A set is a list of setups that can use one Shoko: `anidb`, `groups` or `tmdb`. N
 """
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -113,7 +114,7 @@ def compare(name, sonoko, jellyfin, least):
 def setup(name, sonoko, settings, least, libraries=SHOWS, after=None):
     """One Shokofin setup on a fresh Jellyfin."""
     try:
-        jellyfin = Jellyfin(f"page-{name}", {"DefaultLibraryOperationMode": "VFS", **settings}, libraries)
+        jellyfin = Jellyfin("page-" + re.sub(r"\W+", "-", name), {"DefaultLibraryOperationMode": "VFS", **settings}, libraries)
         jellyfin.first_scans(name)
         page = compare(name, sonoko, jellyfin, least)
         if after:
