@@ -357,7 +357,7 @@
   "ServicesService": "Service",
   "ServicesWarning": "Working, with a warning",
   "Shoko": "Shoko",
-  "ShokoApiKeyHelpText": "A token made in Shoko. Leave empty to sign in with a user instead.",
+  "ShokoApiKeyHelpText": "A token made in Shoko by an administrator: Sonoko changes groups and images in Shoko, which other users may not. Leave empty to sign in with a user instead.",
   "ShokoDevice": "Device Name",
   "ShokoDeviceHelpText": "The name Shoko shows for Sonoko's sign-in",
   "ShokoEvents": "Live Events",

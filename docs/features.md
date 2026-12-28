@@ -38,8 +38,8 @@ version of the Sonoko plugin inside Shoko, and when Sonoko last copied Shoko's l
 | Setting | Effect |
 | --- | --- |
 | **URL** | Shoko's address, such as `http://shoko:8111`. Saving reconnects at once and copies Shoko's library again. |
-| **API Key** | A key made in Shoko. Sonoko uses it for every request. Leave it empty to sign in with a user instead. |
-| **Username**, **Password** | A Shoko admin user, used when there is no API key. Deleting files and installing nothing else needs admin rights. |
+| **API Key** | A key made in Shoko **by an administrator**. Sonoko uses it for every request, and Shoko lets only administrators change groups and set or upload images. Leave it empty to sign in with a user instead. |
+| **Username**, **Password** | A Shoko **administrator**, used when there is no API key. Deleting files, changing groups and setting images need admin rights. |
 | **Device Name** | The name Shoko shows for Sonoko's sign-in (default `sonoko`). |
 | **Test** | Checks the address and credentials without saving, and reports Shoko's version and whether the plugin is installed. |
 
