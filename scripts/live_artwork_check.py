@@ -267,6 +267,24 @@ class Jellyfin:
         until("the library scan", lambda: (lambda t: t["State"] == "Idle" and (t.get("LastExecutionResult") or {}).get("StartTimeUtc") not in (None, before))(self.task()), 300, 2)
         time.sleep(3)
 
+    def folders(self):
+        return [path for library in call("GET", f"{JELLYFIN}/Library/VirtualFolders", self.auth) for path in library["Locations"]]
+
+    def first_scans(self, name):
+        """Scans until the new library has shows.
+
+        Shokofin sets a new library up after a scan ends. It learns that by polling once a second, so it can miss the
+        scan of an empty library, and then waits until it has been idle for a minute.
+        """
+        for scans in range(1, 5):
+            self.scan()
+            print(f"     [{name}] scan {scans}: folders {self.folders()}, {len(self.items('Series'))} shows", flush=True)
+            if self.items("Episode"):
+                self.scan()  # And one with everything in place.
+                return
+            if scans > 1:
+                wait_idle()
+
     def items(self, kinds):
         query = f"Recursive=true&IncludeItemTypes={kinds}&Fields=ProviderIds,Path,ParentId&SortBy=SortName"
         return call("GET", f"{JELLYFIN}/Items?{query}", self.auth)["Items"]
@@ -329,21 +347,21 @@ def check(name, series, episodes):
 
     jellyfin = Jellyfin(name, structure, "Strict" if name == "strict" else "VFS")
     print(f"     [{name}] Jellyfin {jellyfin.version}, {structure}", flush=True)
-    jellyfin.scan()
-    jellyfin.scan()  # A new library is only registered with Shokofin once its first scan ends.
+    jellyfin.first_scans(name)
     shows = jellyfin.layout()
     for show in shows:
         print(f"     [{name}] show {show['Name']!r} {show['ProviderIds']}")
         for number, season in sorted(show["seasons"].items()):
             print(f"     [{name}]   season {number} {season['Name']!r} {season['ProviderIds']}")
     if not shows:
-        raise Stop("Jellyfin has no shows after two scans")
+        raise Stop("Jellyfin has no shows after four scans")
 
     def show_of(aid):
         return next((s for s in shows if s["ProviderIds"].get("Shoko Series") == str(series[aid])), None)
 
     if name == "tmdb":
         show = shows[0]
+        record("note", name, "the show's label names its first season, not the TMDB show", show["ProviderIds"].get("Custom") == f"shoko://series/t{season_ids[1]}", f"{show['ProviderIds'].get('Custom')}, show {show_id}")
         record("gate", name, "one show with two seasons", len(shows) == 1 and set(show["seasons"]) >= {1, 2}, f"{len(shows)} shows")
         label = {n: s["ProviderIds"].get("Custom") for n, s in show["seasons"].items()}
         record("gate", name, "seasons are labelled with their TMDB season", all(label.get(n) == f"shoko://series/t{season_ids[n]}" for n in (1, 2)), str(label))
@@ -397,18 +415,38 @@ def check(name, series, episodes):
 
     if name == "groups":
         regroup(jellyfin, series, changed, posters[990002])
+    elif name in ("anidb", "tmdb"):
+        # These structures don't follow Shoko's groups, so a regrouping must leave every picture alone.
+        join(series)
+        wait_idle()
+        jellyfin.scan()
+        jellyfin.scan()
+        record("gate", name, "regrouping in Shoko leaves the shows as they were", {s["Id"] for s in jellyfin.layout()} == {s["Id"] for s in shows})
+        for item, width, what in expected:
+            want = changed if width == top_width else width
+            jellyfin.replace(item)
+            ok, now = jellyfin.becomes(item, want, 30)
+            record("gate", name, f"after regrouping and a replace, {what} has its preferred poster", ok, f"{now}, want {want}")
     if name == "strict":
         sidecar(jellyfin, top, changed)
     if name in ("anidb", "groups"):
         preferred_off(name, jellyfin, series)
 
 
+def join(series):
+    """Puts the second anime in the first one's Shoko group, and answers the group."""
+    group = group_of(series[990001])
+    call("PUT", f"{SHOKO}/api/v3/Group/{group}", S, {"SeriesIDs": [series[990002]]})
+    if group_of(series[990002]) != group:
+        raise Stop("Shoko did not move the series")
+    return group
+
+
 def regroup(jellyfin, series, first_width, second_width):
     """Both anime in one Shoko group, as Sonoko's group sync makes: one show, and new items for its seasons."""
     name = "groups"
     old = {s["Id"] for s in jellyfin.items("Series,Season")}
-    group = group_of(series[990001])
-    call("PUT", f"{SHOKO}/api/v3/Group/{group}", S, {"SeriesIDs": [series[990002]]})
+    group = join(series)
     path, group_width = poster("yellow")
     prefer(f"Group/{group}", "Primary", path)
     wait_idle()
