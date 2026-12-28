@@ -1,0 +1,22 @@
+.facts {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  color: var(--inkMuted);
+  font-size: 13px;
+  gap: 6px;
+}
+
+.entry {
+  overflow-wrap: anywhere;
+}
+
+.shared {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+
+  svg {
+    flex: 0 0 auto;
+  }
+}

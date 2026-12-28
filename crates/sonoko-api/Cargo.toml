@@ -21,6 +21,7 @@ sha2.workspace = true
 sonoko-franchise.workspace = true
 sonoko-clients.workspace = true
 sonoko-decision.workspace = true
+sonoko-jellyfin.workspace = true
 sonoko-jobs.workspace = true
 sonoko-library.workspace = true
 sonoko-mirror.workspace = true

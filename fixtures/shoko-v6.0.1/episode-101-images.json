@@ -1,0 +1,20 @@
+{
+  "Posters": [],
+  "Backdrops": [
+    {
+      "ID": 1,
+      "UID": "8d2c51a8-0b7e-4e7f-a8a5-000000000101",
+      "Type": "Backdrop",
+      "Source": "User",
+      "ResourceID": "101.jpg",
+      "ContentType": "image/jpeg",
+      "LanguageCode": null,
+      "Width": 1280,
+      "Height": 720,
+      "Preferred": true
+    }
+  ],
+  "Banners": [],
+  "Logos": [],
+  "Discs": []
+}

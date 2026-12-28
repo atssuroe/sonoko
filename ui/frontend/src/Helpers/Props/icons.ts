@@ -64,12 +64,14 @@ import {
   HeartPulse,
   History,
   House,
+  Image,
   Info,
   Keyboard,
   Languages,
   Laptop,
   LayoutGrid,
   LayoutList,
+  Link2,
   ListChecks,
   ListFilter,
   ListOrdered,
@@ -119,6 +121,9 @@ export const ACTIVITY = Clock;
 export const ADD = Plus;
 export const ALTERNATE_TITLES = Captions;
 export const ADVANCED_SETTINGS = Settings;
+// Sonoko: the Artwork page.
+export const ARTWORK = Image;
+export const SHARED = Link2;
 export const ARROW_LEFT = CircleChevronLeft;
 export const ARROW_RIGHT = CircleChevronRight;
 export const BACKUP = FileArchive;

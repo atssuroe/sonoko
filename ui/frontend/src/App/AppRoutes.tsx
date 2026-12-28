@@ -9,6 +9,7 @@ import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
 import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
+import ArtworkPage from 'Series/Franchise/Artwork/ArtworkPage';
 import SeriesIndex from 'Series/Index/SeriesIndex';
 import CustomFormatSettingsPage from 'Settings/CustomFormats/CustomFormatSettingsPage';
 import DownloadClientSettings from 'Settings/DownloadClients/DownloadClientSettings';
@@ -45,6 +46,12 @@ export function appRouteElements() {
       <Route
         path="/serieseditor"
         element={<Navigate to="/series" replace={true} />}
+      />
+
+      {/* Sonoko: the pictures Jellyfin shows for a franchise. */}
+      <Route
+        path="/series/:titleSlug/:seriesId/artwork"
+        element={<ArtworkPage />}
       />
 
       <Route

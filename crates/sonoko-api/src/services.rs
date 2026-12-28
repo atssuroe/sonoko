@@ -340,7 +340,7 @@ async fn check_jellyfin(
 }
 
 /// Shokofin's library structure setting, by name or number.
-fn structure_name(value: &Value) -> &'static str {
+pub(crate) fn structure_name(value: &Value) -> &'static str {
     match value.as_str().map(str::to_ascii_lowercase).as_deref() {
         Some("shoko_groups") => "Shoko groups",
         Some("anidb_anime") => "AniDB anime",

@@ -130,14 +130,15 @@ def prefer_tmdb(kind, entity_id, path):
     call("POST", f"{SHOKO}/api/v3/Image/Management/CrossReference/Entity/TMDB/{kind}/{entity_id}", S, link)
 
 
-def fill_library():
-    """Five small videos, hashed by Shoko and linked to the made-up episodes. Answers Shoko's IDs."""
-    for aid in (990001, 990002):
+def fill_library(anime=((990001, 3), (990002, 2))):
+    """A small video per episode, hashed by Shoko and linked to the made-up episodes. Answers Shoko's IDs."""
+    videos = sum(count for _, count in anime)
+    for aid, _ in anime:
         call("POST", f"{SHOKO}/api/v3/Series/AniDB/{aid}/Refresh?cacheOnly=true&createSeriesEntry=true&immediate=true", S)
-    series = until("both series in Shoko", lambda: (lambda found: found if len(found) == 2 else None)(
+    series = until("the series in Shoko", lambda: (lambda found: found if len(found) == len(anime) else None)(
         {s["IDs"]["AniDB"]: s["IDs"]["ID"] for s in call("GET", f"{SHOKO}/api/v3/Series?pageSize=20&includeMissing=true", S)["List"]}))
     episodes = {}
-    for aid, count in ((990001, 3), (990002, 2)):
+    for aid, count in anime:
         listed = call("GET", f"{SHOKO}/api/v3/Series/{series[aid]}/Episode?pageSize=20&includeMissing=true", S)["List"]
         for episode in listed:
             episodes[episode["IDs"]["AniDB"]] = episode["IDs"]["ID"]
@@ -146,7 +147,7 @@ def fill_library():
         for number in range(1, count + 1):
             path = os.path.join(folder, f"Sonoko Shiken {aid} - {number:02}.mkv")
             if not os.path.exists(path):
-                size = f"{320 + 16 * number}x{240 if aid == 990001 else 256}"
+                size = f"{320 + 16 * number}x{240 + 16 * (aid - 990001)}"
                 run("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s={size}:d=8:r=10", "-c:v", "libx264", path + ".part.mkv")
                 os.rename(path + ".part.mkv", path)
     for folder in call("GET", f"{SHOKO}/api/v3/ManagedFolder", S):
@@ -160,9 +161,9 @@ def fill_library():
                 name = os.path.basename(location["RelativePath"])
                 if any(h["Type"] == "ED2K" for h in file["Hashes"]):
                     found[name] = file["ID"]
-        return found if len([n for n in found if n.startswith("Sonoko Shiken")]) == 5 else None
+        return found if len([n for n in found if n.startswith("Sonoko Shiken")]) == videos else None
 
-    for name, file_id in until("Shoko to hash the five files", hashed, 300, 3).items():
+    for name, file_id in until("Shoko to hash the files", hashed, 300, 3).items():
         aid, number = int(name.split()[2]), int(name.split(" - ")[1].split(".")[0])
         call("POST", f"{SHOKO}/api/v3/File/{file_id}/Link", S, {"EpisodeIDs": [episodes[aid * 1000 + number]]})
     return series, episodes
@@ -202,7 +203,7 @@ def link_tmdb(series):
 
 
 class Jellyfin:
-    def __init__(self, name, structure, mode):
+    def __init__(self, name, settings, libraries=(("Anime", "tvshows"),)):
         self.dir = os.path.join(WORK, f"jellyfin-{name}")
         plugin = os.path.join(self.dir, "config", "plugins", "Shoko_6.1.1.12")
         os.makedirs(plugin)
@@ -233,12 +234,14 @@ class Jellyfin:
         found = [p for p in call("GET", f"{JELLYFIN}/Plugins", self.auth) if p["Id"].replace("-", "") == SHOKOFIN_ID.replace("-", "")]
         if not found or found[0]["Status"] != "Active":
             raise Stop(f"Shokofin did not load: {found}")
-        self.configure(Url=SHOKO, ApiKey=S["apikey"], DefaultLibraryStructure=structure, DefaultLibraryOperationMode=mode)
+        self.configure(Url=SHOKO, ApiKey=S["apikey"], **settings)
         fetchers = [{"Type": kind, "MetadataFetchers": ["Shoko"], "MetadataFetcherOrder": ["Shoko"],
                      "ImageFetchers": ["Shoko"], "ImageFetcherOrder": ["Shoko"]} for kind in ("Series", "Season", "Episode", "Movie")]
         options = {"LibraryOptions": {"EnableRealtimeMonitor": False, "SaveLocalMetadata": False, "TypeOptions": fetchers}}
         path = urllib.parse.quote(LIBRARY)
-        call("POST", f"{JELLYFIN}/Library/VirtualFolders?name=Anime&collectionType=tvshows&paths={path}&refreshLibrary=false", self.auth, options)
+        for library, kind in libraries:
+            query = f"name={urllib.parse.quote(library)}&collectionType={kind}&paths={path}&refreshLibrary=false"
+            call("POST", f"{JELLYFIN}/Library/VirtualFolders?{query}", self.auth, options)
 
     @staticmethod
     def up(client):
@@ -270,16 +273,21 @@ class Jellyfin:
     def folders(self):
         return [path for library in call("GET", f"{JELLYFIN}/Library/VirtualFolders", self.auth) for path in library["Locations"]]
 
+    def settled(self):
+        """Whether every library Shokofin builds folders for has been switched to them."""
+        mode = call("GET", f"{JELLYFIN}/Plugins/{SHOKOFIN_ID}/Configuration", self.auth)["DefaultLibraryOperationMode"]
+        return mode != "VFS" or all("/Shokofin/" in folder for folder in self.folders())
+
     def first_scans(self, name):
         """Scans until the new library has shows.
 
         Shokofin sets a new library up after a scan ends. It learns that by polling once a second, so it can miss the
         scan of an empty library, and then waits until it has been idle for a minute.
         """
-        for scans in range(1, 5):
+        for scans in range(1, 6):
             self.scan()
             print(f"     [{name}] scan {scans}: folders {self.folders()}, {len(self.items('Series'))} shows", flush=True)
-            if self.items("Episode"):
+            if self.items("Episode") and self.settled():
                 self.scan()  # And one with everything in place.
                 return
             if scans > 1:
@@ -345,7 +353,7 @@ def check(name, series, episodes):
     still = picture("orange", 1282, 720)
     prefer(f"Episode/{episodes[990001001]}", "Backdrop", still)
 
-    jellyfin = Jellyfin(name, structure, "Strict" if name == "strict" else "VFS")
+    jellyfin = Jellyfin(name, {"DefaultLibraryStructure": structure, "DefaultLibraryOperationMode": "Strict" if name == "strict" else "VFS"})
     print(f"     [{name}] Jellyfin {jellyfin.version}, {structure}", flush=True)
     jellyfin.first_scans(name)
     shows = jellyfin.layout()
@@ -354,7 +362,7 @@ def check(name, series, episodes):
         for number, season in sorted(show["seasons"].items()):
             print(f"     [{name}]   season {number} {season['Name']!r} {season['ProviderIds']}")
     if not shows:
-        raise Stop("Jellyfin has no shows after four scans")
+        raise Stop("Jellyfin has no shows after five scans")
 
     def show_of(aid):
         return next((s for s in shows if s["ProviderIds"].get("Shoko Series") == str(series[aid])), None)

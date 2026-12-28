@@ -1,0 +1,71 @@
+.item {
+  margin-top: 28px;
+}
+
+.itemTitle {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 20px;
+  gap: 4px 12px;
+}
+
+.muted {
+  color: var(--helpTextColor);
+  font-weight: normal;
+  font-size: 13px;
+}
+
+/* Wide pictures scroll inside their row on a narrow screen, not the page. */
+.pictures {
+  --artworkHeight: 180px;
+
+  display: flex;
+  align-items: flex-start;
+  overflow-x: auto;
+  margin-top: 14px;
+  padding-bottom: 30px;
+  gap: 16px;
+}
+
+.seasons {
+  display: grid;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 16px 24px;
+}
+
+.season {
+  --artworkHeight: 135px;
+
+  display: flex;
+  min-width: 0;
+  gap: 14px;
+}
+
+.seasonInfo {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+}
+
+.seasonTitle {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  color: var(--ink);
+  font-weight: 600;
+  gap: 2px 10px;
+}
+
+.missing {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--inkMuted);
+}

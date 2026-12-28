@@ -5,12 +5,13 @@
 //! opens the app's pages, `initialize.json` (which hands the page the key) and poster images, as in Sonarr's forms
 //! authentication.
 
+use std::net::IpAddr;
 use std::path::{Path as FsPath, PathBuf};
 
 use axum::Form;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use rust_embed::RustEmbed;
 use serde::Deserialize;
@@ -275,14 +276,17 @@ pub async fn shell(State(state): State<AppState>, request: Request) -> Response 
 
 // ── Posters ─────────────────────────────────────────────────────────────────
 
+/// Whether a request for a picture carries a session, or the API key in its query (browsers can't add headers to one).
+pub(crate) async fn may_load_images(state: &AppState, query: Option<&str>, headers: &HeaderMap, peer: Option<IpAddr>) -> bool {
+    let by_key =
+        query.is_some_and(|query| query.split('&').filter_map(|pair| pair.strip_prefix("apikey=")).any(|key| state.api_key.matches(key)));
+    by_key || crate::auth::has_session(state, headers, peer).await
+}
+
 /// `GET /MediaCover/anime/{aid}/{file}`: an anime's poster from Shoko, kept on disk after the first fetch. Sonarr's
 /// UI asks for sized copies (`poster-250.jpg`); every size is the same image here.
 pub async fn poster(State(state): State<AppState>, Path((aid, _file)): Path<(i64, String)>, request: Request) -> Response {
-    let by_key = request
-        .uri()
-        .query()
-        .is_some_and(|query| query.split('&').filter_map(|pair| pair.strip_prefix("apikey=")).any(|key| state.api_key.matches(key)));
-    if !by_key && !crate::auth::has_session(&state, request.headers(), crate::auth::peer(&request)).await {
+    if !may_load_images(&state, request.uri().query(), request.headers(), crate::auth::peer(&request)).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let cached = state.media_dir.join("anime").join(format!("{aid}.img"));

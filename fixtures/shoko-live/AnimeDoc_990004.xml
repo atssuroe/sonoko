@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for Sonoko's live Shoko tests, in the form of AniDB's HTTP API; not real AniDB data. -->
+<anime id="990004" restricted="false">
+  <type>Movie</type>
+  <episodecount>1</episodecount>
+  <startdate>2025-07-01</startdate>
+  <enddate>2025-07-01</enddate>
+  <titles>
+    <title xml:lang="x-jat" type="main">Sonoko Shiken Gekijouban</title>
+    <title xml:lang="en" type="official">Sonoko Test the Movie</title>
+  </titles>
+  <relatedanime>
+    <anime id="990002" type="Prequel">Sonoko Shiken</anime>
+  </relatedanime>
+  <description>A made-up anime for testing Sonoko.</description>
+  <episodes>
+    <episode id="990004001" update="2026-12-01"><epno type="1">1</epno><length>90</length><airdate>2025-07-01</airdate><title xml:lang="en">Complete Movie</title></episode>
+  </episodes>
+</anime>

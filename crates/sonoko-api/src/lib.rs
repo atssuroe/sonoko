@@ -8,6 +8,7 @@
 
 mod activity;
 mod app;
+mod artwork;
 pub mod auth;
 mod calendar;
 mod catchup;
@@ -200,6 +201,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/system/services/check", post(services::check))
         .route("/api/v3/jellyfin/test", post(jellyfin::test))
         .route("/api/v3/series/{id}/jellyfin", get(jellyfin::franchise_view))
+        .route("/api/v3/series/{id}/artwork", get(artwork::franchise))
         .route("/api/v3/ws", get(events::socket))
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))
@@ -338,6 +340,7 @@ pub fn router(state: AppState) -> Router {
         .route("/initialize.json", get(ui::initialize))
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
         .route("/MediaCover/animeschedule/{*path}", get(schedule::poster))
+        .route("/MediaCover/jellyfin/{item}/{kind}/{index}", get(artwork::image))
         .route("/backup/{kind}/{file}", get(jobs::download_backup))
         .route("/plugin/repository.json", get(plugin::repository))
         .route("/plugin/{file}", get(plugin::download))

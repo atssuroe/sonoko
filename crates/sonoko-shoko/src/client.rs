@@ -259,6 +259,44 @@ impl ShokoClient {
         self.get("api/v3/Series", &query).await
     }
 
+    /// `GET /api/v3/Series/{id}`: one Shoko series, with the group directly holding it.
+    pub async fn series(&self, series_id: i64) -> Result<Option<crate::models::ShokoSeries>, ShokoError> {
+        self.get_optional(&format!("api/v3/Series/{series_id}"), &[]).await
+    }
+
+    /// `GET /api/v3/Group/{id}`: one group.
+    pub async fn group(&self, group_id: i64) -> Result<Option<crate::models::ShokoGroup>, ShokoError> {
+        self.get_optional(&format!("api/v3/Group/{group_id}"), &[]).await
+    }
+
+    /// `GET /api/v3/Series/{id}/TMDB/Season`: the TMDB seasons a series' episodes are linked to.
+    pub async fn series_tmdb_seasons(&self, series_id: i64) -> Result<Vec<crate::models::TmdbSeason>, ShokoError> {
+        Ok(self.get_optional(&format!("api/v3/Series/{series_id}/TMDB/Season"), &[]).await?.unwrap_or_default())
+    }
+
+    /// `GET /api/v3/Series/{id}/TMDB/Movie`: the TMDB films a series' episodes are linked to.
+    pub async fn series_tmdb_movies(&self, series_id: i64) -> Result<Vec<crate::models::TmdbMovie>, ShokoError> {
+        Ok(self.get_optional(&format!("api/v3/Series/{series_id}/TMDB/Movie"), &[]).await?.unwrap_or_default())
+    }
+
+    /// `GET /api/v3/TMDB/Season/{id}`: a TMDB season (`id`: a number, or an alternate ordering's hexadecimal ID).
+    pub async fn tmdb_season(&self, season_id: &str) -> Result<Option<crate::models::TmdbSeason>, ShokoError> {
+        if season_id.is_empty() || !season_id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        self.get_optional(&format!("api/v3/TMDB/Season/{season_id}"), &[]).await
+    }
+
+    /// `GET /api/v3/TMDB/Movie/{id}`: a TMDB film.
+    pub async fn tmdb_movie(&self, movie_id: i64) -> Result<Option<crate::models::TmdbMovie>, ShokoError> {
+        self.get_optional(&format!("api/v3/TMDB/Movie/{movie_id}"), &[]).await
+    }
+
+    /// `GET /api/v3/Episode/{id}/Images`: an episode's own images by type.
+    pub async fn episode_images(&self, episode_id: i64) -> Result<Option<crate::models::ShokoImages>, ShokoError> {
+        self.get_optional(&format!("api/v3/Episode/{episode_id}/Images"), &[]).await
+    }
+
     /// `GET /api/v3/Group`: one page (from 1) of every group, subgroups and empty ones included.
     pub async fn groups_page(&self, page: u32, page_size: u32) -> Result<ListResult<crate::models::ShokoGroup>, ShokoError> {
         let query = [

@@ -26,6 +26,32 @@ fn signalr_event(name: &str) -> ShokoEvent {
     ShokoEvent::parse(message["target"].as_str().unwrap(), &arguments)
 }
 
+#[tokio::test]
+async fn reads_the_tmdb_links_and_images_artwork_needs() {
+    let server = MockServer::start().await;
+    for (route, name) in [
+        ("/api/v3/TMDB/Season/44001", "tmdb-season-44001.json"),
+        ("/api/v3/Series/11/TMDB/Season", "series-11-tmdb-season.json"),
+        ("/api/v3/TMDB/Movie/5500", "tmdb-movie-5500.json"),
+        ("/api/v3/Series/13/TMDB/Movie", "series-13-tmdb-movie.json"),
+        ("/api/v3/Episode/101/Images", "episode-101-images.json"),
+    ] {
+        let answer = ResponseTemplate::new(200).set_body_json(json(name));
+        Mock::given(method("GET")).and(path(route)).and(header("apikey", "key")).respond_with(answer).mount(&server).await;
+    }
+    let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+    let season = TmdbSeason { id: "44001".into(), show_id: 4400 };
+    assert_eq!(shoko.tmdb_season("44001").await.unwrap(), Some(season.clone()));
+    assert_eq!(shoko.tmdb_season("../Show/1").await.unwrap(), None, "not an ID: not asked");
+    assert_eq!(shoko.series_tmdb_seasons(11).await.unwrap(), [season, TmdbSeason { id: "44002".into(), show_id: 4400 }]);
+    assert_eq!(shoko.tmdb_movie(5500).await.unwrap(), Some(TmdbMovie { id: 5500, collection_id: None }));
+    assert_eq!(shoko.series_tmdb_movies(13).await.unwrap(), [TmdbMovie { id: 5500, collection_id: Some(5600) }]);
+    let images = shoko.episode_images(101).await.unwrap().unwrap();
+    assert!(images.posters.is_empty() && images.backdrops[0].preferred);
+    assert!(shoko.series_tmdb_seasons(99).await.unwrap().is_empty(), "a series Shoko doesn't have");
+    assert!(shoko.episode_images(99).await.unwrap().is_none());
+}
+
 #[test]
 fn decodes_every_rest_fixture() {
     let version: ComponentVersionSet = serde_json::from_str(&fixture("init-version.json")).unwrap();

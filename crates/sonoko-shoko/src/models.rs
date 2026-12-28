@@ -436,6 +436,25 @@ pub struct ShokoGroupIds {
     pub top_level_group: i64,
 }
 
+/// A TMDB season, as Shoko keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TmdbSeason {
+    /// A number, or 24 hexadecimal digits for a season of an alternate ordering.
+    #[serde(rename = "ID")]
+    pub id: String,
+    #[serde(rename = "ShowID")]
+    pub show_id: i64,
+}
+
+/// A TMDB film, as Shoko keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TmdbMovie {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(rename = "CollectionID", default)]
+    pub collection_id: Option<i64>,
+}
+
 /// What a group create or update sets. `None` leaves a detail as it is (on create: Shoko's automatic name and
 /// description, top level).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

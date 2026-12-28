@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useNavigate } from 'react-router';
 import CommandNames from 'Commands/CommandNames';
 import { useCommands, useExecuteCommand } from 'Commands/useCommands';
 import Alert from 'Components/Alert';
@@ -102,6 +103,7 @@ interface SeriesDetailsProps {
 
 function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   const executeCommand = useExecuteCommand();
+  const navigate = useNavigate();
 
   const series = useSingleSeries(seriesId);
   const { data: detail } = useApiQuery<Series>({ path: `/series/${seriesId}` });
@@ -225,6 +227,13 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
   const handleJellyfinViewPress = useCallback(() => {
     setIsJellyfinViewOpen(true);
   }, []);
+
+  // Sonoko: the Artwork page.
+  const handleArtworkPress = useCallback(() => {
+    if (series) {
+      navigate(`${getSeriesPath(series)}/artwork`);
+    }
+  }, [navigate, series]);
 
   const handleJellyfinViewClose = useCallback(() => {
     setIsJellyfinViewOpen(false);
@@ -479,6 +488,19 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
               iconName={icons.INFO}
               title={translate('JellyfinViewTooltip')}
               onPress={handleJellyfinViewPress}
+            />
+          ) : null}
+
+          {/* Sonoko: the Artwork page. */}
+          {hasJellyfin ? (
+            <ToolbarItem
+              id="artwork"
+              priority={1}
+              groupId="left-a"
+              label={translate('Artwork')}
+              iconName={icons.ARTWORK}
+              title={translate('ArtworkTooltip')}
+              onPress={handleArtworkPress}
             />
           ) : null}
 

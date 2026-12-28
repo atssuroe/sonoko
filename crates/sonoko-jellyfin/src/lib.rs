@@ -1,0 +1,360 @@
+//! Jellyfin's API, and the Shokofin plugin's inside it. Reads only.
+//!
+//! Requests carry the key in Jellyfin's `Authorization` header, never in the URL, and errors never carry the URL. Field
+//! names are matched whatever their case. Shapes: Jellyfin 12.4's and Shokofin 6.1.1's source, checked against both by
+//! `scripts/live_artwork_check.py`.
+
+use std::time::Duration;
+
+use reqwest::StatusCode;
+use serde_json::Value;
+
+/// Shokofin's plugin ID (`Shokofin/Plugin.cs`).
+pub const SHOKOFIN_ID: &str = "5216ccbf-d24a-4eb3-8a7e-7da4230b7052";
+
+#[derive(Debug, thiserror::Error)]
+pub enum JellyfinError {
+    #[error("Jellyfin refused the API key (HTTP {0})")]
+    Unauthorized(u16),
+    #[error("{route} answered HTTP {status}")]
+    Status { status: u16, route: String },
+    #[error("Jellyfin did not answer: {0}")]
+    Transport(String),
+    #[error("{route} answered something unexpected")]
+    Decode { route: String },
+    #[error("Jellyfin gave an item ID that isn't one: {0}")]
+    BadId(String),
+}
+
+impl JellyfinError {
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Self::Unauthorized(status) | Self::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct JellyfinClient {
+    http: reqwest::Client,
+    base: url::Url,
+    key: String,
+}
+
+impl JellyfinClient {
+    pub fn new(base: &str, key: &str) -> Result<Self, String> {
+        let mut base: url::Url = base.trim().parse().map_err(|_| format!("{base} is not a URL"))?;
+        if !matches!(base.scheme(), "http" | "https") {
+            return Err("Jellyfin's URL must start with http:// or https://".into());
+        }
+        if !base.path().ends_with('/') {
+            let path = format!("{}/", base.path());
+            base.set_path(&path);
+        }
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self { http, base, key: key.to_string() })
+    }
+
+    async fn get(&self, route: &str) -> Result<Value, JellyfinError> {
+        self.get_within(route, Duration::from_secs(10)).await
+    }
+
+    async fn get_within(&self, route: &str, timeout: Duration) -> Result<Value, JellyfinError> {
+        let url = self.base.join(route).map_err(|_| JellyfinError::Decode { route: route.into() })?;
+        let response = self
+            .http
+            .get(url)
+            .header("Authorization", format!("MediaBrowser Token=\"{}\"", self.key))
+            .header("Accept", "application/json")
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(JellyfinError::Unauthorized(status.as_u16()));
+        }
+        if !status.is_success() {
+            return Err(JellyfinError::Status { status: status.as_u16(), route: route.split('?').next().unwrap_or(route).into() });
+        }
+        let text = response.text().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;
+        serde_json::from_str(&text).map_err(|_| JellyfinError::Decode { route: route.into() })
+    }
+
+    /// `GET /System/Info`: the server's name and version.
+    pub async fn system_info(&self) -> Result<(String, String), JellyfinError> {
+        let info = self.get("System/Info").await?;
+        let text = |name: &str| field(&info, name).and_then(Value::as_str).unwrap_or_default().to_string();
+        Ok((text("ServerName"), text("Version")))
+    }
+
+    /// `GET /Plugins`: Shokofin's entry (`Name`, `Version`, `Status`), if installed.
+    pub async fn shokofin_plugin(&self) -> Result<Option<Value>, JellyfinError> {
+        let plugins = self.get("Plugins").await?;
+        let wanted = SHOKOFIN_ID.replace('-', "");
+        Ok(plugins
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|plugin| field(plugin, "Id").and_then(Value::as_str).is_some_and(|id| id.replace('-', "").eq_ignore_ascii_case(&wanted)))
+            .cloned())
+    }
+
+    /// `GET /Plugins/{id}/Configuration`: Shokofin's settings.
+    pub async fn shokofin_configuration(&self) -> Result<Value, JellyfinError> {
+        self.get(&format!("Plugins/{SHOKOFIN_ID}/Configuration")).await
+    }
+
+    /// `GET /Shokofin/SignalR/Status`: Shokofin's live link to Shoko (`IsUsable`, `IsActive`, `State`).
+    pub async fn shokofin_signalr(&self) -> Result<Value, JellyfinError> {
+        self.get("Shokofin/SignalR/Status").await
+    }
+
+    /// `GET /Shokofin/Host/Version`: the Shoko version Shokofin reaches (HTTP 502 when it can't reach Shoko).
+    pub async fn shokofin_shoko_version(&self) -> Result<Option<String>, JellyfinError> {
+        let version = self.get("Shokofin/Host/Version").await?;
+        Ok(field(&version, "Version").and_then(Value::as_str).map(str::to_string))
+    }
+
+    /// `GET /ScheduledTasks`: the library scan's progress (0 to 100) when one is running.
+    pub async fn library_scan(&self) -> Result<Option<f64>, JellyfinError> {
+        let tasks = self.get("ScheduledTasks?isHidden=false").await?;
+        Ok(tasks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|task| field(task, "Key").and_then(Value::as_str) == Some("RefreshLibrary"))
+            .filter(|task| field(task, "State").and_then(Value::as_str) == Some("Running"))
+            .map(|task| field(task, "CurrentProgressPercentage").and_then(Value::as_f64).unwrap_or(0.0)))
+    }
+}
+
+impl JellyfinClient {
+    /// Jellyfin's address, for links to its web client.
+    pub fn web_url(&self, item_id: &str) -> String {
+        format!("{}web/#/details?id={item_id}", self.base)
+    }
+
+    /// `GET /Items` (shows only, every library): each show's `Id`, `Name` and `ProviderIds`.
+    pub async fn shows(&self) -> Result<Vec<Value>, JellyfinError> {
+        let page =
+            self.get("Items?Recursive=true&IncludeItemTypes=Series&Fields=ProviderIds&EnableImages=false&EnableUserData=false").await?;
+        Ok(items(&page))
+    }
+
+    /// `GET /Users`: an administrator's ID (else any user's), for calls that answer per user. `None` without users.
+    pub async fn some_user(&self) -> Result<Option<String>, JellyfinError> {
+        let users = self.get("Users").await?;
+        let list = users.as_array().cloned().unwrap_or_default();
+        let admin = |user: &&Value| {
+            field(user, "Policy").and_then(|policy| field(policy, "IsAdministrator")).and_then(Value::as_bool) == Some(true)
+        };
+        Ok(list.iter().find(admin).or(list.first()).and_then(|user| field(user, "Id")).and_then(Value::as_str).map(str::to_string))
+    }
+
+    /// `GET /Shows/{id}/Seasons`: a show's seasons, as clients ask for them (with a user, each has its `ChildCount`).
+    pub async fn seasons(&self, show_id: &str, user: Option<&str>) -> Result<Vec<Value>, JellyfinError> {
+        let mut route = format!("Shows/{}/Seasons?Fields=ChildCount&EnableImages=false", safe_id(show_id)?);
+        if let Some(user) = user {
+            route.push_str(&format!("&userId={}", safe_id(user)?));
+        }
+        let page = self.get(&route).await?;
+        Ok(items(&page))
+    }
+
+    /// `GET /Shows/{id}/Episodes?seasonId=`: one season's episodes, as Jellyfin's web client asks for them. Jellyfin
+    /// finds these by the season's folder, and a show's whole list by the show's key on each episode, so the two can
+    /// disagree.
+    pub async fn season_episodes(&self, show_id: &str, season_id: &str) -> Result<Vec<Value>, JellyfinError> {
+        let route = format!("Shows/{}/Episodes?seasonId={}&{EPISODE_FIELDS}", safe_id(show_id)?, safe_id(season_id)?);
+        let page = self.get(&route).await?;
+        Ok(items(&page))
+    }
+
+    /// `GET /Shows/{id}/Episodes`: every episode of a show in one list, as clients ask for them.
+    pub async fn episodes(&self, show_id: &str) -> Result<Vec<Value>, JellyfinError> {
+        let page = self.get(&format!("Shows/{}/Episodes?{EPISODE_FIELDS}", safe_id(show_id)?)).await?;
+        Ok(items(&page))
+    }
+}
+
+/// A library, as far as artwork needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JellyfinLibrary {
+    pub id: String,
+    pub name: String,
+    /// Shokofin supplies its metadata (for any type of item), which is how Shokofin itself tells its libraries.
+    pub shokofin: bool,
+}
+
+/// An image Jellyfin keeps for an item.
+#[derive(Debug, Clone)]
+pub struct JellyfinImage {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+}
+
+/// The kinds of image an item can have, by their name in Jellyfin's routes.
+pub const IMAGE_KINDS: [&str; 7] = ["Primary", "Backdrop", "Logo", "Banner", "Thumb", "Art", "Disc"];
+
+/// How many items one page of a library asks for.
+const PAGE: usize = 1000;
+
+impl JellyfinClient {
+    /// `GET /Library/VirtualFolders`: the libraries.
+    pub async fn libraries(&self) -> Result<Vec<JellyfinLibrary>, JellyfinError> {
+        let folders = self.get("Library/VirtualFolders").await?;
+        let text = |folder: &Value, name: &str| field(folder, name).and_then(Value::as_str).unwrap_or_default().to_string();
+        Ok(folders
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|folder| {
+                let types = field(folder, "LibraryOptions").and_then(|options| field(options, "TypeOptions")).and_then(Value::as_array);
+                let shokofin = types.into_iter().flatten().any(|options| {
+                    let fetchers = field(options, "MetadataFetchers").and_then(Value::as_array);
+                    fetchers.into_iter().flatten().any(|fetcher| fetcher.as_str() == Some("Shoko"))
+                });
+                JellyfinLibrary { id: text(folder, "ItemId"), name: text(folder, "Name"), shokofin }
+            })
+            .collect())
+    }
+
+    /// `GET /Items`: every show, season and film of a library, with their provider IDs and image tags.
+    pub async fn library_items(&self, library_id: &str) -> Result<Vec<Value>, JellyfinError> {
+        // Films in a collection would otherwise be answered as the collection.
+        self.all(&format!("IncludeItemTypes=Series,Season,Movie&CollapseBoxSetItems=false&ParentId={}", safe_id(library_id)?)).await
+    }
+
+    /// `GET /Items`: every collection.
+    pub async fn collections(&self) -> Result<Vec<Value>, JellyfinError> {
+        self.all("IncludeItemTypes=BoxSet").await
+    }
+
+    /// `GET /Shows/{id}/Episodes`: a show's episodes with their provider IDs (`Shoko Series`: the anime each is from).
+    pub async fn episode_labels(&self, show_id: &str) -> Result<Vec<Value>, JellyfinError> {
+        let page =
+            self.get(&format!("Shows/{}/Episodes?Fields=ProviderIds&EnableImages=false&EnableUserData=false", safe_id(show_id)?)).await?;
+        Ok(items(&page))
+    }
+
+    async fn all(&self, query: &str) -> Result<Vec<Value>, JellyfinError> {
+        let mut found: Vec<Value> = Vec::new();
+        loop {
+            let route = format!(
+                "Items?Recursive=true&{query}&Fields=ProviderIds&EnableUserData=false&SortBy=SortName&StartIndex={}&Limit={PAGE}",
+                found.len()
+            );
+            let page = self.get_within(&route, Duration::from_secs(60)).await?;
+            let listed = items(&page);
+            let count = listed.len();
+            found.extend(listed);
+            let total = field(&page, "TotalRecordCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if count == 0 || count < PAGE && found.len() >= total {
+                return Ok(found);
+            }
+        }
+    }
+
+    /// `GET /Items/{id}/Images/{kind}`: an image, scaled down to a width. `None` when the item has none.
+    pub async fn image(
+        &self,
+        item_id: &str,
+        kind: &str,
+        index: u32,
+        max_width: Option<u32>,
+    ) -> Result<Option<JellyfinImage>, JellyfinError> {
+        let kind = IMAGE_KINDS
+            .into_iter()
+            .find(|known| known.eq_ignore_ascii_case(kind))
+            .ok_or_else(|| JellyfinError::BadId(kind.chars().take(40).collect()))?;
+        let route = format!("Items/{}/Images/{kind}", safe_id(item_id)?);
+        let mut url = self.base.join(&route).map_err(|_| JellyfinError::Decode { route: route.clone() })?;
+        // Only backdrops have more than one.
+        if kind == "Backdrop" {
+            url.query_pairs_mut().append_pair("imageIndex", &index.to_string());
+        }
+        if let Some(width) = max_width {
+            url.query_pairs_mut().append_pair("maxWidth", &width.to_string());
+        }
+        let transport = |error: reqwest::Error| JellyfinError::Transport(error.without_url().to_string());
+        let response = self
+            .http
+            .get(url)
+            .header("Authorization", format!("MediaBrowser Token=\"{}\"", self.key))
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = response.status();
+        if status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(JellyfinError::Unauthorized(status.as_u16()));
+        }
+        if !status.is_success() {
+            return Err(JellyfinError::Status { status: status.as_u16(), route });
+        }
+        let content_type = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok());
+        let content_type = content_type.unwrap_or("image/jpeg").to_string();
+        Ok(Some(JellyfinImage { bytes: response.bytes().await.map_err(transport)?.to_vec(), content_type }))
+    }
+}
+
+/// Episodes come with their primary image's tag and shape, and the show's poster tag, so their pictures can be told
+/// from the show's poster.
+const EPISODE_FIELDS: &str =
+    "Fields=PrimaryImageAspectRatio&EnableImages=true&EnableImageTypes=Primary&ImageTypeLimit=1&EnableUserData=false";
+
+/// What an episode's own picture is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EpisodeImage {
+    None,
+    /// The very file the show's poster is (the same image tag).
+    ShowPoster,
+    /// Taller than wide: a poster, not a still.
+    PosterShaped,
+    Still,
+}
+
+pub fn episode_image(episode: &Value) -> EpisodeImage {
+    let tag = field(episode, "ImageTags").and_then(|tags| field(tags, "Primary")).and_then(Value::as_str);
+    let Some(tag) = tag.filter(|tag| !tag.is_empty()) else { return EpisodeImage::None };
+    if field(episode, "SeriesPrimaryImageTag").and_then(Value::as_str) == Some(tag) {
+        return EpisodeImage::ShowPoster;
+    }
+    match field(episode, "PrimaryImageAspectRatio").and_then(Value::as_f64) {
+        Some(ratio) if ratio < 1.0 => EpisodeImage::PosterShaped,
+        _ => EpisodeImage::Still,
+    }
+}
+
+fn items(page: &Value) -> Vec<Value> {
+    field(page, "Items").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// A Jellyfin item ID (hexadecimal, maybe with dashes), so it is safe in a path.
+fn safe_id(id: &str) -> Result<&str, JellyfinError> {
+    if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        Ok(id)
+    } else {
+        Err(JellyfinError::BadId(id.chars().take(40).collect()))
+    }
+}
+
+/// A JSON object's field, whatever the case of its name (Jellyfin answers in PascalCase, some proxies don't).
+pub fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
+    value.as_object()?.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value)
+}
+
+/// Whether Shokofin's live link to Shoko is up.
+pub fn link_connected(status: &Value) -> bool {
+    field(status, "IsActive").and_then(Value::as_bool).unwrap_or(false)
+        || field(status, "State").and_then(Value::as_str) == Some("Connected")
+}

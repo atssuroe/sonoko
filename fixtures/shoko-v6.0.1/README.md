@@ -19,6 +19,9 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `series-anidb-9004-relations.json` | `GET /api/v3/Series/AniDB/9004/Relations` |
 | `series-anidb-9004-episode.json` | `GET /api/v3/Series/AniDB/9004/Episode?pageSize=0&include...=True` |
 | `series-anidb-search.json` | `GET /api/v3/Series/AniDB/Search?query=hoshizora&fuzzy=True&includeTitles=True&searchById=True&pageSize=25&page=1`: a cached anime, then a title-dump-only one (`Type` `Unknown`, no dates) |
+| `tmdb-season-44001.json`, `tmdb-movie-5500.json` | `GET /api/v3/TMDB/Season/44001`, `GET /api/v3/TMDB/Movie/5500` (a film in no collection) |
+| `series-11-tmdb-season.json`, `series-13-tmdb-movie.json` | `GET /api/v3/Series/11/TMDB/Season`, `GET /api/v3/Series/13/TMDB/Movie` |
+| `episode-101-images.json` | `GET /api/v3/Episode/101/Images`: a still (a backdrop), no poster |
 | `plugin-status.json` | `GET /api/plugin/sonoko/v1/status` (companion plugin, camelCase) |
 | `plugin-fetch.json` | `POST /api/plugin/sonoko/v1/fetch?aid=9005` (202) |
 | `signalr-*.json` | Aggregate hub messages: `{target, arguments}` as the client receives them |

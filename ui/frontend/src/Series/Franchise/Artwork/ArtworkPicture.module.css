@@ -1,0 +1,59 @@
+/* Sonoko: a picture on the Artwork page. Pictures in a row share a height, so each keeps its own shape. */
+.figure {
+  flex: 0 0 auto;
+  margin: 0;
+  height: var(--artworkHeight, 180px);
+}
+
+.picture,
+.empty {
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+
+.picture {
+  display: block;
+  background-color: var(--paperWarm);
+  object-fit: contain;
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--borderColor);
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.caption {
+  margin-top: 6px;
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.primary {
+  aspect-ratio: 2 / 3;
+}
+
+.backdrop,
+.thumb,
+.art {
+  aspect-ratio: 16 / 9;
+}
+
+/* The wide ones are lower, or they would push the rest out of the row. */
+.logo {
+  height: calc(var(--artworkHeight, 180px) / 2);
+  aspect-ratio: 5 / 2;
+}
+
+.banner {
+  height: calc(var(--artworkHeight, 180px) / 2.5);
+  aspect-ratio: 27 / 5;
+}
+
+.disc {
+  aspect-ratio: 1;
+}

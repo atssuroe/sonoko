@@ -1,0 +1,23 @@
+{
+  "ID": 5500,
+  "CollectionID": null,
+  "ImdbMovieID": null,
+  "Title": "Hoshizora Relay the Movie",
+  "Overview": "",
+  "OriginalLanguage": "ja",
+  "IsRestricted": false,
+  "IsVideo": false,
+  "UserRating": {
+    "Value": 7.1,
+    "MaxValue": 10,
+    "Votes": 12,
+    "Source": "TMDB"
+  },
+  "Runtime": "01:40:00",
+  "Genres": [
+    "Animation"
+  ],
+  "ReleasedAt": "2026-07-01",
+  "CreatedAt": "2026-12-01T00:00:00Z",
+  "LastUpdatedAt": "2026-12-01T00:00:00Z"
+}
