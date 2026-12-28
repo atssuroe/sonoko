@@ -445,7 +445,7 @@ The most useful settings are below. [docs/features.md](docs/features.md) explain
 | Settings > General | **Import from Sonarr** | Copy your Sonarr settings in one step. |
 | Settings > General | **AnimeSchedule.net** | The token for Add New's seasonal anime and the calendar's dub dates, and where subbed episode times come from. |
 | Settings > Connect | **Notifications** | Webhook or Discord. |
-| Settings > Connect | **Jellyfin** | Lets System > Status show Jellyfin's and Shokofin's state, including whether new files reach Jellyfin without library scans. |
+| Settings > Connect | **Jellyfin** | Lets System > Status show Jellyfin's and Shokofin's state, including whether new files reach Jellyfin without library scans, and adds an **Artwork** page to each franchise: the pictures Jellyfin shows, and where each comes from. |
 | Settings > Shoko | **Shoko Groups** | Off by default. Which leads: franchises, Shoko's groups, or franchises for new series and Shoko afterwards. |
 | System > Tasks | **Enabled** | Switch scheduled jobs on or off: Missing Episode Search (off at first), RSS Sync, Re-search Deleted Episodes, Backup, Check Library Files and Sync Shoko Groups. |
 

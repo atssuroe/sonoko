@@ -596,7 +596,7 @@ fresh Shoko against a stateful stand-in, then checks that a second sync writes n
 `GET /api/v3/system/services` serves the last check (checking first if none has run) and `POST .../check` checks now.
 Services are checked concurrently, each within 20 seconds.
 
-`jellyfin.rs` talks to Jellyfin with the key in `Authorization: MediaBrowser Token="..."`, never in the URL, and drops
+The adapter crate `sonoko-jellyfin` talks to Jellyfin with the key in `Authorization: MediaBrowser Token="..."`, never in the URL, and drops
 URLs from transport errors. It reads `System/Info`, `ScheduledTasks` (`RefreshLibrary` running), `Plugins` (Shokofin
 by its plugin ID `5216ccbf-…`, compared without dashes, as Jellyfin writes IDs that way),
 `Plugins/{id}/Configuration` (`SignalR_AutoConnectEnabled`, `SignalR_FileEvents`, `DefaultLibraryStructure`), and
@@ -610,8 +610,8 @@ The franchise page's Jellyfin view (`GET /api/v3/series/{id}/jellyfin`, `jellyfi
 (`/Items?IncludeItemTypes=Series&Fields=ProviderIds`) and keeps those whose `Shoko Series` is one of the franchise's
 Shoko series, or whose `Shoko Group` is the group Shoko Group sync linked the franchise to. For each, it reads
 `/Shows/{id}/Seasons` (with `ChildCount`) and `/Shows/{id}/Episodes`, the calls apps make, and counts episodes per
-season by `SeasonId`, per `ParentIndexNumber`, and `LocationType: Virtual` (missing) apart. Shokofin's seasons carry no
-Shoko IDs, so seasons are not mapped back to entries; they are named after them. The UI shows the button only when the
+season by `SeasonId`, per `ParentIndexNumber`, and `LocationType: Virtual` (missing) apart. This view
+doesn't map seasons back to entries; the Artwork page does, by the IDs Shokofin 6.1.1 puts on them. The UI shows the button only when the
 `jellyfin` section has a URL and a stored key (`apiKey` reads back as `********`).
 
 The view also reads each season's own list (`/Shows/{id}/Episodes?seasonId=`) and compares it with the show's whole
@@ -631,3 +631,22 @@ file), poster-shaped when `PrimaryImageAspectRatio` is under 1, a still otherwis
 episodes are counted. Poster-shaped pictures count as a problem only in seasons of more than one episode: Shokofin
 gives a movie's one episode the movie's poster. Apps such as Moonfin can also be set to show the show's art for every
 episode; that setting isn't visible to Jellyfin.
+
+The Artwork page (`GET /api/v3/series/{id}/artwork`, `artwork.rs`; design in `docs/artwork.md`) reads every show, season
+and film of the libraries whose metadata downloaders name Shokofin (`Shoko`), and every collection, a thousand at a
+time. `CollapseBoxSetItems=false` matters: without it Jellyfin answers items in a collection as the collection. Which
+entry supplies each item's pictures is worked out by `sonoko_decision::artwork` (pure), from Shokofin's labels and a
+few answers from Shoko (a TMDB season's show, a film's collection, a group's main series, whether a film's episode has
+a poster). An answer that is missing leaves the entry unknown; it is never guessed. Two things the labels don't say:
+
+- A show's label is its first season's, so in the TheMovieDb structure the TMDB show is looked up from it.
+- The Specials season has no label. Shokofin gives it season 1's pictures.
+
+A franchise's items are matched by the Shoko series on them. An anime found on none is looked for by the TMDB seasons
+and films Shoko links it to (a TMDB season names only one of the anime in it), and in shows of the franchise's Shoko
+groups by the series on their episodes (merged anime). Which "Use preferred" setting applies can't always be told: a
+show of one season looks the same in the AniDB Anime and Shoko Group structures, and each anime can override the
+library's. When the two settings differ the answer is `unsure`.
+
+Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}`, with the same sign-in check as
+posters, so Jellyfin's address and key stay in Sonoko.

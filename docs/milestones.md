@@ -512,7 +512,18 @@ library structures.
 (the `artwork` workflow, `scripts/live_artwork_check.py`). What it showed, and what it did not test, is in
 `docs/artwork.md` under "What phase 0 showed". The TheMovieDb job reads one real show from TMDB, so it needs TMDB to be up.
 
-No feature code yet. Next is phase 1: the `sonoko-jellyfin` crate and a read-only Artwork page.
+## Artwork phase 1: see
+
+**Scope**: the `sonoko-jellyfin` adapter crate (the client moved out of `sonoko-api`, plus libraries, films, collections
+and pictures), the rules for which entry supplies each picture (`sonoko_decision::artwork`), `GET
+/api/v3/series/{id}/artwork`, and a read-only Artwork page beside the franchise page's Jellyfin button.
+
+**Gate**: the correct entry and shared-entry marks for every case in the test matrix of `docs/artwork.md`; no writes.
+
+**Passed** in eleven Shokofin setups on real software (the `artwork` workflow's `page` jobs,
+`scripts/live_artwork_page_check.py`): every entry gets a poster of its own width, so the width Jellyfin reports tells
+where a picture came from, whatever Sonoko says. `crates/sonoko-api/tests/artwork.rs` checks that only reads are sent.
+What was not covered is in `docs/artwork.md` under "What phase 1 showed". Next is phase 2: picking pictures.
 
 ## Release (v0.1.0)
 

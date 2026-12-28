@@ -311,7 +311,7 @@ Elsewhere in Sonoko:
 
 ## Build plan
 
-Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. No feature code is written yet.
+Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day.
 
 | Phase | Build | Gate |
 | --- | --- | --- |
@@ -337,6 +337,21 @@ A poster preferred in Shoko reached Jellyfin and stayed in all three structures,
 | An episode’s preferred backdrop becomes its still, outside TheMovieDb structure | As designed |
 
 **Not tested yet:** films, collections, Lax mode, logos and banners, stills in TheMovieDb structure, merged seasons, Shokofin’s live events, and “Save artwork into media folders”. The test matrix covers these from phase 1.
+
+### What phase 1 showed
+
+The Artwork page names the right entry for every picture in eleven setups, checked on December 28, 2026 against real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Every entry had a poster of its own width, so Jellyfin itself showed where each picture came from.
+
+| Covered on real software | Setups |
+| --- | --- |
+| Structures | AniDB Anime, Shoko Group, TheMovieDb, and one library mixing two |
+| Modes | Virtual file system for all; Strict and Lax for AniDB Anime |
+| Films | As shows, as seasons, and in a film library |
+| Collections | By series and by group |
+| Groups | Nested groups, two anime merged into one season, one anime in two libraries |
+| Settings | “Use Shoko metadata” for TheMovieDb shows, and “Use preferred” off for one kind |
+
+**Not tested yet:** Strict and Lax modes with the other two structures, alternate episodes (unit tests only), a large library, and logos, banners and episode stills.
 
 ### Test matrix
 

@@ -65,9 +65,10 @@ function SeasonRow({
   names,
   titles,
 }: { season: ArtworkSeason } & NamesProps) {
-  const merged = season.anime.filter((aid) => aid !== season.aid);
-  // A TMDB season is no single anime: its anime are listed, not "merged".
-  const isMerged = season.aid !== null && merged.length > 0;
+  const others = season.anime.filter((aid) => aid !== season.aid);
+  // Anime are merged only into another's numbered season. A TMDB season is no single anime, and Specials collects from
+  // several: theirs are just listed.
+  const isMerged = season.aid !== null && !!season.number;
 
   return (
     <li className={styles.season}>
@@ -85,10 +86,10 @@ function SeasonRow({
           ) : null}
         </div>
         <ArtworkFacts item={season} names={names} titles={titles} />
-        {isMerged || (season.aid === null && merged.length) ? (
+        {others.length ? (
           <div className={styles.muted}>
             {translate(isMerged ? 'ArtworkMerged' : 'ArtworkHolds', {
-              anime: merged.map((aid) => titles.get(aid) ?? aid).join(', '),
+              anime: others.map((aid) => titles.get(aid) ?? aid).join(', '),
             })}
           </div>
         ) : null}
