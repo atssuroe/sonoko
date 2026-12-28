@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The franchise page's Jellyfin window checks each season's own list** against the show's whole episode list, and
+  warns when seasons' episodes are missing from the whole list. That happens after a regrouping, when episodes keep an
+  old show's key, and makes apps that load a show in one go (Moonfin's Frost layout, for one) show only some seasons.
+  The warning names the fix in Jellyfin: Refresh Metadata with Replace all metadata on the show. Seasons' own counts
+  now show too.
+
 ## [0.1.24] - 2026-12-27
 
 ### Added

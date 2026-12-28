@@ -24,6 +24,8 @@ interface SeasonRow {
   childCount: number | null;
   episodes: number;
   missing: number;
+  seasonEpisodes: number;
+  seasonMissing: number;
 }
 
 interface NumberRow {
@@ -39,6 +41,7 @@ interface JellyfinShow {
   shokoSeriesId: string | null;
   shokoGroupId: string | null;
   seasons: SeasonRow[];
+  notInShowList: number;
   episodes: number;
   missing: number;
   episodesBySeasonNumber: NumberRow[];
@@ -54,6 +57,14 @@ function count(episodes: number, missing: number) {
   return missing
     ? translate('JellyfinViewEpisodesMissing', { episodes, missing })
     : String(episodes);
+}
+
+/** A season whose own list has episodes the show's whole list leaves out. */
+function isSplit(season: SeasonRow) {
+  return (
+    season.seasonEpisodes - season.seasonMissing >
+    season.episodes - season.missing
+  );
 }
 
 function Show({ show }: { show: JellyfinShow }) {
@@ -74,6 +85,12 @@ function Show({ show }: { show: JellyfinShow }) {
         </span>
       </div>
 
+      {show.notInShowList ? (
+        <Alert kind={kinds.DANGER}>
+          {translate('JellyfinViewSplit', { episodes: show.notInShowList })}
+        </Alert>
+      ) : null}
+
       <table className={styles.table}>
         <thead>
           <tr>
@@ -81,23 +98,20 @@ function Show({ show }: { show: JellyfinShow }) {
             <th>{translate('JellyfinViewNumber')}</th>
             <th>{translate('JellyfinViewCount')}</th>
             <th>{translate('JellyfinViewListed')}</th>
+            <th>{translate('JellyfinViewSeasonList')}</th>
           </tr>
         </thead>
         <tbody>
           {show.seasons.map((season, index) => (
             <tr
               key={`${season.number}-${index}`}
-              className={
-                season.childCount !== null &&
-                season.childCount !== season.episodes
-                  ? styles.mismatch
-                  : undefined
-              }
+              className={isSplit(season) ? styles.mismatch : undefined}
             >
               <td>{season.name}</td>
               <td>{season.number ?? translate('JellyfinViewNoNumber')}</td>
               <td>{season.childCount ?? '-'}</td>
               <td>{count(season.episodes, season.missing)}</td>
+              <td>{count(season.seasonEpisodes, season.seasonMissing)}</td>
             </tr>
           ))}
         </tbody>

@@ -29,6 +29,8 @@ pub enum JellyfinError {
     Transport(String),
     #[error("{route} answered something unexpected")]
     Decode { route: String },
+    #[error("Jellyfin gave an item ID that isn't one: {0}")]
+    BadId(String),
 }
 
 impl JellyfinError {
@@ -147,9 +149,33 @@ impl JellyfinClient {
         Ok(items(&page))
     }
 
-    /// `GET /Shows/{id}/Seasons`: a show's seasons, as clients ask for them.
-    pub async fn seasons(&self, show_id: &str) -> Result<Vec<Value>, JellyfinError> {
-        let page = self.get(&format!("Shows/{}/Seasons?Fields=ChildCount&EnableImages=false", safe_id(show_id)?)).await?;
+    /// `GET /Users`: an administrator's ID (else any user's), for calls that answer per user. `None` without users.
+    pub async fn some_user(&self) -> Result<Option<String>, JellyfinError> {
+        let users = self.get("Users").await?;
+        let list = users.as_array().cloned().unwrap_or_default();
+        let admin = |user: &&Value| {
+            field(user, "Policy").and_then(|policy| field(policy, "IsAdministrator")).and_then(Value::as_bool) == Some(true)
+        };
+        Ok(list.iter().find(admin).or(list.first()).and_then(|user| field(user, "Id")).and_then(Value::as_str).map(str::to_string))
+    }
+
+    /// `GET /Shows/{id}/Seasons`: a show's seasons, as clients ask for them (with a user, each has its `ChildCount`).
+    pub async fn seasons(&self, show_id: &str, user: Option<&str>) -> Result<Vec<Value>, JellyfinError> {
+        let mut route = format!("Shows/{}/Seasons?Fields=ChildCount&EnableImages=false", safe_id(show_id)?);
+        if let Some(user) = user {
+            route.push_str(&format!("&userId={}", safe_id(user)?));
+        }
+        let page = self.get(&route).await?;
+        Ok(items(&page))
+    }
+
+    /// `GET /Shows/{id}/Episodes?seasonId=`: one season's episodes, as Jellyfin's web client asks for them. Jellyfin
+    /// finds these by the season's folder, and a show's whole list by the show's key on each episode, so the two can
+    /// disagree.
+    pub async fn season_episodes(&self, show_id: &str, season_id: &str) -> Result<Vec<Value>, JellyfinError> {
+        let route =
+            format!("Shows/{}/Episodes?seasonId={}&EnableImages=false&EnableUserData=false", safe_id(show_id)?, safe_id(season_id)?);
+        let page = self.get(&route).await?;
         Ok(items(&page))
     }
 
@@ -169,7 +195,7 @@ fn safe_id(id: &str) -> Result<&str, JellyfinError> {
     if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         Ok(id)
     } else {
-        Err(JellyfinError::Decode { route: "an item ID".into() })
+        Err(JellyfinError::BadId(id.chars().take(40).collect()))
     }
 }
 
@@ -264,27 +290,39 @@ pub async fn franchise_view(State(state): State<AppState>, Path(franchise_id): P
         })
         .take(20)
         .collect();
+    // Seasons' own counts come only with a user; without one (no users, or a key that can't list them) they are left out.
+    let user = client.some_user().await.ok().flatten();
     let mut shows = Vec::new();
     for show in &matched {
         let Some(id) = field(show, "Id").and_then(Value::as_str) else { continue };
-        let seasons = client.seasons(id).await.map_err(problem)?;
+        let seasons = client.seasons(id, user.as_deref()).await.map_err(problem)?;
         let episodes = client.episodes(id).await.map_err(problem)?;
         let missing = |episode: &Value| field(episode, "LocationType").and_then(Value::as_str) == Some("Virtual");
-        let season_rows: Vec<Value> = seasons
-            .iter()
-            .map(|season| {
-                let season_id = field(season, "Id").and_then(Value::as_str);
-                let listed: Vec<&Value> =
-                    episodes.iter().filter(|episode| field(episode, "SeasonId").and_then(Value::as_str) == season_id).collect();
-                json!({
-                    "name": field(season, "Name"),
-                    "number": field(season, "IndexNumber"),
-                    "childCount": field(season, "ChildCount"),
-                    "episodes": listed.len(),
-                    "missing": listed.iter().filter(|episode| missing(episode)).count(),
-                })
-            })
-            .collect();
+        let mut season_rows = Vec::new();
+        let mut split = 0usize;
+        for season in &seasons {
+            let season_id = field(season, "Id").and_then(Value::as_str);
+            let listed: Vec<&Value> =
+                episodes.iter().filter(|episode| field(episode, "SeasonId").and_then(Value::as_str) == season_id).collect();
+            // The season's own list, as Jellyfin's web client asks for it.
+            let own = match season_id {
+                Some(season_id) => client.season_episodes(id, season_id).await.map_err(problem)?,
+                None => Vec::new(),
+            };
+            let own_missing = own.iter().filter(|episode| missing(episode)).count();
+            let own_present = own.len() - own_missing;
+            let listed_present = listed.len() - listed.iter().filter(|episode| missing(episode)).count();
+            split += own_present.saturating_sub(listed_present);
+            season_rows.push(json!({
+                "name": field(season, "Name"),
+                "number": field(season, "IndexNumber"),
+                "childCount": field(season, "ChildCount"),
+                "episodes": listed.len(),
+                "missing": listed.iter().filter(|episode| missing(episode)).count(),
+                "seasonEpisodes": own.len(),
+                "seasonMissing": own_missing,
+            }));
+        }
         let mut by_number: std::collections::BTreeMap<Option<i64>, (usize, usize)> = std::collections::BTreeMap::new();
         for episode in &episodes {
             let slot = by_number.entry(field(episode, "ParentIndexNumber").and_then(Value::as_i64)).or_default();
@@ -300,6 +338,10 @@ pub async fn franchise_view(State(state): State<AppState>, Path(franchise_id): P
             "shokoSeriesId": provider(show, "Shoko Series"),
             "shokoGroupId": provider(show, "Shoko Group"),
             "seasons": season_rows,
+            // Episodes a season lists but the show's whole list leaves out: apps that load a show's episodes in one
+            // go don't see them. Jellyfin keys the whole list on a show key saved on each episode, which goes stale
+            // when episodes move between shows (a regrouping); Refresh Metadata with Replace all metadata saves it again.
+            "notInShowList": split,
             "episodes": episodes.len(),
             "missing": episodes.iter().filter(|episode| missing(episode)).count(),
             "episodesBySeasonNumber": by_number

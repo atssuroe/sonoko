@@ -7,7 +7,7 @@ use common::api;
 use serde_json::{Value, json};
 use sonoko_api::AppState;
 use sonoko_store::{AnimeRow, DownloadClientRow, EpisodeRow, TitleRow};
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockGuard, MockServer, ResponseTemplate};
 
 const SHOKOFIN: &str = "5216ccbf-d24a-4eb3-8a7e-7da4230b7052";
@@ -230,29 +230,64 @@ async fn a_franchise_shows_what_jellyfin_sends_for_its_shows() {
 
     let server = jellyfin().await;
     api(&state, "PUT", "/api/v3/settings/jellyfin", Some(json!({ "url": server.uri(), "apiKey": "jf-key" }))).await;
+    let auth = || header("Authorization", "MediaBrowser Token=\"jf-key\"");
     let shows = json!({ "Items": [
         { "Id": "aa11", "Name": "Anime 1", "ProviderIds": { "Shoko Series": "101", "Shoko Group": "7" } },
         { "Id": "bb22", "Name": "Something else", "ProviderIds": { "Shoko Series": "999" } },
     ] });
-    // Specials says 14, but only 2 are there: 12 are missing episodes. Season 2's episodes carry no season number.
+    let users = json!([
+        { "Id": "0f0f", "Policy": { "IsAdministrator": false } },
+        { "Id": "a1a1", "Policy": { "IsAdministrator": true } },
+    ]);
+    // Seasons' own counts come only with a user: the administrator is asked for.
     let seasons = json!({ "Items": [
-        { "Id": "s0", "Name": "Specials", "IndexNumber": 0, "ChildCount": 14 },
-        { "Id": "s1", "Name": "Anime 1", "IndexNumber": 1, "ChildCount": 2 },
-        { "Id": "s2", "Name": "Anime 2", "IndexNumber": 2, "ChildCount": 1 },
+        { "Id": "e0", "Name": "Specials", "IndexNumber": 0, "ChildCount": 14 },
+        { "Id": "e1", "Name": "Anime 1", "IndexNumber": 1, "ChildCount": 3 },
+        { "Id": "e2", "Name": "Anime 2", "IndexNumber": 2, "ChildCount": 3 },
     ] });
-    let mut episodes = vec![
-        json!({ "SeasonId": "s1", "ParentIndexNumber": 1, "LocationType": "FileSystem" }),
-        json!({ "SeasonId": "s1", "ParentIndexNumber": 1, "LocationType": "FileSystem" }),
-        json!({ "SeasonId": "s2", "LocationType": "FileSystem" }),
-        json!({ "SeasonId": "s0", "ParentIndexNumber": 0, "LocationType": "FileSystem" }),
-        json!({ "SeasonId": "s0", "ParentIndexNumber": 0, "LocationType": "FileSystem" }),
+    let present =
+        |season: &str, number: Option<i64>| json!({ "SeasonId": season, "ParentIndexNumber": number, "LocationType": "FileSystem" });
+    let virtual_special = || json!({ "SeasonId": "e0", "ParentIndexNumber": 0, "LocationType": "Virtual" });
+    // The show's whole list: 2 specials there and 12 missing, anime 1's episodes (one with no season number), and none
+    // of anime 2's, whose episodes carry a stale show key.
+    let mut whole =
+        vec![present("e1", Some(1)), present("e1", Some(1)), present("e1", None), present("e0", Some(0)), present("e0", Some(0))];
+    whole.extend((0..12).map(|_| virtual_special()));
+    let mut specials = vec![present("e0", Some(0)), present("e0", Some(0))];
+    specials.extend((0..12).map(|_| virtual_special()));
+    let season_lists = [
+        ("e0", specials),
+        ("e1", vec![present("e1", Some(1)), present("e1", Some(1)), present("e1", None)]),
+        ("e2", vec![present("e2", Some(2)), present("e2", Some(2)), present("e2", Some(2))]),
     ];
-    episodes.extend((0..12).map(|_| json!({ "SeasonId": "s0", "ParentIndexNumber": 0, "LocationType": "Virtual" })));
-    for (route, body) in [("/Items", shows), ("/Shows/aa11/Seasons", seasons), ("/Shows/aa11/Episodes", json!({ "Items": episodes }))] {
+    for (route, body) in [("/Items", shows), ("/Users", users)] {
         Mock::given(method("GET"))
             .and(path(route))
-            .and(header("Authorization", "MediaBrowser Token=\"jf-key\""))
+            .and(auth())
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/Shows/aa11/Seasons"))
+        .and(query_param("userId", "a1a1"))
+        .and(auth())
+        .respond_with(ResponseTemplate::new(200).set_body_json(seasons))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Shows/aa11/Episodes"))
+        .and(query_param_is_missing("seasonId"))
+        .and(auth())
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "Items": whole })))
+        .mount(&server)
+        .await;
+    for (season, list) in season_lists {
+        Mock::given(method("GET"))
+            .and(path("/Shows/aa11/Episodes"))
+            .and(query_param("seasonId", season))
+            .and(auth())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "Items": list })))
             .mount(&server)
             .await;
     }
@@ -267,9 +302,16 @@ async fn a_franchise_shows_what_jellyfin_sends_for_its_shows() {
     assert!(show["url"].as_str().unwrap().ends_with("web/#/details?id=aa11"));
     let specials = &show["seasons"][0];
     assert_eq!(
-        (specials["childCount"].as_i64(), specials["episodes"].as_i64(), specials["missing"].as_i64()),
-        (Some(14), Some(14), Some(12))
+        (specials["childCount"].as_i64(), specials["episodes"].as_i64(), specials["missing"].as_i64(), specials["seasonEpisodes"].as_i64()),
+        (Some(14), Some(14), Some(12), Some(14))
     );
+    // Anime 2's season lists 3 episodes the show's whole list leaves out.
+    let second = &show["seasons"][2];
+    assert_eq!(
+        (second["episodes"].as_i64(), second["seasonEpisodes"].as_i64(), second["seasonMissing"].as_i64()),
+        (Some(0), Some(3), Some(0))
+    );
+    assert_eq!(show["notInShowList"], 3, "{show}");
     let numbers: Vec<(Option<i64>, i64)> = show["episodesBySeasonNumber"]
         .as_array()
         .unwrap()

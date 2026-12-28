@@ -613,3 +613,13 @@ Shoko series, or whose `Shoko Group` is the group Shoko Group sync linked the fr
 season by `SeasonId`, per `ParentIndexNumber`, and `LocationType: Virtual` (missing) apart. Shokofin's seasons carry no
 Shoko IDs, so seasons are not mapped back to entries; they are named after them. The UI shows the button only when the
 `jellyfin` section has a URL and a stored key (`apiKey` reads back as `********`).
+
+The view also reads each season's own list (`/Shows/{id}/Episodes?seasonId=`) and compares it with the show's whole
+list. Jellyfin builds a season's list from the episodes under the season's folder (`AncestorWithPresentationUniqueKey`,
+unless "display specials within seasons" is on) but the whole list from episodes carrying the show's
+`SeriesPresentationUniqueKey`, saved on each episode. After Shokofin moves episodes into another show (a regrouping),
+they can keep the old key: the web client, which asks per season, still shows them, while apps that load the whole list
+(Moonfin's Frost layout builds its season picker from it) don't. `notInShowList` counts the present episodes a season
+lists beyond its share of the whole list; Replace all metadata on the show saves the episodes again. Seasons are asked
+for with an administrator's user ID (`/Users`) so they carry `ChildCount`; with an API key and no user, Jellyfin includes
+missing episodes in every list.
