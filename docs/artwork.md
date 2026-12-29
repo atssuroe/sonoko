@@ -311,7 +311,7 @@ Elsewhere in Sonoko:
 
 ## Build plan
 
-Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day, and phase 2 on December 29.
+Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day, and phases 2 and 3 on December 29.
 
 | Phase | Build | Gate |
 | --- | --- | --- |
@@ -364,6 +364,22 @@ Posters, backdrops and logos chosen in Sonoko show at once in Jellyfin, stay aft
 | Shoko answers 403 to a key that isn’t an administrator’s | Says so, and names Settings: Shoko |
 
 **Not tested yet:** collections, Strict and Lax modes, a large library, and pictures Shoko has yet to download. Episode stills and banners can’t be chosen yet, nor a separate poster for each film of one Shoko series.
+
+### What phase 3 showed
+
+An item can have a picture of its own, and Sonoko puts it back when Jellyfin loses it. A show’s poster, different from season 1’s, survived a regrouping made by Sonoko’s group sync, and a change of leading anime that made Jellyfin build a new show. This passed on December 29, 2026.
+
+| Finding | What Sonoko does |
+| --- | --- |
+| In the group sync test, Jellyfin kept the same show and its poster. With another anime leading the group it built a new show, without the poster. | Finds the show by its anime and puts the poster on the new one |
+| A sequel’s show, joined to its predecessor’s, would have brought its poster along | Passes a poster on only when it was on a show of several anime |
+| After a scan, the scheduled check put a lost poster back in about 2 and 4 minutes | Looks every five minutes whether a scan ended |
+| With “Save artwork into media folders” on, a pushed poster stays after a scan in Strict mode. Jellyfin **deletes the `poster.jpg`** that was there and writes `folder.jpg` and `tvshow.nfo`. | Names the file in the way. The choice is yours. |
+| “Replace existing images” still replaces the poster there | Puts it back at the next check |
+
+Also covered: seasons, collections, and one film of a two-film series, in AniDB Anime and TheMovieDb structures.
+
+**Not tested yet:** Lax mode, backdrops and logos of an item’s own (only the posters, live), a large library, and two real losses more than a day apart. Thumb, clear art and disc can’t be chosen yet.
 
 ### Test matrix
 

@@ -534,7 +534,19 @@ and on every Jellyfin item that shares it; undo; history (`artwork_change.rs`, m
 
 **Passed** in Shokofin's three structures on real software (the `artwork` workflow's `pick` jobs,
 `scripts/live_artwork_pick_check.py`), for posters, backdrops and logos. What was not covered is in `docs/artwork.md`
-under "What phase 2 showed". Next is phase 3: overrides, and checks after scans.
+under "What phase 2 showed".
+
+## Artwork phase 3: keep
+
+**Scope**: a picture of an item's own where it shares its Shoko entry, kept by Sonoko; the `CheckArtwork` task that puts
+it back after scans; System > Status findings for pictures replaced twice in a day, files in the way and Shokofin
+settings that ignore choices (`artwork_keep.rs`, migration 0025).
+
+**Gate**: a show poster different from season 1's survives a Sonoko regrouping.
+
+**Passed** on real software (the `artwork` workflow's `keep` jobs, `scripts/live_artwork_keep_check.py`), also when the
+regrouping makes Jellyfin build a new show. What was not covered is in `docs/artwork.md` under "What phase 3 showed".
+Next is phase 4: TMDB, fanart.tv and MediUX.
 
 ## Release (v0.1.0)
 
