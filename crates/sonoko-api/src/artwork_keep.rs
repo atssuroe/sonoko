@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use serde_json::{Value, json};
-use sonoko_decision::artwork::{Facts, Item, ItemKind, Keep, Keys, Label, Library, Place, keep, own_targets};
+use sonoko_decision::artwork::{Facts, Item, ItemKind, Keep, Keys, Label, Library, OwnTarget, Place, keep, own_targets};
 use sonoko_jellyfin::{JellyfinClient, JellyfinLibrary, field};
 use sonoko_jobs::{FirstRun, JobContext, JobError, JobResult, Lane, TaskDef};
 use sonoko_mirror::{HealthCheck, HealthLevel};
@@ -75,7 +75,7 @@ pub(crate) async fn mark(state: &AppState, page: &mut Value) -> Result<(), ApiEr
     let mut own: HashMap<String, Value> = found.iter().map(|(id, _, _)| (id.clone(), json!({}))).collect();
     for slot in Slot::ALL {
         let ours: Vec<&ArtworkChange> = changes.iter().filter(|change| change.slot == slot.name()).collect();
-        let targets: Vec<&str> = ours.iter().map(|change| change.target.as_str()).collect();
+        let targets: Vec<OwnTarget> = ours.iter().map(|change| OwnTarget { name: &change.target, wide: change.wide }).collect();
         for (id, target) in own_targets(&places, &targets) {
             let Some(change) = ours.iter().find(|change| change.target == target) else { continue };
             let put = puts.iter().find(|put| put.change_id == change.id && put.jellyfin_id == id);
@@ -130,6 +130,7 @@ pub(crate) async fn apply(
         franchise_id,
         aid: row["about"].as_i64(),
         own: true,
+        wide: row["place"]["holds"].as_array().is_some_and(|holds| holds.len() > 1),
         target,
         slot: slot.name().into(),
         entry_kind: subject.kind,
@@ -403,10 +404,11 @@ async fn put_back(
         puts.insert((put.change_id, put.jellyfin_id.clone()), put);
     }
     let (mut done, mut failed) = (Vec::new(), Vec::new());
+    let mut left = 0;
     let mut on: HashSet<(i64, String)> = HashSet::new();
     for slot in Slot::ALL {
         let ours: Vec<&ArtworkChange> = changes.iter().filter(|change| change.slot == slot.name()).collect();
-        let targets: Vec<&str> = ours.iter().map(|change| change.target.as_str()).collect();
+        let targets: Vec<OwnTarget> = ours.iter().map(|change| OwnTarget { name: &change.target, wide: change.wide }).collect();
         for (id, target) in own_targets(&places, &targets) {
             let Some(change) = ours.iter().find(|change| change.target == target) else { continue };
             let value = &raw[id];
@@ -416,6 +418,9 @@ async fn put_back(
                 continue;
             }
             on.insert((change.id, id.to_string()));
+            if !change.wide && found.iter().any(|(known, place)| *known == id && place.holds.len() > 1) {
+                state.store.widen_artwork_change(change.id).await.map_err(store)?;
+            }
             let put_there = puts.get(&(change.id, id.to_string()));
             let action = keep(put_there.map(|put| (put.tag.as_deref(), lately(put.lost_at.as_deref()))), tag(value, slot).as_deref());
             if action == Keep::Fine {
@@ -429,6 +434,7 @@ async fn put_back(
                         "{file} is in the way of the artwork chosen for {name}: Jellyfin uses a picture beside the videos first. Delete it, or turn on Save artwork into media folders for the Jellyfin library {}",
                         library.name
                     )));
+                    left += 1;
                     continue;
                 }
             }
@@ -436,6 +442,7 @@ async fn put_back(
                 health.push(warning(format!(
                     "Something replaced {name} in Jellyfin twice within a day, so Sonoko leaves it for a day. Another tool may be changing it. Choose the picture again to put it back now"
                 )));
+                left += 1;
                 continue;
             }
             let Some(bytes) = state.store.artwork_data(change.id).await.map_err(store)? else { continue };
@@ -456,8 +463,11 @@ async fn put_back(
     if !failed.is_empty() {
         return Err(JobError::Retry(format!("Jellyfin did not take {}", failed.join(", "))));
     }
-    Ok(match done.len() {
-        0 => "All chosen artwork is in place".into(),
-        _ => format!("Put back {}", done.join(", ")),
+    let left = if left > 0 { format!("{left} left as they are: see System > Status") } else { String::new() };
+    Ok(match (done.len(), left.is_empty()) {
+        (0, true) => "All chosen artwork is in place".into(),
+        (0, false) => left,
+        (_, true) => format!("Put back {}", done.join(", ")),
+        (_, false) => format!("Put back {}. {left}", done.join(", ")),
     })
 }

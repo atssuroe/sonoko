@@ -10,6 +10,8 @@ CREATE TABLE artwork_change_new (
   -- 0: the entry's, kept by Shoko as its preferred image. 1: some items' own, kept here only; `target` then says which
   -- items: {show|season|specials|movie|collection}:{the entry's key as below}, never a Jellyfin ID.
   own INTEGER NOT NULL DEFAULT 0,
+  -- Chosen for a show or collection of several anime, so it stays with that when another anime comes to lead it.
+  wide INTEGER NOT NULL DEFAULT 0,
   target TEXT NOT NULL,
   slot TEXT NOT NULL,
   entry_kind TEXT NOT NULL,

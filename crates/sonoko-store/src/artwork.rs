@@ -15,6 +15,8 @@ pub struct ArtworkChange {
     pub aid: Option<i64>,
     /// Some items' own picture, which only Sonoko keeps.
     pub own: bool,
+    /// Chosen for a show or collection of several anime.
+    pub wide: bool,
     pub target: String,
     pub slot: String,
     pub entry_kind: String,
@@ -33,7 +35,7 @@ pub struct ArtworkChange {
 const FRANCHISE: &str =
     "COALESCE((SELECT entry.franchise_id FROM franchise_entry AS entry WHERE entry.aid = artwork_change.aid), franchise_id, 0)";
 const COLUMNS: &str =
-    "aid, own, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state";
+    "aid, own, wide, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state";
 
 /// What [`change`] reads.
 fn columns() -> String {
@@ -56,18 +58,19 @@ fn change(row: &SqliteRow) -> ArtworkChange {
         franchise_id: row.get(2),
         aid: row.get(3),
         own: row.get(4),
-        target: row.get(5),
-        slot: row.get(6),
-        entry_kind: row.get(7),
-        entry_id: row.get(8),
-        uid: row.get(9),
-        source: row.get(10),
-        content_type: row.get(11),
+        wide: row.get(5),
+        target: row.get(6),
+        slot: row.get(7),
+        entry_kind: row.get(8),
+        entry_id: row.get(9),
+        uid: row.get(10),
+        source: row.get(11),
+        content_type: row.get(12),
         data: None,
-        previous_uid: row.get(12),
-        previous_link_json: row.get(13),
-        items_json: row.get(14),
-        state: row.get(15),
+        previous_uid: row.get(13),
+        previous_link_json: row.get(14),
+        items_json: row.get(15),
+        state: row.get(16),
     }
 }
 
@@ -75,14 +78,15 @@ impl Store {
     /// Records a change about to be made, as pending. Answers its ID.
     pub async fn add_artwork_change(&self, change: &ArtworkChange) -> Result<i64> {
         Ok(sqlx::query(
-            "INSERT INTO artwork_change (at, franchise_id, aid, own, target, slot, entry_kind, entry_id, uid, source, content_type, data,
+            "INSERT INTO artwork_change (at, franchise_id, aid, own, wide, target, slot, entry_kind, entry_id, uid, source, content_type, data,
                                          previous_uid, previous_link_json, items_json, state)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
         )
         .bind(now())
         .bind(change.franchise_id)
         .bind(change.aid)
         .bind(change.own)
+        .bind(change.wide)
         .bind(&change.target)
         .bind(&change.slot)
         .bind(&change.entry_kind)
@@ -157,6 +161,12 @@ impl Store {
         Ok(sqlx::query_scalar("SELECT data FROM artwork_change WHERE id = ?").bind(id).fetch_optional(self.pool()).await?.flatten())
     }
 
+    /// Notes that a picture's show or collection holds several anime now.
+    pub async fn widen_artwork_change(&self, id: i64) -> Result<()> {
+        sqlx::query("UPDATE artwork_change SET wide = 1 WHERE id = ?").bind(id).execute(self.pool()).await?;
+        Ok(())
+    }
+
     /// Ends every choice standing for a slot of a target.
     pub async fn end_artwork_changes(&self, target: &str, slot: &str) -> Result<()> {
         sqlx::query("UPDATE artwork_change SET state = 'undone' WHERE target = ? AND slot = ?")
@@ -221,7 +231,7 @@ impl Store {
             columns()
         );
         let rows = sqlx::query(&sql).bind(franchise_id).bind(limit).fetch_all(self.pool()).await?;
-        Ok(rows.iter().map(|row| (change(row), row.get(16))).collect())
+        Ok(rows.iter().map(|row| (change(row), row.get(17))).collect())
     }
 
     /// Drops changes older than `before` that no longer stand. Answers how many, and the item lists of all that stay (which

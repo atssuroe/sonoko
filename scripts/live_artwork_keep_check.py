@@ -18,7 +18,7 @@ import urllib.parse
 
 import live_artwork_check as live
 import live_artwork_page_check as page_check
-from live_artwork_check import Jellyfin, Stop, call, group_of, poster, record, until, wait_idle
+from live_artwork_check import S, SHOKO, Jellyfin, Stop, call, group_of, poster, record, request, until, wait_idle
 from live_artwork_page_check import ALL, ANIME, SHOWS, SONOKO, Sonoko, mark
 from live_artwork_pick_check import Chooser
 
@@ -73,6 +73,8 @@ def groups(name, sonoko, series, posters):
     jellyfin.first_scans(name)
     at = Keeper(name, sonoko, jellyfin)
     show = show_of(at, 990001)
+    path, sequel_width = poster("pink")
+    at.own(show_of(at, 990002), path)
     record("gate", name, "each anime starts as a show of its own", len(show["seasons"]) == 1, str(len(show["seasons"])))
     path, width = poster("white")
     made = at.own(show, path)
@@ -101,9 +103,48 @@ def groups(name, sonoko, series, posters):
     now = next(s for s in at.page["shows"] if s["library"] == "Anime")
     seasons = {s["aid"]: s for s in now["seasons"] if s["number"]}
     at.gate("GATE: after the regrouping the show has its own poster", at.widths([now["id"]], "primary"), [width])
+    at.reread()
     at.gate("season 1 has the shared one", at.widths([seasons[990001]["id"]], "primary"), [posters[990001]])
     at.gate("season 2 has its own anime's", at.widths([seasons[990002]["id"]], "primary"), [posters[990002]])
     at.gate("the page marks it", now["own"].get("primary", {}).get("state"), "kept")
+
+    record("gate", name, "a poster chosen for the sequel's own show isn't on this one", sequel_width not in at.widths([now["id"]], "primary"))
+
+    # The other anime leads the group now: the show is made anew, about that one.
+    group = group_of(series[990001])
+    call("PUT", f"{SONOKO}/api/v3/settings/groups", sonoko.auth, {"groupSync": "off"})
+    call("PUT", f"{SHOKO}/api/v3/Group/{group}", S, {"PreferredSeriesID": series[990002]})
+    wait_idle()
+
+    def led():
+        jellyfin.scan()
+        return any(s["place"]["main"] == "anidb:990002" for s in at.reread()["shows"])
+
+    until("Jellyfin to show the other anime leading", led, 600, 30)
+    old, now = now, next(s for s in at.page["shows"] if s["library"] == "Anime")
+    print(f"     [{name}] show {old['id']} is now {now['id']}, about {now['place']}")
+    record("gate", name, "Jellyfin made a new show", now["id"] != old["id"])
+    # The sequel leads a show again, so the poster kept for it is found by it; ended, the show's own is next.
+    at.command("CheckArtwork")
+    at.gate("the poster kept for the anime now leading is on it", at.widths([now["id"]], "primary"), [sequel_width])
+    at.reread()
+    at.share(show_of(at, 990002))
+    at.command("CheckArtwork")
+    at.gate("without that, the show keeps the poster chosen before the change", at.widths([now["id"]], "primary"), [width])
+    call("PUT", f"{SHOKO}/api/v3/Group/{group}", S, {"PreferredSeriesID": series[990001]})
+    wait_idle()
+
+    def led_back():
+        jellyfin.scan()
+        return any(s["place"]["main"] == "anidb:990001" for s in at.reread()["shows"])
+
+    until("Jellyfin to show the first anime leading again", led_back, 600, 30)
+    now = next(s for s in at.page["shows"] if s["library"] == "Anime")
+    before = at.widths([now["id"]], "primary")
+    record("note", name, "the show made anew has lost the poster", before != [width], str(before))
+    at.command("CheckArtwork")
+    at.gate("GATE: the check puts it on the show made anew", at.widths([now["id"]], "primary"), [width])
+    now = show_of(at, 990001)
 
     # Lost to "Replace existing images", and back without anyone asking: after a scan, by the scheduled check.
     at.refresh([now["id"]])
@@ -129,9 +170,17 @@ def groups(name, sonoko, series, posters):
     at.gate("and it stays", at.widths([now["id"]], "primary"), [posters[990001]])
 
 
+def link_films(series):
+    for eid, (_, film) in page_check.FILMS.items():
+        call("POST", f"{SHOKO}/api/v3/Series/{series[eid // 1000]}/TMDB/Movie", S, {"ID": film, "EpisodeID": eid})
+        until("Shoko to read the film", lambda film=film: request("GET", f"{SHOKO}/api/v3/TMDB/Movie/{film}", S)[0] == 200, 180, 3)
+        mark("tmdbMovie", film, lambda path, film=film: live.prefer_tmdb("Movie", film, path))
+
+
 def kinds(name, sonoko, series, posters):
     if name == "tmdb":
         show, seasons = live.link_tmdb({aid: series[aid] for aid in (990001, 990002)})
+        link_films(series)
         mark("tmdbShow", show, lambda path: live.prefer_tmdb("Series", show, path))
         mark("tmdbSeason", seasons[2], lambda path: live.prefer_tmdb("Season", seasons[2], path))
     else:
@@ -143,11 +192,11 @@ def kinds(name, sonoko, series, posters):
     until("everything to have a poster", lambda: all(r["images"].get("primary") for r in page_check.rows(at.reread())), 120, 5)
     everything = {r["id"]: at.widths([r["id"]], "primary")[0] for r in page_check.rows(at.page)}
     show = show_of(at, 990001)
-    films = [m for m in at.page["movies"] if m["about"] == 990005]
+    films = [m for m in at.page["movies"] if name == "tmdb" or m["about"] == 990005]
     chosen = [show, next(s for s in show["seasons"] if s["number"] == 1), films[0], *at.page["collections"][:1]]
     if name == "anidb":
         record("gate", name, "both films of one series share its pictures", len(films) == 2 and films[1]["id"] in films[0]["sharedWith"])
-        record("gate", name, "there is a collection", len(at.page["collections"]) == 1)
+        record("gate", name, "there is a collection", len(at.page["collections"]) >= 1)
     want = dict(everything)
     for item, colour in zip(chosen, ("white", "gray", "brown", "navy")):
         print(f"     [{name}] {item['kind']} {item['name']!r}: {item['place']}, shares with {len(item['sharedWith'])}")

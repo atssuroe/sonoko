@@ -370,18 +370,27 @@ impl Library<'_> {
     }
 }
 
+/// What a picture of an item's own is kept for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnTarget<'a> {
+    pub name: &'a str,
+    /// Chosen for a show or collection of several anime.
+    pub wide: bool,
+}
+
 /// Which of the targets (newest first) each item has its own picture from. An item takes the one kept for what it is chiefly
-/// about. Failing that, one kept for an anime it holds that has no such item of its own any more: the show of a sequel
-/// that a regrouping put in one with its predecessor.
-pub fn own_targets<'a, 'b>(places: &[(&'a str, &Place)], targets: &[&'b str]) -> BTreeMap<&'a str, &'b str> {
+/// about. Failing that, a `wide` one kept for an anime it holds that leads no item any more: the same show, with a prequel
+/// now before it. One kept for an anime's own show isn't passed on: that show joined another, and its poster isn't the other's.
+pub fn own_targets<'a, 'b>(places: &[(&'a str, &Place)], targets: &[OwnTarget<'b>]) -> BTreeMap<&'a str, &'b str> {
     let whole: HashSet<String> = places.iter().filter_map(|(_, place)| place.target()).collect();
     let mut found = BTreeMap::new();
     for (id, place) in places {
         let main = place.target();
-        let exact = targets.iter().find(|target| main.as_deref() == Some(**target));
+        let exact = targets.iter().find(|target| main.as_deref() == Some(target.name));
         let held: HashSet<String> = place.holds.iter().map(|key| format!("{}:{key}", place.kind)).collect();
-        if let Some(target) = exact.or_else(|| targets.iter().find(|target| held.contains(**target) && !whole.contains(**target))) {
-            found.insert(*id, *target);
+        let passed_on = || targets.iter().find(|target| target.wide && held.contains(target.name) && !whole.contains(target.name));
+        if let Some(target) = exact.or_else(passed_on) {
+            found.insert(*id, target.name);
         }
     }
     found

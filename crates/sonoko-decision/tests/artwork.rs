@@ -1,7 +1,7 @@
 //! Which entry supplies each picture, in every Shokofin setup of `docs/artwork.md`'s test matrix.
 
 use sonoko_decision::artwork::{
-    Entry, Facts, ImageSettings, Item, ItemKind, Keep, Keys, Label, Library, Place, Preferred, keep, own_targets, shared,
+    Entry, Facts, ImageSettings, Item, ItemKind, Keep, Keys, Label, Library, OwnTarget, Place, Preferred, keep, own_targets, shared,
 };
 
 fn item(id: &str, kind: ItemKind, label: &str, series: Option<i64>) -> Item {
@@ -188,7 +188,8 @@ fn use_preferred_is_read_from_the_setting_that_applies() {
 }
 
 /// Which items get which picture of their own, for Shoko series 1 to 9 that are anime 11 to 19.
-fn own<'a>(items: &[Item], targets: &[&'a str]) -> Vec<(String, &'a str)> {
+fn own<'a>(items: &[Item], targets: &[&'a str], wide: bool) -> Vec<(String, &'a str)> {
+    let targets: Vec<OwnTarget> = targets.iter().map(|name| OwnTarget { name, wide }).collect();
     let library = Library::new(items);
     let keys = Keys {
         anime: (1..10).map(|id| (id, id + 10)).collect(),
@@ -198,25 +199,26 @@ fn own<'a>(items: &[Item], targets: &[&'a str]) -> Vec<(String, &'a str)> {
     let facts = Facts { group_main: [(7, 1)].into(), ..Default::default() };
     let places: Vec<(&str, Place)> = items.iter().map(|item| (item.id.as_str(), library.place(item, &facts, &keys))).collect();
     let places: Vec<(&str, &Place)> = places.iter().map(|(id, place)| (*id, place)).collect();
-    own_targets(&places, targets).into_iter().map(|(id, target)| (id.to_string(), target)).collect()
+    own_targets(&places, &targets).into_iter().map(|(id, target)| (id.to_string(), target)).collect()
 }
 
 #[test]
 fn an_own_picture_finds_its_item_after_a_regrouping() {
     let target = ["show:anidb:11"];
     let apart = [show("a", "1", 1), season("a1", "a", 1, "1", 1), show("b", "2", 2), season("b1", "b", 1, "2", 2)];
-    assert_eq!(own(&apart, &target), [("a".into(), "show:anidb:11")], "the show, not its season");
+    assert_eq!(own(&apart, &target, false), [("a".into(), "show:anidb:11")], "the show, not its season");
     // Grouped, with anime 1 first and then with a predecessor before it.
     let together = [show("c", "1", 1), season("c1", "c", 1, "1", 1), season("c2", "c", 2, "2", 2)];
-    assert_eq!(own(&together, &target), [("c".into(), "show:anidb:11")]);
+    assert_eq!(own(&together, &target, false), [("c".into(), "show:anidb:11")]);
     let after = [show("d", "3", 3), season("d1", "d", 1, "3", 3), season("d2", "d", 2, "1", 1)];
-    assert_eq!(own(&after, &target), [("d".into(), "show:anidb:11")]);
+    assert_eq!(own(&after, &target, true), [("d".into(), "show:anidb:11")]);
+    assert_eq!(own(&after, &target, false), [], "a show that joined another doesn't bring its poster");
     // The show's own comes before one kept for an anime it only holds.
     let both = ["show:anidb:11", "show:anidb:13"];
-    assert_eq!(own(&after, &both), [("d".into(), "show:anidb:13")]);
+    assert_eq!(own(&after, &both, true), [("d".into(), "show:anidb:13")]);
     // Another library still has the anime as a show of its own: only that one.
     let mixed: Vec<Item> = apart.into_iter().chain(after).collect();
-    assert_eq!(own(&mixed, &target), [("a".into(), "show:anidb:11")]);
+    assert_eq!(own(&mixed, &target, true), [("a".into(), "show:anidb:11")]);
 }
 
 #[test]
@@ -241,7 +243,7 @@ fn an_own_picture_can_be_any_items() {
         "movie:tmdb:movie:5",
         "collection:anidb:12",
     ];
-    let found = own(&items, &targets);
+    let found = own(&items, &targets, true);
     let expected = [
         ("c", "collection:anidb:12"),
         ("m2", "movie:anidb-ep:1101"),
