@@ -2190,7 +2190,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "anyhow",
  "axum",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-animeschedule"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-api"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2273,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-artwork"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-clients"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-decision"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "fancy-regex",
  "serde",
@@ -2310,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-franchise"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "serde",
  "serde_json",
@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-jellyfin"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-jobs"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "jiff",
  "serde",
@@ -2346,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-library"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "serde",
  "serde_json",
@@ -2361,7 +2361,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-mirror"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "axum",
  "futures-util",
@@ -2381,7 +2381,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-notify"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",
@@ -2394,7 +2394,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-parser"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "fancy-regex",
  "regex",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-prowlarr"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",
@@ -2417,7 +2417,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-rss"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "jiff",
  "reqwest",
@@ -2430,7 +2430,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-shoko"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -2446,7 +2446,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-sonarr"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",
@@ -2461,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-store"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -2479,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "sonoko-tosho"
-version = "0.1.28"
+version = "0.1.29"
 dependencies = [
  "reqwest",
  "serde",

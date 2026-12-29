@@ -409,7 +409,9 @@ Asked for on December 29, 2026, after a new show poster seemed to turn up on eve
 
 Filling is the first of phase 5’s rules, for episodes alone: Shoko’s picture first, then TMDB’s first still, which is made Shoko’s preferred image for the episode. It never replaces a picture that is the episode’s own, and is off in the daily check until turned on.
 
-**Not done or tested:** TMDB’s stills and fanart.tv’s thumbs, banners, clear art and discs were tested on made-up answers only, as were MediUX’s title cards and thumbs. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
+Filling with a real TMDB token was confirmed in use on December 29, 2026, and MediUX’s title cards by the live tests.
+
+**Not done or tested:** fanart.tv’s thumbs, banners, clear art and discs, and MediUX’s thumbs, were tested on made-up answers only. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
 
 ### What phase 5 showed so far
 

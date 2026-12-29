@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-29
+
 **Make a backup before updating.** This version changes the database, and 0.1.28 won't open it afterwards.
 
 ### Added
