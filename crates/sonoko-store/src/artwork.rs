@@ -1,4 +1,4 @@
-//! Pictures chosen on the Artwork page (see migrations 0024 and 0025).
+//! Pictures chosen on the Artwork page (see migrations 0024, 0025 and 0027).
 
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -29,13 +29,27 @@ pub struct ArtworkChange {
     pub previous_link_json: Option<String>,
     pub items_json: String,
     pub state: String,
+    /// The set it was applied with.
+    pub batch: Option<i64>,
+}
+
+/// A set applied, and what became of its pictures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkBatch {
+    pub id: i64,
+    pub at: String,
+    pub label: String,
+    /// Its pictures by slot, and how many there are.
+    pub slots: Vec<(String, i64)>,
+    /// Those still in force, which undo puts back.
+    pub standing: i64,
+    pub undone: i64,
 }
 
 /// The franchise a change belongs to now.
 const FRANCHISE: &str =
     "COALESCE((SELECT entry.franchise_id FROM franchise_entry AS entry WHERE entry.aid = artwork_change.aid), franchise_id, 0)";
-const COLUMNS: &str =
-    "aid, own, wide, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state";
+const COLUMNS: &str = "aid, own, wide, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state, batch_id";
 
 /// What [`change`] reads.
 fn columns() -> String {
@@ -71,6 +85,7 @@ fn change(row: &SqliteRow) -> ArtworkChange {
         previous_link_json: row.get(14),
         items_json: row.get(15),
         state: row.get(16),
+        batch: row.get(17),
     }
 }
 
@@ -79,8 +94,8 @@ impl Store {
     pub async fn add_artwork_change(&self, change: &ArtworkChange) -> Result<i64> {
         Ok(sqlx::query(
             "INSERT INTO artwork_change (at, franchise_id, aid, own, wide, target, slot, entry_kind, entry_id, uid, source, content_type, data,
-                                         previous_uid, previous_link_json, items_json, state)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+                                         previous_uid, previous_link_json, items_json, batch_id, state)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
         )
         .bind(now())
         .bind(change.franchise_id)
@@ -98,6 +113,7 @@ impl Store {
         .bind(&change.previous_uid)
         .bind(&change.previous_link_json)
         .bind(&change.items_json)
+        .bind(change.batch)
         .execute(self.pool())
         .await?
         .last_insert_rowid())
@@ -147,6 +163,62 @@ impl Store {
         );
         let query = sqlx::query(&sql).bind(&change_made.target).bind(&change_made.slot).bind(change_made.id);
         Ok(query.fetch_optional(self.pool()).await?.as_ref().map(change))
+    }
+
+    pub async fn add_artwork_batch(&self, label: &str, source: &str, set_kind: &str, set_id: i64) -> Result<i64> {
+        let sql = "INSERT INTO artwork_batch (at, label, source, set_kind, set_id) VALUES (?, ?, ?, ?, ?)";
+        let query = sqlx::query(sql).bind(now()).bind(label).bind(source).bind(set_kind).bind(set_id);
+        Ok(query.execute(self.pool()).await?.last_insert_rowid())
+    }
+
+    pub async fn delete_artwork_batch(&self, id: i64) -> Result<()> {
+        sqlx::query("DELETE FROM artwork_batch WHERE id = ?").bind(id).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// A set's changes that stand, newest first: undone in that order each finds what it left.
+    pub async fn artwork_batch_standing(&self, id: i64) -> Result<Vec<i64>> {
+        let sql = "SELECT id FROM artwork_change WHERE batch_id = ? AND state <> 'undone'
+             AND id = (SELECT MAX(id) FROM artwork_change AS other WHERE other.target = artwork_change.target
+                       AND other.slot = artwork_change.slot AND other.state <> 'undone') ORDER BY id DESC";
+        Ok(sqlx::query_scalar(sql).bind(id).fetch_all(self.pool()).await?)
+    }
+
+    pub async fn artwork_batch_label(&self, id: i64) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT label FROM artwork_batch WHERE id = ?").bind(id).fetch_optional(self.pool()).await?)
+    }
+
+    /// The sets applied to a franchise, newest first.
+    pub async fn artwork_batches(&self, franchise_id: i64, limit: i64) -> Result<Vec<ArtworkBatch>> {
+        let sql = format!(
+            "SELECT DISTINCT batch.id, batch.at, batch.label FROM artwork_batch AS batch JOIN artwork_change ON batch_id = batch.id
+             WHERE {FRANCHISE} = ? ORDER BY batch.id DESC LIMIT ?"
+        );
+        let mut batches = Vec::new();
+        for row in sqlx::query(&sql).bind(franchise_id).bind(limit).fetch_all(self.pool()).await? {
+            let id: i64 = row.get(0);
+            let slots = sqlx::query("SELECT slot, COUNT(*), SUM(state = 'undone') FROM artwork_change WHERE batch_id = ? GROUP BY slot")
+                .bind(id)
+                .fetch_all(self.pool())
+                .await?;
+            batches.push(ArtworkBatch {
+                id,
+                at: row.get(1),
+                label: row.get(2),
+                standing: self.artwork_batch_standing(id).await?.len() as i64,
+                undone: slots.iter().map(|row| row.get::<i64, _>(2)).sum(),
+                slots: slots.iter().map(|row| (row.get(0), row.get(1))).collect(),
+            });
+        }
+        Ok(batches)
+    }
+
+    /// The slots of entries whose picture was chosen one by one, not with a set: (kind, ID, slot).
+    pub async fn picked_artwork(&self) -> Result<Vec<(String, String, String)>> {
+        let sql = "SELECT entry_kind, entry_id, slot FROM artwork_change WHERE own = 0 AND batch_id IS NULL AND state <> 'undone'
+             AND id = (SELECT MAX(id) FROM artwork_change AS other WHERE other.target = artwork_change.target
+                       AND other.slot = artwork_change.slot AND other.state <> 'undone')";
+        Ok(sqlx::query(sql).fetch_all(self.pool()).await?.iter().map(|row| (row.get(0), row.get(1), row.get(2))).collect())
     }
 
     /// The TMDB show and season set by hand for an anime.
@@ -244,16 +316,16 @@ impl Store {
             .await?)
     }
 
-    /// A franchise's changes, newest first, each with whether it is the one standing for its slot.
+    /// A franchise's changes made one by one, newest first, each with whether it is the one standing for its slot.
     pub async fn artwork_changes(&self, franchise_id: i64, limit: i64) -> Result<Vec<(ArtworkChange, bool)>> {
         let sql = format!(
             "SELECT {}, state <> 'undone' AND id = (SELECT MAX(id) FROM artwork_change AS other
                  WHERE other.target = artwork_change.target AND other.slot = artwork_change.slot AND other.state <> 'undone')
-             FROM artwork_change WHERE {FRANCHISE} = ? ORDER BY id DESC LIMIT ?",
+             FROM artwork_change WHERE {FRANCHISE} = ? AND batch_id IS NULL ORDER BY id DESC LIMIT ?",
             columns()
         );
         let rows = sqlx::query(&sql).bind(franchise_id).bind(limit).fetch_all(self.pool()).await?;
-        Ok(rows.iter().map(|row| (change(row), row.get(17))).collect())
+        Ok(rows.iter().map(|row| (change(row), row.get(18))).collect())
     }
 
     /// Drops changes older than `before` that no longer stand. Answers how many, and the item lists of all that stay (which

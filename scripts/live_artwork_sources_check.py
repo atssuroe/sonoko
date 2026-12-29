@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Takes pictures from MediUX through Sonoko, with real Shoko, Shokofin and Jellyfin (docs/artwork.md, phase 4).
+"""Takes pictures, and whole sets, from MediUX through Sonoko, with real Shoko, Shokofin and Jellyfin (docs/artwork.md, phase 4).
 
     SONOKO_BIN=<sonoko binary> python3 scripts/live_artwork_sources_check.py <working folder> <live-shoko.env> tmdb
 
@@ -17,6 +17,9 @@ import live_artwork_page_check as page_check
 from live_artwork_check import Jellyfin, call, record, wait_idle
 from live_artwork_keep_check import Keeper, link_films
 from live_artwork_page_check import ALL, ANIME, SONOKO, Sonoko, mark
+from live_artwork_pick_check import KINDS
+
+KINDS.update({"still": "Primary", "thumb": "Thumb"})
 
 
 class Taker(Keeper):
@@ -73,6 +76,45 @@ def run(name, sonoko, series):
     at.gate("it stays after a scan", at.widths([film["id"]], "primary"), [image["width"]])
     at.refresh([film["id"]])
     at.gate("and after Replace existing images", at.widths([film["id"]], "primary"), [image["width"]])
+
+
+    sets(name, sonoko, at)
+
+
+def sets(name, sonoko, at):
+    """A whole set of the show both anime are seasons of, posters and title cards, applied and undone."""
+    artwork = f"{SONOKO}/api/v3/series/{sonoko.id}/artwork"
+    at.reread()
+    found = call("GET", f"{artwork}/sets", sonoko.auth)
+    listed = [{k: v for k, v in s.items() if k != "cover"} for s in found["sets"]]
+    print(f"     [{name}] {len(listed)} sets for {found['episodes']} episodes: {listed[:6]}")
+    record("gate", name, "MediUX has sets for the franchise", bool(listed))
+    record("note", name, "some have title cards", any(s["titleCards"] for s in listed), str(sum(1 for s in listed if s["titleCards"])))
+    if not listed:
+        return
+    chosen = max(listed, key=lambda s: (s["titleCards"], s["posters"]))
+    seen = call("GET", f"{artwork}/sets/{chosen['kind']}/{chosen['id']}", sonoko.auth)
+    print(f"     [{name}] {seen['title']!r} by {seen['creator']}: {[(p['itemId'][:6], p['slot'], p['own'], p['width'], len(p['on'])) for p in seen['picks']]}")
+    record("gate", name, "its pictures have places", bool(seen["picks"]), f"{len(seen['picks'])} of {seen['pictures']}")
+    films = [p for p in seen["picks"] if p["picked"]]
+    print(f"     [{name}] already chosen by hand: {len(films)}")
+
+    look = lambda: {(i, p["slot"]): at.widths([i], p["slot"])[0] for p in seen["picks"] for i in p["on"]}  # noqa: E731
+    want = {(i, p["slot"]): p["width"] for p in seen["picks"] for i in p["on"]}
+    before = look()
+    ticked = [{"itemId": p["itemId"], "slot": p["slot"]} for p in seen["picks"]]
+    at.command("ApplyArtworkSet", seriesId=sonoko.id, setKind=chosen["kind"], setId=chosen["id"], picks=ticked)
+    wrong = lambda now, want: {k: (now[k], want[k]) for k in want if now[k] != want[k]}  # noqa: E731
+    at.gate(f"all {len(want)} places show the set", wrong(look(), want), {})
+    changes = at.reread()["changes"]
+    at.gate("Changes has it as one line", [c.get("batch") is not None for c in changes[:2]], [True, False])
+    at.jellyfin.scan()
+    at.gate("they stay after a scan", wrong(look(), want), {})
+    at.refresh(sorted({i for i, _ in want}))
+    at.command("CheckArtwork")
+    at.gate("and after Replace existing images and a check", wrong(look(), want), {})
+    at.command("UndoArtworkSet", batchId=changes[0]["batch"])
+    at.gate("undo puts everything back", wrong(look(), before), {})
 
 
 def main():

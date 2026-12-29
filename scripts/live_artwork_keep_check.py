@@ -32,8 +32,8 @@ class Keeper(Chooser):
         query = urllib.parse.urlencode({"itemId": item["id"], "slot": slot})
         return call("DELETE", f"{SONOKO}/api/v3/series/{self.sonoko.id}/artwork/choice?{query}", self.sonoko.auth)
 
-    def command(self, name):
-        started = call("POST", f"{SONOKO}/api/v3/command", self.sonoko.auth, {"name": name})
+    def command(self, name, **more):
+        started = call("POST", f"{SONOKO}/api/v3/command", self.sonoko.auth, {"name": name, **more})
 
         def done():
             now = call("GET", f"{SONOKO}/api/v3/command/{started['id']}", self.sonoko.auth)

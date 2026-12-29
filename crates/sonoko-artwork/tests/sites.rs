@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Sites, Source, SourceError, Title};
+use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Of, SetKind, Sites, Source, SourceError, Title};
 use wiremock::matchers::{header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -33,7 +33,7 @@ fn client(server: &MockServer) -> ArtworkClient {
 
 async fn images(client: &ArtworkClient, source: Source, title: &Title) -> Vec<Image> {
     match client.images(source, title, None).await.unwrap() {
-        Answer::Images { images, .. } => images,
+        Answer::Found { found, .. } => found,
         Answer::Unchanged => panic!("nothing was known"),
     }
 }
@@ -80,7 +80,7 @@ async fn mediux_names_its_makers_and_is_asked_politely() {
     let route = Mock::given(path("/mediux/shows/4400/assets")).and(header_exists("user-agent"));
     route.respond_with(fixture("mediux-show-assets.json").insert_header("etag", "\"one\"")).mount(&server).await;
     let client = client(&server);
-    let Answer::Images { images: found, etag } = client.images(Source::Mediux, &SHOW, None).await.unwrap() else { panic!() };
+    let Answer::Found { found, etag } = client.images(Source::Mediux, &SHOW, None).await.unwrap() else { panic!() };
     assert_eq!(found.len(), 2, "no vector logo");
     assert_eq!(found[0].creator.as_deref(), Some("madeup"));
     assert_eq!(found[0].url.path(), "/mediux-images/assets/original/00000000-0000-4000-8000-000000000001.jpg");
@@ -143,4 +143,30 @@ async fn an_episodes_pictures_are_its_own_on_tmdb_and_its_seasons_on_mediux() {
     for source in [Source::Mediux, Source::Fanart] {
         assert_eq!(images(&client, source, &episode).await, [], "neither is asked");
     }
+}
+
+#[tokio::test]
+async fn a_mediux_set_says_what_each_picture_is_of() {
+    let server = MockServer::start().await;
+    for (route, name) in [
+        ("/mediux/shows/4400/sets", "mediux-show-sets.json"),
+        ("/mediux/show-set/990001", "mediux-show-set.json"),
+        ("/mediux/collection-set/990002", "mediux-collection-set.json"),
+    ] {
+        Mock::given(method("GET")).and(path(route)).respond_with(fixture(name)).expect(1).mount(&server).await;
+    }
+    let client = client(&server);
+    let Answer::Found { found, .. } = client.sets(SetKind::Show, 4400, None).await.unwrap() else { panic!() };
+    assert_eq!((found[0].id, found[0].creator.as_str(), found[0].downloads), (990001, "madeup", 42));
+    let Answer::Found { found: Some(set), .. } = client.set(SetKind::Show, 990001, None).await.unwrap() else { panic!() };
+    let of: Vec<(Of, Kind)> = set.pictures.iter().map(|(of, image)| (*of, image.kind)).collect();
+    let card = |number| (Of::Episode { show: 4400, season: 1, number }, Kind::Still);
+    let season = |number| (Of::Season { show: 4400, number }, Kind::Poster);
+    let show = Of::Show(4400);
+    assert_eq!(of, [(show, Kind::Poster), (show, Kind::Thumb), season(1), card(1), card(2), card(9), season(2)]);
+    assert!(set.pictures[3].1.url.path().ends_with(".jpg"), "no AVIF");
+    let Answer::Found { found: Some(set), .. } = client.set(SetKind::Collection, 990002, None).await.unwrap() else { panic!() };
+    assert_eq!(set.pictures.iter().map(|(of, _)| *of).collect::<Vec<_>>(), [Of::Collection(70), Of::Movie(55)]);
+    let Answer::Found { found, .. } = client.set(SetKind::Movie, 1, None).await.unwrap() else { panic!() };
+    assert_eq!(found, None, "one that is gone");
 }

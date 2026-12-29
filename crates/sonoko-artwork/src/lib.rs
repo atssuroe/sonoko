@@ -134,12 +134,74 @@ pub struct Image {
     pub season: Option<i64>,
     /// The episode a season's image is for.
     pub episode: Option<i64>,
+    /// The MediUX set it belongs to.
+    pub set: Option<(SetKind, i64)>,
+}
+
+/// A kind of MediUX set, by whose set it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SetKind {
+    Show,
+    Movie,
+    Collection,
+}
+
+impl SetKind {
+    /// MediUX's name for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Show => "showSet",
+            Self::Movie => "movieSet",
+            Self::Collection => "collectionSet",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Show, Self::Movie, Self::Collection].into_iter().find(|kind| kind.name() == name)
+    }
+
+    fn route(self) -> &'static str {
+        match self {
+            Self::Show => "show-set",
+            Self::Movie => "movie-set",
+            Self::Collection => "collection-set",
+        }
+    }
+}
+
+/// A MediUX set, without its pictures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetInfo {
+    pub id: i64,
+    pub title: String,
+    pub creator: String,
+    pub language: Option<String>,
+    pub downloads: i64,
+    pub updated: String,
+}
+
+/// What a set's picture is of, by TMDB's IDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Of {
+    Show(i64),
+    Season { show: i64, number: i64 },
+    Episode { show: i64, season: i64, number: i64 },
+    Movie(i64),
+    Collection(i64),
+}
+
+/// A set with its pictures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Set {
+    pub info: SetInfo,
+    pub description: Option<String>,
+    pub pictures: Vec<(Of, Image)>,
 }
 
 #[derive(Debug)]
-pub enum Answer {
+pub enum Answer<T = Vec<Image>> {
     /// `etag` names this state of the answer, for asking again.
-    Images { images: Vec<Image>, etag: Option<String> },
+    Found { found: T, etag: Option<String> },
     /// The same as the one with the given `etag`.
     Unchanged,
 }
@@ -209,25 +271,51 @@ impl ArtworkClient {
 
     /// A title's images on a site: none for a title it doesn't have.
     pub async fn images(&self, source: Source, title: &Title, etag: Option<&str>) -> Result<Answer, SourceError> {
-        let Some(route) = route(source, title) else { return Ok(Answer::Images { images: vec![], etag: None }) };
-        let mut request = self.request(source, &route);
+        let Some(route) = route(source, title) else { return Ok(Answer::Found { found: vec![], etag: None }) };
+        match source {
+            Source::Tmdb => self.answer(source, &route, etag, |found| self.tmdb(found)).await,
+            Source::Fanart => self.answer(source, &route, etag, |found: Value| self.fanart(&found)).await,
+            Source::Mediux => self.answer(source, &route, etag, |found| self.mediux(found)).await,
+        }
+    }
+
+    /// The sets MediUX has for a show, a film or a collection, newest first.
+    pub async fn sets(&self, kind: SetKind, tmdb: i64, etag: Option<&str>) -> Result<Answer<Vec<SetInfo>>, SourceError> {
+        let list = match kind {
+            SetKind::Show => "shows",
+            SetKind::Movie => "movies",
+            SetKind::Collection => "collections",
+        };
+        let read = |found: MediuxData<Vec<MediuxSet>>| found.data.into_iter().map(MediuxSet::info).collect();
+        self.answer(Source::Mediux, &format!("{list}/{tmdb}/sets"), etag, read).await
+    }
+
+    /// A MediUX set with its pictures; none when it is gone.
+    pub async fn set(&self, kind: SetKind, id: i64, etag: Option<&str>) -> Result<Answer<Option<Set>>, SourceError> {
+        let read = |found: MediuxData<MediuxSet>| Some(self.mediux_set(kind, found.data));
+        self.answer(Source::Mediux, &format!("{}/{id}", kind.route()), etag, read).await
+    }
+
+    async fn answer<A: DeserializeOwned, T: Default>(
+        &self,
+        source: Source,
+        route: &str,
+        etag: Option<&str>,
+        read: impl FnOnce(A) -> T,
+    ) -> Result<Answer<T>, SourceError> {
+        let mut request = self.request(source, route);
         if let Some(etag) = etag {
             request = request.header(header::IF_NONE_MATCH, etag);
         }
         let response = self.send(source, request).await?;
         match response.status() {
             StatusCode::NOT_MODIFIED => return Ok(Answer::Unchanged),
-            StatusCode::NOT_FOUND | StatusCode::GONE => return Ok(Answer::Images { images: vec![], etag: None }),
+            StatusCode::NOT_FOUND | StatusCode::GONE => return Ok(Answer::Found { found: T::default(), etag: None }),
             status if !status.is_success() => return Err(SourceError::Status { site: source.name(), status: status.as_u16() }),
             _ => {}
         }
         let etag = response.headers().get(header::ETAG).and_then(|etag| etag.to_str().ok()).map(str::to_string);
-        let images = match source {
-            Source::Tmdb => self.tmdb(decode(source, response).await?),
-            Source::Fanart => self.fanart(&decode(source, response).await?),
-            Source::Mediux => self.mediux(decode(source, response).await?),
-        };
-        Ok(Answer::Images { images, etag })
+        Ok(Answer::Found { found: read(decode(source, response).await?), etag })
     }
 
     /// Whether a site answers, with these keys.
@@ -316,6 +404,7 @@ impl ArtworkClient {
                         creator: None,
                         season: None,
                         episode: None,
+                        set: None,
                     })
                 })
                 .collect()
@@ -378,6 +467,7 @@ impl ArtworkClient {
                     creator: None,
                     season,
                     episode: None,
+                    set: None,
                 });
             }
         }
@@ -389,32 +479,81 @@ impl ArtworkClient {
         host == "fanart.tv" || host.ends_with(".fanart.tv") || url.origin() == self.sites.fanart.origin()
     }
 
-    fn mediux(&self, found: MediuxAnswer) -> Vec<Image> {
+    /// None for a file Shoko and Jellyfin don't take.
+    fn mediux_image(&self, asset: MediuxAsset, kind: Kind) -> Option<Image> {
+        let id = asset.id;
+        if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+            return None;
+        }
+        // Shoko and Jellyfin take no AVIF. MediUX has a JPEG of each but logos.
+        let path = match asset.extension.as_str() {
+            "avif" if kind != Kind::Logo => format!("assets/jpg/{id}.jpg"),
+            extension if usable(&format!(".{extension}")) => format!("assets/original/{id}.{extension}"),
+            _ => return None,
+        };
+        Some(Image {
+            url: self.sites.mediux_images.join(&path).ok()?,
+            preview: self.sites.mediux_images.join(&format!("assets/w300/{id}.avif")).ok()?,
+            id,
+            kind,
+            language: language(asset.language),
+            width: asset.width,
+            height: asset.height,
+            creator: asset.creator.map(|creator| creator.username),
+            season: None,
+            episode: None,
+            set: asset.set.and_then(|set| Some((SetKind::parse(&set.kind)?, set.id))),
+        })
+    }
+
+    fn mediux_set(&self, kind: SetKind, mut set: MediuxSet) -> Set {
+        let mut pictures = Vec::new();
+        let mut add = |of: Of, kind: Kind, asset: Option<MediuxAsset>| {
+            pictures.extend(asset.and_then(|asset| self.mediux_image(asset, kind)).map(|image| (of, image)));
+        };
+        let mut slots = |of: Of, title: &mut MediuxTitle| {
+            add(of, Kind::Poster, title.poster.take());
+            add(of, Kind::Backdrop, title.backdrop.take());
+            add(of, Kind::Logo, title.logo.take());
+            add(of, Kind::Thumb, title.thumb.take());
+        };
+        if let Some(show) = &mut set.show {
+            let id = show.id;
+            slots(Of::Show(id), show);
+            for season in &mut show.seasons {
+                let number = season.season_number;
+                let mut own = MediuxTitle { poster: season.poster.take(), backdrop: season.backdrop.take(), ..Default::default() };
+                slots(Of::Season { show: id, number }, &mut own);
+                for episode in &mut season.episodes {
+                    let mut card = MediuxTitle { thumb: episode.titlecard.take(), ..Default::default() };
+                    slots(Of::Episode { show: id, season: number, number: episode.episode_number }, &mut card);
+                }
+            }
+        }
+        if let Some(movie) = &mut set.movie {
+            slots(Of::Movie(movie.id), movie);
+        }
+        if let Some(collection) = &mut set.collection {
+            slots(Of::Collection(collection.id), collection);
+            for movie in &mut collection.movies {
+                slots(Of::Movie(movie.id), movie);
+            }
+        }
+        let description = set.description.take().filter(|text| !text.is_empty());
+        let info = set.info();
+        for (of, image) in &mut pictures {
+            if matches!(of, Of::Episode { .. }) {
+                image.kind = Kind::Still;
+            }
+            image.creator = Some(info.creator.clone());
+            image.set = Some((kind, info.id));
+        }
+        Set { info, description, pictures }
+    }
+
+    fn mediux(&self, found: MediuxData<MediuxAssets>) -> Vec<Image> {
         let list = |list: Vec<MediuxAsset>, kind: Kind| -> Vec<Image> {
-            list.into_iter()
-                .filter(|asset| asset.id.len() == 36 && asset.id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
-                .filter_map(|asset| {
-                    let id = asset.id;
-                    // Shoko and Jellyfin take no AVIF. MediUX has a JPEG of each but logos.
-                    let path = match asset.extension.as_str() {
-                        "avif" if kind != Kind::Logo => format!("assets/jpg/{id}.jpg"),
-                        extension if usable(&format!(".{extension}")) => format!("assets/original/{id}.{extension}"),
-                        _ => return None,
-                    };
-                    Some(Image {
-                        url: self.sites.mediux_images.join(&path).ok()?,
-                        preview: self.sites.mediux_images.join(&format!("assets/w300/{id}.avif")).ok()?,
-                        id,
-                        kind,
-                        language: language(asset.language),
-                        width: asset.width,
-                        height: asset.height,
-                        creator: asset.creator.map(|creator| creator.username),
-                        season: None,
-                        episode: None,
-                    })
-                })
-                .collect()
+            list.into_iter().filter_map(|asset| self.mediux_image(asset, kind)).collect()
         };
         let mut all = list(found.data.posters, Kind::Poster);
         all.extend(list(found.data.backdrops, Kind::Backdrop));
@@ -489,8 +628,87 @@ struct TmdbImage {
 }
 
 #[derive(Deserialize)]
-struct MediuxAnswer {
-    data: MediuxAssets,
+struct MediuxData<T> {
+    data: T,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediuxSet {
+    id: i64,
+    title: String,
+    #[serde(default)]
+    description: Option<String>,
+    creator: MediuxCreator,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    download_count: i64,
+    #[serde(default)]
+    updated_at: String,
+    #[serde(default)]
+    show: Option<MediuxTitle>,
+    #[serde(default)]
+    movie: Option<MediuxTitle>,
+    #[serde(default)]
+    collection: Option<MediuxTitle>,
+}
+
+impl MediuxSet {
+    fn info(self) -> SetInfo {
+        SetInfo {
+            id: self.id,
+            title: self.title,
+            creator: self.creator.username,
+            language: language(self.language),
+            downloads: self.download_count,
+            updated: self.updated_at,
+        }
+    }
+}
+
+/// A show, a film or a collection in a set, with the pictures the set has for it.
+#[derive(Default, Deserialize)]
+struct MediuxTitle {
+    id: i64,
+    #[serde(default)]
+    poster: Option<MediuxAsset>,
+    #[serde(default)]
+    backdrop: Option<MediuxAsset>,
+    #[serde(default)]
+    logo: Option<MediuxAsset>,
+    #[serde(default)]
+    thumb: Option<MediuxAsset>,
+    #[serde(default)]
+    seasons: Vec<MediuxSeason>,
+    #[serde(default)]
+    movies: Vec<MediuxTitle>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediuxSeason {
+    season_number: i64,
+    #[serde(default)]
+    poster: Option<MediuxAsset>,
+    #[serde(default)]
+    backdrop: Option<MediuxAsset>,
+    #[serde(default)]
+    episodes: Vec<MediuxCard>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediuxCard {
+    episode_number: i64,
+    #[serde(default)]
+    titlecard: Option<MediuxAsset>,
+}
+
+#[derive(Deserialize)]
+struct MediuxSetName {
+    kind: String,
+    id: i64,
 }
 
 #[derive(Deserialize)]
@@ -528,6 +746,8 @@ struct MediuxAsset {
     height: Option<i64>,
     #[serde(default)]
     creator: Option<MediuxCreator>,
+    #[serde(default)]
+    set: Option<MediuxSetName>,
 }
 
 #[derive(Deserialize)]

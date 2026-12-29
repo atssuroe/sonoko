@@ -1,0 +1,154 @@
+/* Sonoko: MediUX's sets, and one set's pictures beside those they replace. */
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.reading {
+  color: var(--helpTextColor);
+  text-align: center;
+}
+
+.sets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(45%, 170px), 1fr));
+  gap: 18px;
+}
+
+.set {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+
+  cursor: pointer;
+  gap: 4px;
+
+  &:hover .cover,
+  &:focus-visible .cover {
+    outline: 2px solid var(--primaryColor);
+    outline-offset: 2px;
+  }
+}
+
+.cover {
+  display: block;
+  border-radius: 6px;
+  background-color: var(--paperWarm);
+  aspect-ratio: 2 / 3;
+
+  img {
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    object-fit: contain;
+  }
+}
+
+.facts {
+  color: var(--helpTextColor);
+  font-weight: normal;
+  font-size: 12px;
+}
+
+.about {
+  margin: 0 0 14px;
+  color: var(--inkMuted);
+}
+
+.group {
+  margin: 20px 0 10px;
+  font-weight: 600;
+  font-size: 16px;
+
+  label {
+    display: inline-flex;
+    align-items: baseline;
+    cursor: pointer;
+    gap: 8px;
+  }
+}
+
+.picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+}
+
+.wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+
+.pick {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  padding: 8px;
+  border: 1px solid var(--borderColor);
+  border-radius: 8px;
+  opacity: 0.65;
+  cursor: pointer;
+  gap: 8px;
+}
+
+.ticked {
+  border-color: var(--primaryColor);
+  opacity: 1;
+}
+
+.pictures {
+  --shape: 16 / 9;
+
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+
+  img,
+  .none {
+    width: 100%;
+    border-radius: 5px;
+    background-color: var(--paperWarm);
+    aspect-ratio: var(--shape);
+    object-fit: contain;
+  }
+
+  .now {
+    opacity: 0.6;
+  }
+}
+
+.primary {
+  --shape: 2 / 3;
+}
+
+.logo {
+  --shape: 5 / 2;
+}
+
+.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--helpTextColor);
+  font-size: 12px;
+}
+
+.name {
+  display: flex;
+  align-items: baseline;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  gap: 8px;
+}
+
+.back {
+  margin-right: auto;
+}

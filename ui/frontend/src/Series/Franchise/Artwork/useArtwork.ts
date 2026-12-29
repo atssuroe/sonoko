@@ -106,6 +106,16 @@ export interface ArtworkChange {
   own: boolean;
 }
 
+/** A whole set, applied and undone together. */
+export interface ArtworkSetChange {
+  batch: number;
+  at: string;
+  label: string;
+  slots: { slot: ArtworkSlot; count: number }[];
+  state: 'applied' | 'undone';
+  canUndo: boolean;
+}
+
 export interface Artwork {
   jellyfinVersion: string;
   structure: string | null;
@@ -115,7 +125,7 @@ export interface Artwork {
   shows: ArtworkShow[];
   movies: ArtworkMovie[];
   collections: ArtworkItem[];
-  changes: ArtworkChange[];
+  changes: (ArtworkChange | ArtworkSetChange)[];
 }
 
 export function stillState(episode: ArtworkItem): StillState | null {

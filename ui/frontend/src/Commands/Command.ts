@@ -39,6 +39,18 @@ export interface MissingArtworkCommandBody extends BaseCommandBody {
   seriesId?: number;
 }
 
+// Sonoko: applying a MediUX set, and undoing one.
+export interface ArtworkSetCommandBody extends BaseCommandBody {
+  seriesId: number;
+  setKind: string;
+  setId: number;
+  picks: { itemId: string; slot: string }[];
+}
+
+export interface UndoArtworkSetCommandBody extends BaseCommandBody {
+  batchId: number;
+}
+
 export interface MultipleSeriesCommandBody extends BaseCommandBody {
   seriesIds: number[];
 }
@@ -80,6 +92,8 @@ export interface ManualImportCommandBody extends BaseCommandBody {
 
 export type CommandBody =
   | MissingArtworkCommandBody
+  | ArtworkSetCommandBody
+  | UndoArtworkSetCommandBody
   | SeriesCommandBody
   | MultipleSeriesCommandBody
   | SeasonCommandBody

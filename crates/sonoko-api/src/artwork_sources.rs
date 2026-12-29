@@ -7,6 +7,7 @@
 //! Each site is asked one thing at a time, its answers are kept for six hours, and a site that asks for a pause gets it.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Sites, Source, SourceError, Title};
+use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Set, SetInfo, SetKind, Sites, Source, SourceError, Title};
 use sonoko_decision::artwork::{SeasonMatch, match_season};
 use sonoko_shoko::{ShokoClient, ShokoError};
 
@@ -26,17 +27,19 @@ use crate::{ApiError, AppState};
 
 const KEEP: Duration = Duration::from_secs(6 * 60 * 60);
 
-struct Known {
+struct Known<T> {
     at: Instant,
     etag: Option<String>,
-    images: Arc<Vec<Image>>,
+    found: Arc<T>,
 }
+
+type Kept<K, T> = Mutex<HashMap<K, Known<T>>>;
 
 #[derive(Default)]
 struct Site {
     /// Held while the site is asked, so it is asked one thing at a time.
     asking: tokio::sync::Mutex<()>,
-    known: Mutex<HashMap<Title, Known>>,
+    known: Kept<Title, Vec<Image>>,
     paused_until: Mutex<Option<Instant>>,
 }
 
@@ -45,12 +48,15 @@ struct Site {
 pub struct SourcesState {
     sites: Sites,
     kept: Arc<[Site; 3]>,
+    /// MediUX's sets of each title, and the sets looked at.
+    set_lists: Arc<Kept<(SetKind, i64), Vec<SetInfo>>>,
+    sets: Arc<Kept<(SetKind, i64), Option<Set>>>,
 }
 
 impl SourcesState {
     /// The sites at other addresses (tests point them at a stand-in).
     pub fn new(sites: Sites) -> Self {
-        Self { sites, kept: Arc::default() }
+        Self { sites, ..Default::default() }
     }
 
     fn site(&self, source: Source) -> &Site {
@@ -65,13 +71,20 @@ impl SourcesState {
         }
     }
 
-    async fn images(&self, client: &ArtworkClient, source: Source, title: &Title) -> Result<Arc<Vec<Image>>, SourceError> {
+    /// Asks a site for something, unless its answer is recent or it asked for a pause.
+    async fn ask<K: Eq + Hash + Clone, T>(
+        &self,
+        source: Source,
+        kept: &Kept<K, T>,
+        key: &K,
+        ask: impl AsyncFnOnce(Option<&str>) -> Result<Answer<T>, SourceError>,
+    ) -> Result<Arc<T>, SourceError> {
         let site = self.site(source);
         let _one = site.asking.lock().await;
         let etag = {
-            let known = site.known.lock().unwrap_or_else(PoisonError::into_inner);
-            match known.get(title) {
-                Some(known) if known.at.elapsed() < KEEP => return Ok(known.images.clone()),
+            let known = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            match known.get(key) {
+                Some(known) if known.at.elapsed() < KEEP => return Ok(known.found.clone()),
                 known => known.and_then(|known| known.etag.clone()),
             }
         };
@@ -80,29 +93,47 @@ impl SourcesState {
         if let Some(wait) = left {
             return Err(SourceError::Slower { site: source.name(), wait });
         }
-        let answer = client.images(source, title, etag.as_deref()).await;
+        let answer = ask(etag.as_deref()).await;
         if let Err(SourceError::Slower { wait, .. }) = &answer {
             *site.paused_until.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + *wait);
         }
-        let mut known = site.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = kept.lock().unwrap_or_else(PoisonError::into_inner);
         match answer? {
-            Answer::Images { images, etag } => {
-                let images = Arc::new(images);
-                known.insert(title.clone(), Known { at: Instant::now(), etag, images: images.clone() });
-                Ok(images)
+            Answer::Found { found, etag } => {
+                let found = Arc::new(found);
+                known.insert(key.clone(), Known { at: Instant::now(), etag, found: found.clone() });
+                Ok(found)
             }
             Answer::Unchanged => {
-                let known = known.get_mut(title).ok_or(SourceError::Status { site: source.name(), status: 304 })?;
+                let known = known.get_mut(key).ok_or(SourceError::Status { site: source.name(), status: 304 })?;
                 known.at = Instant::now();
-                Ok(known.images.clone())
+                Ok(known.found.clone())
             }
         }
+    }
+
+    pub(crate) async fn images(&self, client: &ArtworkClient, source: Source, title: &Title) -> Result<Arc<Vec<Image>>, SourceError> {
+        self.ask(source, &self.site(source).known, title, async |etag| client.images(source, title, etag).await).await
+    }
+
+    pub(crate) async fn set_list(&self, client: &ArtworkClient, kind: SetKind, tmdb: i64) -> Result<Arc<Vec<SetInfo>>, SourceError> {
+        self.ask(Source::Mediux, &self.set_lists, &(kind, tmdb), async |etag| client.sets(kind, tmdb, etag).await).await
+    }
+
+    pub(crate) async fn set(&self, client: &ArtworkClient, kind: SetKind, id: i64) -> Result<Arc<Option<Set>>, SourceError> {
+        self.ask(Source::Mediux, &self.sets, &(kind, id), async |etag| client.set(kind, id, etag).await).await
     }
 
     /// An image a site answered with, by its ID.
     fn known_image(&self, source: Source, id: &str) -> Option<Image> {
         let known = self.site(source).known.lock().unwrap_or_else(PoisonError::into_inner);
-        known.values().find_map(|known| known.images.iter().find(|image| image.id == id).cloned())
+        let listed = known.values().find_map(|known| known.found.iter().find(|image| image.id == id).cloned());
+        let in_sets = || {
+            let sets = self.sets.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut pictures = sets.values().filter_map(|known| known.found.as_ref().as_ref()).flat_map(|set| &set.pictures);
+            pictures.find(|(_, image)| image.id == id).map(|(_, image)| image.clone())
+        };
+        listed.or_else(|| if source == Source::Mediux { in_sets() } else { None })
     }
 }
 
@@ -125,8 +156,8 @@ struct Wanted {
     season: Option<Value>,
 }
 
-/// The season of each episode of the TMDB shows read so far: a franchise's anime are mostly of one.
-type Shows = HashMap<i64, HashMap<i64, i64>>;
+/// The season and number of each episode of the TMDB shows read so far: a franchise's anime are mostly of one.
+pub(crate) type Shows = HashMap<i64, HashMap<i64, (i64, i64)>>;
 
 async fn wanted(state: &AppState, shoko: &ShokoClient, subject: &Subject, slot: Slot) -> Result<Wanted, ApiError> {
     let number = || subject.id.parse::<i64>().ok();
@@ -221,7 +252,7 @@ pub(crate) async fn still_titles(shoko: &ShokoClient, kind: &str, id: &str) -> R
 }
 
 /// The TMDB season most of an anime's regular episodes are linked to.
-async fn episodes_season(
+pub(crate) async fn episodes_season(
     state: &AppState,
     shoko: &ShokoClient,
     aid: i64,
@@ -232,14 +263,14 @@ async fn episodes_season(
     let linked: HashSet<i64> = links.iter().filter(|link| link.episode > 0 && link.show > 0).map(|link| link.show).collect();
     for show in linked.into_iter().filter(|show| !shows.contains_key(show)).collect::<Vec<_>>() {
         let episodes = shoko.tmdb_show_episodes(show).await.map_err(shoko_problem)?;
-        shows.insert(show, episodes.into_iter().map(|episode| (episode.id, episode.season_number)).collect());
+        shows.insert(show, episodes.into_iter().map(|episode| (episode.id, (episode.season_number, episode.episode_number))).collect());
     }
     let regular: HashSet<i64> =
         state.store.episodes_of(aid).await?.into_iter().filter(|episode| episode.ep_type == 1).map(|episode| episode.eid).collect();
     let mut places: HashMap<i64, Option<(i64, i64)>> = HashMap::new();
     for link in links.iter().filter(|link| regular.is_empty() || regular.contains(&link.anidb_episode)) {
         let place = places.entry(link.anidb_episode).or_default();
-        *place = place.or_else(|| Some((link.show, *shows.get(&link.show)?.get(&link.episode)?)));
+        *place = place.or_else(|| Some((link.show, shows.get(&link.show)?.get(&link.episode)?.0)));
     }
     Ok(match_season(&places.into_values().collect::<Vec<_>>()))
 }
