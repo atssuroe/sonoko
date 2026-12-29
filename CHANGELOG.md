@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.1.27] - 2026-12-29
+
+**Make a backup before updating** (System > Backup > Backup Now, and keep a copy outside Sonoko). This version changes
+the database, and 0.1.26 won't open it afterwards: going back needs the backup.
+
+### Added
+
+- **Artwork page**, from a franchise's toolbar, for Jellyfin 12 libraries made by Shokofin (Jellyfin's URL and API key
+  in Settings > Connect). It shows the pictures Jellyfin has for the franchise's shows, seasons, movies and collections,
+  and which items share their pictures.
+- **Choose a poster, backdrop or logo**: press a picture, then take one Shoko has or upload your own. The choice reaches
+  the anime in every library, and stays after scans and "Replace existing images". Each choice can be undone under
+  **Changes**. This needs an **administrator's** key in Settings > Shoko.
+- **Only This One** gives one show, season, movie or collection its own picture, such as a show poster that differs from
+  season 1's. The **Check Artwork** task puts it back when Jellyfin loses it: within minutes of a scan, or within an hour.
+- **Pictures from MediUX, TMDB and fanart.tv**, each off until turned on in Settings > General > Artwork. MediUX needs no
+  key, TMDB a Read Access Token, and fanart.tv a project key. The window says which TMDB season it took the anime for,
+  warns when that is unsure, and lets you pick another. TMDB and fanart.tv have not been tried with real keys yet: use
+  **Test** there.
+- System > Status warns when a `poster.jpg` beside the videos is in the way of a chosen picture, when something keeps
+  replacing one, and when Shokofin's settings ignore Shoko's preferred images.
+
+### Known limits
+
+- Episode stills and banners can't be chosen yet.
+- Not tried yet: large libraries, and Shokofin's Lax mode.
+
 ## [0.1.26] - 2026-12-28
 
 ### Added
