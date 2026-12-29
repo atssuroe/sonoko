@@ -345,7 +345,7 @@ async fn the_check_only_reports_until_told_to_fill() {
     assert_eq!(report["items"][1]["missing"], json!(["primary"]), "the season");
 
     // Without TMDB, what Shoko has.
-    assert_eq!(set.check(json!({ "fill": true })).await, "Gave 1 episodes a picture. 4 of 6 episodes have no picture of their own");
+    assert_eq!(set.check(json!({ "fill": true })).await, "Gave 1 episode a picture. 4 of 6 episodes have no picture of their own");
     assert_eq!(set.picture("e2", "Primary"), Some(jpeg("held")));
     assert!(!set.world.lock().unwrap().preferred.contains_key("2"), "Shoko had it already");
 
@@ -353,7 +353,7 @@ async fn the_check_only_reports_until_told_to_fill() {
     set.call("PUT", "settings/artwork", Some(json!({ "tmdbToken": "token" }))).await;
     assert_eq!(
         set.check(json!({ "fill": true, "seriesId": set.id })).await,
-        "Gave 1 episodes a picture. 3 of 6 episodes have no picture of their own"
+        "Gave 1 episode a picture. 3 of 6 episodes have no picture of their own"
     );
     assert_eq!(set.picture("e3", "Primary"), Some(jpeg("stillThree.jpg")));
     assert_eq!(set.world.lock().unwrap().preferred["3"], UPLOADED);

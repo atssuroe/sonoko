@@ -166,8 +166,7 @@ Your own pick beats a set, and a set beats automatic selection.
 | Backdrop | Yes, one preferred | 16:9, at least 1280 × 720 |
 | Logo | Yes | Transparent |
 | Episode still | Yes, as the episode’s **backdrop** | Shoko has no separate still type, and Shokofin reads it this way |
-| Banner | Yes, but see note | Shokofin returns banners without listing them as supported. Test before relying on it. |
-| Thumb, clear art, disc | No | Always an override |
+| Thumb, banner, clear art, disc | No | Always an override. Shokofin returns banners without listing them as supported, so Sonoko doesn’t rely on that. |
 
 **Films need one extra rule.** When a Shoko episode has its own poster, Shokofin stops borrowing the series’ logo and backdrop. So a film that is the only one in its series is set on the **series**. For a series holding several films, set the poster on the episode, and copy the logo and backdrop with it.
 
@@ -395,6 +394,22 @@ The picture window offers pictures from Shoko, MediUX, TMDB and fanart.tv, and s
 | Under 60% agreement the season is uncertain (tested with made-up links) | Warns, and lets you pick the season. Nothing is ever chosen by itself. |
 
 **Not done or tested:** real answers from TMDB and fanart.tv, MediUX backdrops and logos, collections, and picking a season on a real Shoko. TMDB’s terms ask for its logo beside the notice on System > Status, which still has to be added before a public release.
+
+### What episodes, thumbs and banners showed
+
+Asked for on December 29, 2026, after a new show poster seemed to turn up on every episode. In a real Jellyfin it reached no episode. Jellyfin tells apps to show the season’s or the show’s poster for an episode without a picture (`DtoService.cs`), so those episodes change with it.
+
+| Finding | What Sonoko does |
+| --- | --- |
+| Episodes without a still show a poster | Lists every episode with its own picture, or none, on the Artwork page |
+| With no still, but a backdrop on the series, Shokofin gives every episode that backdrop | Marks episodes with the same picture, by the blurhash Jellyfin keeps of each |
+| A still is a backdrop on the Shoko or TMDB episode | Prefers it there, so it stays after “Replace existing images” |
+| Jellyfin drops thumbs and banners on “Replace existing images”, and Shokofin has none to give | Keeps them as overrides, and the Check Artwork task puts them back |
+| A still Shoko gets after Jellyfin’s scan doesn’t reach Jellyfin by itself | **Check Missing Artwork** finds it, and gives it if told to fill |
+
+Filling is the first of phase 5’s rules, for episodes alone: Shoko’s picture first, then TMDB’s first still, which is made Shoko’s preferred image for the episode. It never replaces a picture that is the episode’s own, and is off in the daily check until turned on.
+
+**Not done or tested:** TMDB’s stills and fanart.tv’s thumbs, banners, clear art and discs were tested on made-up answers only, as were MediUX’s title cards and thumbs. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
 
 ### Test matrix
 

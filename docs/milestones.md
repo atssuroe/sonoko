@@ -557,8 +557,11 @@ TMDB season an anime is (`match_season`, migration 0026) and setting it by hand,
 
 **Partly passed**: Shoko and MediUX on real software (the `artwork` workflow's `sources` job,
 `scripts/live_artwork_sources_check.py`). TMDB and fanart.tv need keys and were only tested on made-up answers; run
-Settings > General > Artwork > Test with real ones to finish it. See `docs/artwork.md`, "What phase 4 showed". Next is
-phase 5: sets and rules.
+Settings > General > Artwork > Test with real ones to finish it. See `docs/artwork.md`, "What phase 4 showed".
+
+**Added after it**: episodes' pictures, thumbs, banners, clear art and discs, and the check for missing artwork with its
+filling of episodes (`artwork_missing.rs`), which is phase 5's first rule. Checked on real software by the `episodes`
+jobs (`scripts/live_artwork_episodes_check.py`). Next is the rest of phase 5: sets and rules.
 
 ## Release (v0.1.0)
 

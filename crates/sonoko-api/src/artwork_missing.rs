@@ -229,14 +229,15 @@ async fn run(state: &AppState, context: &JobContext) -> JobResult {
     let report = json!({ "at": now(), "problem": problem, "filled": fill.then_some(filled), "episodeCount": count, "episodes": episodes,
                          "items": items });
     state.store.set_setting(REPORT, &report.to_string()).await.map_err(store)?;
+    let gave = |count: i32| format!("Gave {count} episode{} a picture", if count == 1 { "" } else { "s" });
     if let Some(problem) = problem {
-        return Err(JobError::Fail(format!("Gave {filled} episodes a picture, then stopped: {problem}")));
+        return Err(JobError::Fail(format!("{}, then stopped: {problem}", gave(filled))));
     }
     let found = match lack {
         0 => format!("All {count} episodes have a picture of their own"),
         _ => format!("{lack} of {count} episodes have no picture of their own"),
     };
-    Ok(if fill { format!("Gave {filled} episodes a picture. {found}") } else { found })
+    Ok(if fill { format!("{}. {found}", gave(filled)) } else { found })
 }
 
 enum Given {

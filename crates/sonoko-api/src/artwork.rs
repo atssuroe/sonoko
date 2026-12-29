@@ -415,7 +415,11 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
         episodes.values().flatten().map(|(item, _)| item).filter(|item| item.show_id.as_deref().is_some_and(|show| known.contains(show)));
     let entries: BTreeMap<&str, Entry> =
         wanted.iter().copied().chain(of_shows).filter_map(|item| Some((item.id.as_str(), library.entry(item, &facts)?))).collect();
-    let sharing = shared(entries.iter().map(|(id, entry)| (*id, entry)));
+    // A film among the episodes has the film's entry, as its show may, but it takes the backdrop for its picture where the
+    // show takes the poster: the two share nothing.
+    let stills: HashSet<&str> = episodes.values().flatten().map(|(item, _)| item.id.as_str()).collect();
+    let of = |still: bool| shared(entries.iter().filter(|(id, _)| stills.contains(*id) == still).map(|(id, entry)| (*id, entry)));
+    let (sharing, stills_sharing) = (of(false), of(true));
 
     // What a picture of an item's own is kept under.
     let films: Vec<&Item> = wanted.iter().copied().filter(|item| item.kind == ItemKind::Movie).collect();
@@ -473,7 +477,7 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
             // The anime an entry is, when it is one of the franchise's.
             "aid": match entry { Some(Entry::ShokoSeries(id)) => by_series.get(id), _ => None },
             "sharedWith": entry
-                .and_then(|entry| sharing.get(entry))
+                .and_then(|entry| if stills.contains(item.id.as_str()) { stills_sharing.get(entry) } else { sharing.get(entry) })
                 .map(|ids| ids.iter().filter(|id| **id != item.id).collect::<Vec<_>>())
                 .unwrap_or_default(),
             "preferred": preferred,

@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Episode pictures on the Artwork page.** Show Episodes, under a season, lists each episode with the picture Jellyfin
+  has for it, and says which have none, a poster, or the same one as other episodes. Press one to choose another from
+  Shoko, TMDB or MediUX, or upload your own.
+- **Thumbs, banners, clear art and disc art** for shows, seasons, movies and collections. Shokofin gives Jellyfin none of
+  these, so Sonoko keeps the ones you choose and the **Check Artwork** task puts them back when Jellyfin loses them.
+- **Activity > Missing Artwork** lists every episode without a picture of its own, and every show, season, movie and
+  collection without a poster, backdrop, logo, thumb or banner, in all Shokofin libraries. It is checked once a day (the
+  **Check Missing Artwork** task) or with Check Now.
+- **Fill Episode Pictures**, there and on each Artwork page, gives episodes without a picture of their own the one Shoko
+  has, or else TMDB's still if its token is set. Settings > General > Artwork can have the daily check do this.
+
+### Changed
+
+- The Artwork page says why an episode can seem to change with a poster: Jellyfin shows the season's or show's poster for
+  an episode that has no picture.
+
 ### Fixed
 
 - **fanart.tv works with just a personal key.** 0.1.27 wrongly asked for a project key as well.

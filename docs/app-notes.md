@@ -696,8 +696,21 @@ Other sites (`sonoko-artwork`, `artwork_sources.rs`, phase 4). Differences from 
 - A season set by hand is one of the show Shoko links the anime to (`anime_tmdb_season`). A wrong show is put right in
   Shoko. Setting it is dropped when Shoko links another show.
 - A picture is only fetched if the site offers it for that item when it is chosen; the browser never sends an address.
-- Not made: sorting by language or size, stills and title cards, banners, and the approved TMDB logo its terms ask for
-  beside the notice on System > Status.
+- Not made: sorting by language or size, and the approved TMDB logo its terms ask for beside the notice on System >
+  Status.
+
+Episodes' pictures and missing artwork (`artwork_missing.rs`):
+
+- An episode's slot is `still`: `Primary` in Jellyfin, `Backdrop` on the Shoko or TMDB episode. `thumb`, `banner`, `art`
+  and `disc` are never shared (`Slot::shared`), so a choice for them is always the item's own.
+- `sonoko_jellyfin::episode_images` says what each episode's picture is. `Repeated` goes by the blurhash, over episodes
+  with different Shoko IDs, so one episode in two files doesn't count.
+- `CheckMissingArtwork` reads lists only, unless it fills. It fills when told to (`fill`, and `seriesId` for one
+  franchise), or daily with `artwork.fillEpisodes`. What it found is kept as the setting row `artworkMissing`, which no
+  settings route serves; `GET /api/v3/artwork/missing` does.
+- TMDB numbers are read with `alternateOrderingID=default`: Shoko otherwise numbers episodes in the preferred ordering.
+- TMDB has no thumbs, so its backdrops with a language (a title on them) are offered for one. MediUX has title cards only
+  in a season's answer.
 
 Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.

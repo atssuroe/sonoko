@@ -269,3 +269,18 @@ async fn it_says_what_is_missing() {
     assert_eq!(answer.status, StatusCode::BAD_REQUEST, "Jellyfin isn't set up");
     assert_eq!(api(&state, "GET", "/api/v3/series/999/artwork", None).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_film_shown_as_a_show_shares_nothing_with_its_episode() {
+    let items = json!([show("a0", "Film", "T55", 103, 7), season("a01", "a0", 1, "T55", 103)]);
+    let world = World::new(config("TMDB_SeriesAndMovies"), items, json!([])).await;
+    world.groups(&[(101, 7), (102, 7), (103, 7)], &[(7, 101, None)]).await;
+    answer(&world.shoko, "/api/v3/TMDB/Movie/55", json!({ "ID": 55, "CollectionID": null, "Title": "Film" })).await;
+    let episode = json!({ "Id": "e1", "SeriesId": "a0", "SeasonId": "a01", "LocationType": "FileSystem",
+                          "ProviderIds": { "Shoko Series": "103", "Shoko Episode": "T55" } });
+    answer(&world.jellyfin, "/Shows/a0/Episodes", json!({ "Items": [episode] })).await;
+    let page = world.artwork().await;
+    let (show, season) = (&page["shows"][0], &page["shows"][0]["seasons"][0]);
+    assert_eq!(show["entry"], season["stills"][0]["entry"], "one film behind both");
+    assert_eq!((show["sharedWith"].clone(), season["stills"][0]["sharedWith"].clone()), (json!(["a01"]), json!([])));
+}
