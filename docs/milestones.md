@@ -561,7 +561,15 @@ Settings > General > Artwork > Test with real ones to finish it. See `docs/artwo
 
 **Added after it**: episodes' pictures, thumbs, banners, clear art and discs, and the check for missing artwork with its
 filling of episodes (`artwork_missing.rs`), which is phase 5's first rule. Checked on real software by the `episodes`
-jobs (`scripts/live_artwork_episodes_check.py`). Next is the rest of phase 5: sets and rules.
+jobs (`scripts/live_artwork_episodes_check.py`). 
+## Artwork phase 5: sets
+
+**Scope**: whole MediUX sets, posters and title cards, seen before they are used, applied and undone together
+(`artwork_sets.rs`, migration 0027). Rules for filling posters and the rest, and following a set's later changes, are left.
+
+**Gate**: a set never touches a picture chosen by itself unless it is ticked; two previews give identical results.
+`crates/sonoko-api/tests/artwork_episodes.rs` checks the first, and a preview is worked out from lists in a fixed order. The
+`sources` job applies and undoes a real MediUX set.
 
 ## Release (v0.1.0)
 

@@ -411,6 +411,19 @@ Filling is the first of phase 5’s rules, for episodes alone: Shoko’s picture
 
 **Not done or tested:** TMDB’s stills and fanart.tv’s thumbs, banners, clear art and discs were tested on made-up answers only, as were MediUX’s title cards and thumbs. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
 
+### What phase 5 showed so far
+
+Whole MediUX sets, asked for on December 29, 2026 with title cards in mind. On real software that evening, a set of three posters and five title cards from the real MediUX went onto two anime linked to two seasons of one TMDB show. It stayed after a scan and after “Replace existing images”, and one undo put everything back.
+
+| Finding | What Sonoko does |
+| --- | --- |
+| MediUX’s pictures name their set, title cards included | Lists sets with what each has for this franchise, without opening every one |
+| Most sets have no name of their own (“Set #2094”) | Shows the maker, the downloads and a cover |
+| A set has a poster for the show and for season 1, which share an entry in Shoko | Gives the season the shared one, and the show one of its own |
+| A set for a TMDB show holds seasons and episodes the franchise lacks (8 of 16 pictures fitted) | Offers only what has a place |
+
+**Left of phase 5:** following a set’s later changes, and rules for posters and the rest.
+
 ### Test matrix
 
 Phase 1 and later run against a small made-up library in each of these setups:

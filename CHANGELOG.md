@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+**Make a backup before updating.** This version changes the database, and 0.1.28 won't open it afterwards.
+
+### Added
+
+- **Whole MediUX sets**: **MediUX Sets** on a franchise's Artwork page lists the sets with posters or title cards for it,
+  with their makers. Open one to see each picture beside the one it would replace, tick those you want, and use them all
+  at once. Title cards go on the episodes Shoko links to the same TMDB episodes. Pictures you chose one by one start
+  unticked, and so do posters for a season Sonoko isn't sure of.
+- A set is one line under **Changes**, and one Undo puts back everything it replaced.
+
 ## [0.1.28] - 2026-12-29
 
 ### Added
