@@ -1,7 +1,7 @@
 //! The sites Sonoko can take artwork from (`docs/artwork.md`, phase 4). Each answers for a title with the same [`Image`]s.
 //!
 //! - TMDB (<https://developer.themoviedb.org>): needs an account's API Read Access Token.
-//! - fanart.tv (<https://api.fanart.tv>): needs a project key; a personal key shows new images sooner. Shows go by TVDB ID.
+//! - fanart.tv (<https://api.fanart.tv>): needs a personal key, a project key or both. Shows go by TVDB ID.
 //! - MediUX (<https://docs.mediux.io/api/>): needs no key for reading. Its show, season, film and collection IDs are TMDB's.
 //!
 //! Keys go in headers, never in an address. Only addresses the sites themselves gave are fetched.
@@ -166,7 +166,7 @@ impl Access {
     pub fn has(&self, source: Source) -> bool {
         match source {
             Source::Tmdb => self.tmdb_token.is_some(),
-            Source::Fanart => self.fanart_key.is_some(),
+            Source::Fanart => self.fanart_key.is_some() || self.fanart_personal_key.is_some(),
             Source::Mediux => self.mediux,
         }
     }
@@ -260,7 +260,10 @@ impl ArtworkClient {
         match source {
             Source::Tmdb => request = request.bearer_auth(self.access.tmdb_token.as_deref().unwrap_or_default()),
             Source::Fanart => {
-                request = request.header("api-key", self.access.fanart_key.as_deref().unwrap_or_default());
+                // Either does alone; with both, fanart.tv goes by the personal one.
+                if let Some(key) = &self.access.fanart_key {
+                    request = request.header("api-key", key);
+                }
                 if let Some(key) = &self.access.fanart_personal_key {
                     request = request.header("client-key", key);
                 }

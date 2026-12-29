@@ -687,7 +687,8 @@ Other sites (`sonoko-artwork`, `artwork_sources.rs`, phase 4). Differences from 
 - MediUX documents its API as open for reading (<https://docs.mediux.io/api/>), so nothing had to be asked for. Sonoko
   names itself, sends `If-None-Match`, asks one thing at a time and keeps to `Retry-After`. Its IDs are TMDB's: AURA
   passes them as they are.
-- fanart.tv needs a project key, and Sonoko has none of its own: each user gives theirs.
+- fanart.tv takes a personal key alone, so that is what Sonoko asks for. A project key is optional, and Sonoko has none
+  of its own.
 - Candidates come from two routes, `/artwork/candidates` (Shoko) and `/artwork/sources` (the others, side by side), so a
   slow site holds nothing up. Answers are kept six hours in memory.
 - A chosen picture is uploaded to Shoko and its bytes are kept in the database like an upload's, rather than downloaded

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **fanart.tv works with just a personal key.** 0.1.27 wrongly asked for a project key as well.
+
 ## [0.1.27] - 2026-12-29
 
 **Make a backup before updating** (System > Backup > Backup Now, and keep a copy outside Sonoko). This version changes

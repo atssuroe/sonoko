@@ -38,15 +38,15 @@ const KEYS = [
     link: 'https://www.themoviedb.org/settings/api',
   },
   {
-    name: 'fanartKey',
-    label: 'ArtworkFanartKey',
-    help: 'ArtworkFanartKeyHelpText',
-    link: 'https://fanart.tv/get-an-api-key/',
-  },
-  {
     name: 'fanartPersonalKey',
     label: 'ArtworkFanartPersonalKey',
     help: 'ArtworkFanartPersonalKeyHelpText',
+    link: 'https://fanart.tv/get-an-api-key/',
+  },
+  {
+    name: 'fanartKey',
+    label: 'ArtworkFanartKey',
+    help: 'ArtworkFanartKeyHelpText',
     link: 'https://fanart.tv/get-an-api-key/',
   },
 ] as const;

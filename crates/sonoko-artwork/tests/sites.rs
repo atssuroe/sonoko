@@ -106,3 +106,20 @@ async fn problems_are_told_apart() {
     assert!(matches!(slower, SourceError::Slower { wait, .. } if wait == Duration::from_secs(10)));
     assert_eq!(images(&client, Source::Fanart, &movie).await, [], "a title it doesn't have");
 }
+
+#[tokio::test]
+async fn one_fanart_key_of_either_kind_is_enough() {
+    let server = MockServer::start().await;
+    Mock::given(path("/fanart/movies/550")).respond_with(ResponseTemplate::new(200)).mount(&server).await;
+    let sites = Sites { fanart: format!("{}/fanart/", server.uri()).parse().unwrap(), ..Sites::default() };
+    let personal = Access { fanart_personal_key: Some("personal".into()), ..Access::default() };
+    let project = Access { fanart_key: Some("project".into()), ..Access::default() };
+    assert!(!Access::default().has(Source::Fanart));
+    for access in [personal, project] {
+        assert!(access.has(Source::Fanart));
+        ArtworkClient::new(sites.clone(), access).test(Source::Fanart).await.unwrap();
+    }
+    let sent = server.received_requests().await.unwrap();
+    let keys: Vec<_> = sent.iter().map(|sent| (sent.headers.get("client-key").is_some(), sent.headers.get("api-key").is_some())).collect();
+    assert_eq!(keys, [(true, false), (false, true)], "no empty key is sent beside the real one");
+}
