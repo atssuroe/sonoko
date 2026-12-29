@@ -9,6 +9,7 @@
 mod activity;
 mod app;
 mod artwork;
+mod artwork_change;
 pub mod auth;
 mod calendar;
 mod catchup;
@@ -144,6 +145,8 @@ pub struct AppState {
     pub tosho_cache: search::ToshoCache,
     pub audio_cache: search::AudioCache,
     pub file_audio_cache: search::FileAudioCache,
+    /// The Artwork pages as last read, and the lock choices are made under.
+    pub artwork: artwork_change::ArtworkState,
     /// Decided releases from recent searches, for grabbing by guid.
     pub releases: grab::ReleaseCache,
     /// The queue's in-memory part: unknown client items, the poll lock.
@@ -183,6 +186,7 @@ impl AppState {
             tosho_cache: search::ToshoCache::default(),
             audio_cache: search::AudioCache::default(),
             file_audio_cache: search::FileAudioCache::default(),
+            artwork: artwork_change::ArtworkState::default(),
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),
@@ -202,6 +206,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/jellyfin/test", post(jellyfin::test))
         .route("/api/v3/series/{id}/jellyfin", get(jellyfin::franchise_view))
         .route("/api/v3/series/{id}/artwork", get(artwork::franchise))
+        .route("/api/v3/series/{id}/artwork/candidates", get(artwork_change::candidates))
+        .route("/api/v3/series/{id}/artwork/choice", put(artwork_change::choose))
+        .route(
+            "/api/v3/series/{id}/artwork/upload",
+            // Room for the form around the largest picture.
+            post(artwork_change::upload).layer(axum::extract::DefaultBodyLimit::max(artwork_change::MAX_UPLOAD + 64 * 1024)),
+        )
+        .route("/api/v3/artwork/changes/{id}/undo", post(artwork_change::undo))
         .route("/api/v3/ws", get(events::socket))
         .route("/api/v3/shoko/folder", get(shoko_folders))
         .route("/api/v3/config/shoko", get(settings::get_shoko).put(settings::put_shoko))
@@ -341,6 +353,7 @@ pub fn router(state: AppState) -> Router {
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
         .route("/MediaCover/animeschedule/{*path}", get(schedule::poster))
         .route("/MediaCover/jellyfin/{item}/{kind}/{index}", get(artwork::image))
+        .route("/MediaCover/shoko/{uid}", get(artwork_change::shoko_image))
         .route("/backup/{kind}/{file}", get(jobs::download_backup))
         .route("/plugin/repository.json", get(plugin::repository))
         .route("/plugin/{file}", get(plugin::download))

@@ -62,6 +62,17 @@ export interface ArtworkAnime {
   inJellyfin: boolean;
 }
 
+export interface ArtworkChange {
+  id: number;
+  at: string;
+  slot: ArtworkSlot;
+  entry: ArtworkEntry;
+  source: string;
+  items: { id: string; name: string | null; kind: string }[];
+  state: 'pending' | 'applied' | 'undone';
+  canUndo: boolean;
+}
+
 export interface Artwork {
   jellyfinVersion: string;
   structure: string | null;
@@ -71,6 +82,7 @@ export interface Artwork {
   shows: ArtworkShow[];
   movies: ArtworkMovie[];
   collections: ArtworkItem[];
+  changes: ArtworkChange[];
 }
 
 export default function useArtwork(seriesId: number) {

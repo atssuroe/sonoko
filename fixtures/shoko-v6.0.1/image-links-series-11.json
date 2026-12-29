@@ -1,0 +1,49 @@
+{
+  "Total": 2,
+  "List": [
+    {
+      "ID": 31,
+      "ImageID": "8d2c51a8-0b7e-4e7f-a8a5-000000000201",
+      "PrimaryImageID": "8d2c51a8-0b7e-4e7f-a8a5-000000000201",
+      "ImageType": "Primary",
+      "ImageSource": "User",
+      "EntityID": "11",
+      "EntityType": "Series",
+      "EntitySource": "Shoko",
+      "EntitySeasonNumber": null,
+      "EntityEpisodeNumber": null,
+      "EntityReleasedAt": null,
+      "Ordering": 31,
+      "IsEnabled": true,
+      "IsDesired": true,
+      "IsPreferred": true,
+      "CommunityRating": null,
+      "Source": "User",
+      "CreatedAt": "2026-12-01T00:00:00Z",
+      "LastUpdatedAt": "2026-12-01T00:00:00Z",
+      "Image": null
+    },
+    {
+      "ID": 32,
+      "ImageID": "8d2c51a8-0b7e-4e7f-a8a5-000000000202",
+      "PrimaryImageID": "8d2c51a8-0b7e-4e7f-a8a5-000000000202",
+      "ImageType": "Primary",
+      "ImageSource": "User",
+      "EntityID": "11",
+      "EntityType": "Series",
+      "EntitySource": "Shoko",
+      "EntitySeasonNumber": null,
+      "EntityEpisodeNumber": null,
+      "EntityReleasedAt": null,
+      "Ordering": 32,
+      "IsEnabled": true,
+      "IsDesired": false,
+      "IsPreferred": false,
+      "CommunityRating": null,
+      "Source": "User",
+      "CreatedAt": "2026-12-01T00:00:00Z",
+      "LastUpdatedAt": "2026-12-01T00:00:00Z",
+      "Image": null
+    }
+  ]
+}

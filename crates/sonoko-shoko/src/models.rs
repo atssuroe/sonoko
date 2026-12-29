@@ -490,6 +490,43 @@ pub struct ShokoImage {
     /// The entity's own preferred image of its type.
     #[serde(default)]
     pub preferred: bool,
+    /// Shoko holds the file (else only where to download it).
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub language_code: Option<String>,
+    #[serde(default)]
+    pub width: Option<i64>,
+    #[serde(default)]
+    pub height: Option<i64>,
+}
+
+/// What images can be linked to: a Shoko series or episode, or a TMDB show (`Series`), season, film or collection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageEntity {
+    /// `Shoko` or `TMDB`.
+    pub source: &'static str,
+    /// `Series`, `Episode`, `Season`, `Movie` or `Collection`.
+    pub kind: &'static str,
+    pub id: String,
+}
+
+/// An image's link to an entity: whether it is the entity's preferred one of a type, and offered at all.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ImageLink {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(rename = "ImageID")]
+    pub image_id: String,
+    #[serde(default)]
+    pub is_enabled: bool,
+    #[serde(default)]
+    pub is_desired: bool,
+    #[serde(default)]
+    pub is_preferred: bool,
 }
 
 impl ShokoImage {

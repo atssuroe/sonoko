@@ -2228,6 +2228,7 @@ name = "sonoko-api"
 version = "0.1.26"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "bcrypt",
  "futures-util",
  "hmac",
@@ -2305,6 +2306,7 @@ dependencies = [
 name = "sonoko-jellyfin"
 version = "0.1.26"
 dependencies = [
+ "base64 0.22.1",
  "reqwest",
  "serde",
  "serde_json",

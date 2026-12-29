@@ -1,6 +1,6 @@
 // Sonoko: one picture as Jellyfin shows it now, or an empty frame of the same shape.
 import classNames from 'classnames';
-import React from 'react';
+import React, { useCallback } from 'react';
 import translate from 'Utilities/String/translate';
 import { ArtworkItem, ArtworkSlot } from './useArtwork';
 import styles from './ArtworkPicture.module.css';
@@ -19,9 +19,16 @@ interface ArtworkPictureProps {
   item: ArtworkItem;
   slot: ArtworkSlot;
   showLabel?: boolean;
+  /** Opens the choices. Without it the picture only shows. */
+  onPick?: (item: ArtworkItem, slot: ArtworkSlot) => void;
 }
 
-function ArtworkPicture({ item, slot, showLabel = true }: ArtworkPictureProps) {
+function ArtworkPicture({
+  item,
+  slot,
+  showLabel = true,
+  onPick,
+}: ArtworkPictureProps) {
   const pictures = item.images[slot] ?? [];
   const label = translate(LABELS[slot]);
   const caption =
@@ -29,20 +36,39 @@ function ArtworkPicture({ item, slot, showLabel = true }: ArtworkPictureProps) {
       ? translate('ArtworkPictureCount', { label, count: pictures.length })
       : label;
 
+  const handlePress = useCallback(
+    () => onPick?.(item, slot),
+    [onPick, item, slot]
+  );
+
+  const picture = pictures.length ? (
+    <img
+      className={styles.picture}
+      src={`${window.Sonoko.urlBase}${pictures[0].url}`}
+      alt={translate('ArtworkPictureAlt', { label, name: item.name ?? '' })}
+      loading="lazy"
+    />
+  ) : (
+    <div className={styles.empty}>{translate('ArtworkNone')}</div>
+  );
+
   return (
     <figure className={classNames(styles.figure, styles[slot])}>
-      {pictures.length ? (
-        <img
-          className={styles.picture}
-          src={`${window.Sonoko.urlBase}${pictures[0].url}`}
-          alt={translate('ArtworkPictureAlt', {
-            label,
+      {onPick ? (
+        <button
+          type="button"
+          className={styles.pick}
+          title={translate('ArtworkChange', { label: label.toLowerCase() })}
+          aria-label={translate('ArtworkChangeOfItem', {
+            label: label.toLowerCase(),
             name: item.name ?? '',
           })}
-          loading="lazy"
-        />
+          onClick={handlePress}
+        >
+          {picture}
+        </button>
       ) : (
-        <div className={styles.empty}>{translate('ArtworkNone')}</div>
+        picture
       )}
       {showLabel ? (
         <figcaption className={styles.caption}>{caption}</figcaption>

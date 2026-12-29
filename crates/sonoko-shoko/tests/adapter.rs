@@ -52,6 +52,61 @@ async fn reads_the_tmdb_links_and_images_artwork_needs() {
     assert!(shoko.episode_images(99).await.unwrap().is_none());
 }
 
+#[tokio::test]
+async fn reads_and_changes_an_entitys_image_links() {
+    use wiremock::matchers::body_json;
+    let server = MockServer::start().await;
+    let links = "/api/v3/Image/Management/CrossReference";
+    let entity = ImageEntity { source: "Shoko", kind: "Series", id: "11".into() };
+    let uid = "8d2c51a8-0b7e-4e7f-a8a5-000000000202";
+    let created = || ResponseTemplate::new(201).set_body_json(serde_json::json!({}));
+    Mock::given(method("GET"))
+        .and(path(format!("{links}/Entity/Shoko/Series/11")))
+        .and(query_param("imageType", "Primary"))
+        .and(query_param("linkedEntityImages", "false"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json("image-links-series-11.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{links}/Entity/Shoko/Series/11")))
+        .and(body_json(serde_json::json!({ "ImageID": uid, "ImageType": "Primary", "IsPreferred": true, "IsDesired": true })))
+        .respond_with(created())
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("{links}/32")))
+        .and(body_json(serde_json::json!({ "IsEnabled": true, "IsDesired": false })))
+        .respond_with(created())
+        .expect(1)
+        .mount(&server)
+        .await;
+    for (verb, route) in [("PUT", "/32/Preferred"), ("DELETE", "/32/Preferred"), ("DELETE", "/32")] {
+        let answer = ResponseTemplate::new(204);
+        Mock::given(method(verb)).and(path(format!("{links}{route}"))).respond_with(answer).expect(1).mount(&server).await;
+    }
+    let upload = ResponseTemplate::new(201).set_body_json(json("image-upload.json"));
+    Mock::given(method("POST")).and(path("/api/v3/Image/Management/Upload")).respond_with(upload).mount(&server).await;
+    let episode = ResponseTemplate::new(200).set_body_json(json("episode-101.json"));
+    Mock::given(method("GET")).and(path("/api/v3/Episode/101")).respond_with(episode).mount(&server).await;
+    let images = ResponseTemplate::new(200).set_body_json(json("episode-101-images.json"));
+    Mock::given(method("GET")).and(path("/api/v3/TMDB/Show/4400/Images")).respond_with(images).mount(&server).await;
+
+    let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+    let found = shoko.image_links(&entity, "Primary").await.unwrap();
+    assert_eq!(found.iter().map(|link| (link.id, link.is_preferred)).collect::<Vec<_>>(), [(31, true), (32, false)]);
+    shoko.link_preferred_image(&entity, "Primary", uid).await.unwrap();
+    shoko.set_link_preferred(32, true).await.unwrap();
+    shoko.set_link_preferred(32, false).await.unwrap();
+    shoko.set_link_flags(32, true, false).await.unwrap();
+    shoko.remove_link(32).await.unwrap();
+    assert_eq!(shoko.upload_image(b"abc".to_vec(), "image/jpeg").await.unwrap().uid, uid);
+    assert_eq!(shoko.episode_anidb_id(101).await.unwrap(), Some(990001001));
+    // A TMDB show is a "Series" among images' entities, and a "Show" in TMDB's own routes.
+    let show = ImageEntity { source: "TMDB", kind: "Series", id: "4400".into() };
+    assert_eq!(shoko.entity_images(&show).await.unwrap().unwrap().backdrops[0].width, Some(1280));
+}
+
 #[test]
 fn decodes_every_rest_fixture() {
     let version: ComponentVersionSet = serde_json::from_str(&fixture("init-version.json")).unwrap();

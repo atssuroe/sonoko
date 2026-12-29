@@ -1,0 +1,39 @@
+.changes {
+  margin-top: 36px;
+}
+
+.title {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 20px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  max-width: 900px;
+  list-style: none;
+}
+
+.change {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--borderColor);
+  gap: 16px;
+}
+
+.what {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.when {
+  display: block;
+  flex: 0 0 auto;
+  color: var(--helpTextColor);
+  font-size: 13px;
+}

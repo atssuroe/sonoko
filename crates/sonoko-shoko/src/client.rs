@@ -297,6 +297,88 @@ impl ShokoClient {
         self.get_optional(&format!("api/v3/Episode/{episode_id}/Images"), &[]).await
     }
 
+    /// `GET /api/v3/Episode/{id}`: the AniDB ID of a Shoko episode.
+    pub async fn episode_anidb_id(&self, episode_id: i64) -> Result<Option<i64>, ShokoError> {
+        let episode: Option<serde_json::Value> = self.get_optional(&format!("api/v3/Episode/{episode_id}"), &[]).await?;
+        Ok(episode.and_then(|episode| episode["IDs"]["AniDB"].as_i64()))
+    }
+
+    /// `GET .../Images` of an entity: every image it can show, linked entries' included. `None`: no such entity.
+    pub async fn entity_images(&self, entity: &ImageEntity) -> Result<Option<crate::models::ShokoImages>, ShokoError> {
+        let id = &entity.id;
+        let route = match (entity.source, entity.kind) {
+            ("TMDB", "Series") => format!("api/v3/TMDB/Show/{id}/Images"),
+            ("TMDB", "Collection") => format!("api/v3/TMDB/Movie/Collection/{id}/Images"),
+            ("TMDB", kind) => format!("api/v3/TMDB/{kind}/{id}/Images"),
+            (_, kind) => format!("api/v3/{kind}/{id}/Images"),
+        };
+        self.get_optional(&route, &[]).await
+    }
+
+    /// `GET /api/v3/Image/Management/CrossReference/Entity/...`: the entity's own links to images of a type (Primary,
+    /// Backdrop, Logo, ...), without those it borrows from linked entries. Needs an administrator, as all below do.
+    pub async fn image_links(&self, entity: &ImageEntity, image_type: &str) -> Result<Vec<ImageLink>, ShokoError> {
+        let mut links = Vec::new();
+        for page in 1.. {
+            let query = [
+                ("imageType", image_type.to_string()),
+                ("linkedEntityImages", "false".into()),
+                ("pageSize", "100".into()),
+                ("page", page.to_string()),
+            ];
+            let found: ListResult<ImageLink> = self.get(&links_route(entity), &query).await?;
+            let last = found.list.len() < 100;
+            links.extend(found.list);
+            if last {
+                break;
+            }
+        }
+        Ok(links)
+    }
+
+    /// `POST /api/v3/Image/Management/CrossReference/Entity/...`: links an image to an entity as its preferred one.
+    pub async fn link_preferred_image(&self, entity: &ImageEntity, image_type: &str, uid: &str) -> Result<(), ShokoError> {
+        let route = links_route(entity);
+        let body = serde_json::json!({ "ImageID": uid, "ImageType": image_type, "IsPreferred": true, "IsDesired": true });
+        check(&route, self.send_body(Method::POST, &route, &[], Some(&body)).await?).await
+    }
+
+    /// `PUT` or `DELETE /api/v3/Image/Management/CrossReference/{id}/Preferred`: makes a linked image the preferred one,
+    /// or no longer so.
+    pub async fn set_link_preferred(&self, link_id: i64, preferred: bool) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Image/Management/CrossReference/{link_id}/Preferred");
+        check(&route, self.send(if preferred { Method::PUT } else { Method::DELETE }, &route, &[]).await?).await
+    }
+
+    /// `PATCH /api/v3/Image/Management/CrossReference/{id}`: whether a linked image is offered.
+    pub async fn set_link_flags(&self, link_id: i64, enabled: bool, desired: bool) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Image/Management/CrossReference/{link_id}");
+        let body = serde_json::json!({ "IsEnabled": enabled, "IsDesired": desired });
+        check(&route, self.send_body(Method::PATCH, &route, &[], Some(&body)).await?).await
+    }
+
+    /// `DELETE /api/v3/Image/Management/CrossReference/{id}`: unlinks an image. The image itself stays.
+    pub async fn remove_link(&self, link_id: i64) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Image/Management/CrossReference/{link_id}");
+        check(&route, self.send(Method::DELETE, &route, &[]).await?).await
+    }
+
+    /// `POST /api/v3/Image/Management/{uid}/Download`: has Shoko fetch an image it only knows the address of.
+    pub async fn download_image(&self, uid: &str) -> Result<(), ShokoError> {
+        let route = format!("api/v3/Image/Management/{uid}/Download");
+        check(&route, self.send(Method::POST, &route, &[]).await?).await
+    }
+
+    /// `POST /api/v3/Image/Management/Upload`: stores a user's image, linked to nothing yet. Shoko answers the same
+    /// image for the same bytes.
+    pub async fn upload_image(&self, bytes: Vec<u8>, content_type: &str) -> Result<ShokoImage, ShokoError> {
+        let route = "api/v3/Image/Management/Upload";
+        let part = reqwest::multipart::Part::bytes(bytes).file_name("image").mime_str(content_type)?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let key = self.api_key().await?;
+        decode(route, self.http.post(self.base.join(route)?).header("apikey", &key).multipart(form).send().await?).await
+    }
+
     /// `GET /api/v3/Group`: one page (from 1) of every group, subgroups and empty ones included.
     pub async fn groups_page(&self, page: u32, page_size: u32) -> Result<ListResult<crate::models::ShokoGroup>, ShokoError> {
         let query = [
@@ -472,6 +554,10 @@ impl ShokoClient {
 }
 
 /// Accepts any successful answer, whatever its body.
+fn links_route(entity: &ImageEntity) -> String {
+    format!("api/v3/Image/Management/CrossReference/Entity/{}/{}/{}", entity.source, entity.kind, entity.id)
+}
+
 /// Shoko's `CreateOrUpdateGroupBody`: the series to put in the group, a custom name, and the preferred series.
 fn group_body(write: &crate::models::GroupWrite) -> serde_json::Value {
     let mut body = serde_json::json!({ "SeriesIDs": write.series });

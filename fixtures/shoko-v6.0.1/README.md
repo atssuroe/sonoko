@@ -22,6 +22,9 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `tmdb-season-44001.json`, `tmdb-movie-5500.json` | `GET /api/v3/TMDB/Season/44001`, `GET /api/v3/TMDB/Movie/5500` (a film in no collection) |
 | `series-11-tmdb-season.json`, `series-13-tmdb-movie.json` | `GET /api/v3/Series/11/TMDB/Season`, `GET /api/v3/Series/13/TMDB/Movie` |
 | `episode-101-images.json` | `GET /api/v3/Episode/101/Images`: a still (a backdrop), no poster |
+| `episode-101.json` | `GET /api/v3/Episode/101` (the parts Sonoko reads) |
+| `image-links-series-11.json` | `GET /api/v3/Image/Management/CrossReference/Entity/Shoko/Series/11` |
+| `image-upload.json` | `POST /api/v3/Image/Management/Upload` |
 | `plugin-status.json` | `GET /api/plugin/sonoko/v1/status` (companion plugin, camelCase) |
 | `plugin-fetch.json` | `POST /api/plugin/sonoko/v1/fetch?aid=9005` (202) |
 | `signalr-*.json` | Aggregate hub messages: `{target, arguments}` as the client receives them |

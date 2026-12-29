@@ -42,6 +42,8 @@ const SONOKO_EVENTS: Record<string, [IconName, IconKind, string]> = {
     'HistoryWrongAudioRemovedTooltip',
   ],
   fileMoved: [icons.MOVE, kinds.INFO, 'HistoryFileMovedTooltip'],
+  artworkChanged: [icons.ARTWORK, kinds.INFO, 'HistoryArtworkChangedTooltip'],
+  artworkUndone: [icons.ARTWORK, kinds.DEFAULT, 'HistoryArtworkUndoneTooltip'],
   hardlinkRemoved: [icons.MOVE, kinds.WARNING, 'HistoryHardlinkRemovedTooltip'],
 };
 

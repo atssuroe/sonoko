@@ -1,5 +1,5 @@
-//! The Artwork page (`docs/artwork.md`), phase 1: the pictures Jellyfin shows for a franchise, and the Shoko or TMDB
-//! entry behind each. Reads only: nothing is written to Shoko or Jellyfin.
+//! The Artwork page (`docs/artwork.md`): the pictures Jellyfin shows for a franchise, and the Shoko or TMDB entry behind
+//! each. Reads only; `artwork_change` makes the choices.
 //!
 //! The rules (which entry supplies what) are `sonoko_decision::artwork`; this gathers what they need.
 
@@ -55,7 +55,7 @@ fn item(raw: &Value) -> Option<Item> {
 }
 
 /// The pictures Jellyfin has of an item: each kind's image tag (every one of the backdrops'), and where to load it.
-fn images(raw: &Value) -> Value {
+pub(crate) fn images(raw: &Value) -> Value {
     let Some(id) = text(raw, "Id") else { return json!({}) };
     let picture = |kind: &str, index: usize, tag: &str| {
         // The tag names the image file, so a changed picture has a new address and none is shown from a stale cache.
@@ -220,7 +220,7 @@ async fn find(
     Ok(found)
 }
 
-fn jellyfin_problem(error: JellyfinError) -> ApiError {
+pub(crate) fn jellyfin_problem(error: JellyfinError) -> ApiError {
     ApiError::bad_request(format!("Jellyfin: {error}"))
 }
 
@@ -275,8 +275,15 @@ async fn complete(shoko: &ShokoClient, wanted: &[&Item], items: &[Item], facts: 
 /// it shows for each, the entry each picture is kept on, the items sharing an entry, and whether Shokofin puts Shoko's
 /// preferred image first.
 pub async fn franchise(State(state): State<AppState>, Path(franchise_id): Path<i64>) -> Result<Json<Value>, ApiError> {
+    let mut page = read(&state, franchise_id).await?;
+    page["changes"] = crate::artwork_change::changes(&state, franchise_id).await?;
+    Ok(Json(page))
+}
+
+/// Reads a franchise's page from Jellyfin and Shoko, and keeps it for the choices made on it.
+pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, ApiError> {
     state.store.franchise(franchise_id).await?.ok_or_else(ApiError::not_found)?;
-    let client = crate::jellyfin::stored_client(&state)
+    let client = crate::jellyfin::stored_client(state)
         .await
         .map_err(ApiError::bad_request)?
         .ok_or_else(|| ApiError::bad_request("Add Jellyfin in Settings > Connect first"))?;
@@ -439,7 +446,7 @@ pub async fn franchise(State(state): State<AppState>, Path(franchise_id): Path<i
     if !off.is_empty() {
         warn("preferredOff", json!(off));
     }
-    Ok(Json(json!({
+    let page = json!({
         "jellyfinVersion": version,
         "structure": config.as_ref().and_then(|config| field(config, "DefaultLibraryStructure")).map(crate::services::structure_name),
         "libraries": libraries.iter().map(|library| library.name.as_str()).collect::<Vec<_>>(),
@@ -451,7 +458,9 @@ pub async fn franchise(State(state): State<AppState>, Path(franchise_id): Path<i
         "shows": shows,
         "movies": movies,
         "collections": collections,
-    })))
+    });
+    state.artwork.keep(franchise_id, &page);
+    Ok(page)
 }
 
 /// `GET /MediaCover/jellyfin/{item}/{kind}/{index}`: a picture Jellyfin shows, through Sonoko, so Jellyfin's address and
@@ -462,21 +471,22 @@ pub async fn image(State(state): State<AppState>, Path((item, kind, index)): Pat
     }
     let Ok(Some(client)) = crate::jellyfin::stored_client(&state).await else { return StatusCode::NOT_FOUND.into_response() };
     match client.image(&item, &kind, index, Some(1000)).await {
-        Ok(Some(image)) if image.content_type.starts_with("image/") => (
-            // The address carries the image's tag, so it can be kept.
-            [(header::CONTENT_TYPE, image.content_type), (header::CACHE_CONTROL, "private, max-age=86400".to_string())],
-            // An SVG logo must not run anything if opened by itself.
-            [
-                (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            Body::from(image.bytes),
-        )
-            .into_response(),
+        Ok(Some(image)) if image.content_type.starts_with("image/") => picture_response(image.content_type, Body::from(image.bytes)),
         Ok(_) | Err(JellyfinError::BadId(_)) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::warn!(%error, "could not fetch a picture from Jellyfin");
             StatusCode::BAD_GATEWAY.into_response()
         }
     }
+}
+
+/// A picture, to be kept by the browser: its address names its content (an image tag, or an image's ID).
+pub(crate) fn picture_response(content_type: String, body: Body) -> Response {
+    (
+        [(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "private, max-age=86400".to_string())],
+        // An SVG logo must not run anything if opened by itself.
+        [(header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")],
+        body,
+    )
+        .into_response()
 }

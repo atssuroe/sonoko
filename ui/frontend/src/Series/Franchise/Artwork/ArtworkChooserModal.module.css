@@ -1,0 +1,148 @@
+/* Sonoko: the window where a picture is chosen. */
+.slots {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.compare {
+  display: flex;
+  margin-bottom: 20px;
+  gap: 20px;
+
+  figure {
+    flex: 0 1 auto;
+    margin: 0;
+    height: 200px;
+  }
+
+  img,
+  .notHeld {
+    max-width: 100%;
+    height: 176px;
+  }
+
+  figcaption {
+    margin-top: 6px;
+    color: var(--helpTextColor);
+    font-size: 12px;
+  }
+}
+
+.choices {
+  display: grid;
+  margin-bottom: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 14px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  min-width: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  gap: 6px;
+
+  &:hover {
+    border-color: var(--borderColor);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primaryColor);
+    outline-offset: 2px;
+  }
+
+  img,
+  .notHeld {
+    width: 100%;
+  }
+}
+
+.selected,
+.selected:hover {
+  border-color: var(--primaryColor);
+}
+
+.choice img,
+.compare img {
+  border-radius: 6px;
+  background-color: var(--paperWarm);
+  object-fit: contain;
+}
+
+.notHeld {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px dashed var(--borderColor);
+  border-radius: 6px;
+  color: var(--helpTextColor);
+  text-align: center;
+  font-size: 12px;
+}
+
+.primary img,
+.primary .notHeld {
+  aspect-ratio: 2 / 3;
+}
+
+.backdrop img,
+.backdrop .notHeld {
+  aspect-ratio: 16 / 9;
+}
+
+.logo img,
+.logo .notHeld {
+  aspect-ratio: 5 / 2;
+}
+
+.choices.backdrop,
+.choices.logo {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+}
+
+/* Two wide pictures beside each other shrink rather than overflow. */
+.compare.backdrop img,
+.compare.logo img,
+.compare.backdrop .notHeld,
+.compare.logo .notHeld {
+  width: 100%;
+  height: auto;
+}
+
+.compare.backdrop figure,
+.compare.logo figure {
+  flex: 1 1 0;
+  max-width: 320px;
+  height: auto;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  color: var(--helpTextColor);
+  font-size: 12px;
+
+  strong {
+    color: var(--ink);
+  }
+}
+
+.file {
+  display: none;
+}
+
+.error {
+  flex: 1 1 auto;
+  margin-right: auto;
+  color: var(--dangerColor);
+  text-align: left;
+}

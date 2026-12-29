@@ -5,7 +5,7 @@ name: artwork
 
 on:
   push:
-    paths: ["scripts/live-shoko.sh", "scripts/live_artwork*.py", "crates/sonoko-jellyfin/**", "crates/sonoko-api/src/artwork.rs", "crates/sonoko-decision/src/artwork.rs", "fixtures/shoko-live/**", ".github/workflows/artwork.yml"]
+    paths: ["scripts/live-shoko.sh", "scripts/live_artwork*.py", "crates/sonoko-jellyfin/**", "crates/sonoko-api/src/artwork*.rs", "crates/sonoko-decision/src/artwork.rs", "fixtures/shoko-live/**", ".github/workflows/artwork.yml"]
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
@@ -65,6 +65,37 @@ jobs:
         env:
           SONOKO_BIN: ${{ github.workspace }}/target/debug/sonoko
         run: sudo -E python3 scripts/live_artwork_page_check.py "$RUNNER_TEMP/page" "$RUNNER_TEMP/shoko/live-shoko.env" ${{ matrix.set }}
+      - name: Shoko's log
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/shoko/shoko.log" || true
+
+  # Choosing pictures through Sonoko, and undoing it.
+  pick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        structure: [anidb, groups, tmdb]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: plugin/global.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - name: Build Sonoko
+        run: cargo build --locked -p sonoko
+      - name: Start Shoko
+        env:
+          SHOKO_BUNDLE_PLUGINS: "true"
+        run: scripts/live-shoko.sh start "$RUNNER_TEMP/shoko"
+      - name: Check
+        env:
+          SONOKO_BIN: ${{ github.workspace }}/target/debug/sonoko
+        run: sudo -E python3 scripts/live_artwork_pick_check.py "$RUNNER_TEMP/pick" "$RUNNER_TEMP/shoko/live-shoko.env" ${{ matrix.structure }}
       - name: Shoko's log
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/shoko/shoko.log" || true

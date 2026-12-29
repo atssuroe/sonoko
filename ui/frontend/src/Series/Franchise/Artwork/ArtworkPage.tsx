@@ -1,6 +1,6 @@
-// Sonoko: the Artwork page (`docs/artwork.md`), phase 1. Shows the pictures Jellyfin has for a franchise, the Shoko or
-// TMDB entry each is kept on, and which items share one. It changes nothing.
-import React, { useCallback, useMemo } from 'react';
+// Sonoko: the Artwork page (`docs/artwork.md`). Shows the pictures Jellyfin has for a franchise, the Shoko or TMDB entry
+// each is kept on, and which items share one. Pressing a picture offers others for its place.
+import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import Alert from 'Components/Alert';
 import Label from 'Components/Label';
@@ -17,6 +17,11 @@ import useSeries from 'Series/useSeries';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import getSeriesPath from 'Utilities/Series/getSeriesPath';
 import translate from 'Utilities/String/translate';
+import ArtworkChanges from './ArtworkChanges';
+import ArtworkChooserModal, {
+  ChoiceSlot,
+  isChoiceSlot,
+} from './ArtworkChooserModal';
 import ArtworkFacts from './ArtworkFacts';
 import ArtworkPicture from './ArtworkPicture';
 import useArtwork, {
@@ -26,6 +31,7 @@ import useArtwork, {
   ArtworkSlot,
   ArtworkWarning,
 } from './useArtwork';
+import { ArtworkResult } from './useArtworkChange';
 import styles from './ArtworkPage.module.css';
 
 const SLOTS: ArtworkSlot[] = ['primary', 'backdrop', 'logo'];
@@ -58,12 +64,14 @@ function warningText({ kind, detail }: ArtworkWarning) {
 interface NamesProps {
   names: Map<string, string>;
   titles: Map<number, string>;
+  onPick: (item: ArtworkItem, slot: ArtworkSlot) => void;
 }
 
 function SeasonRow({
   season,
   names,
   titles,
+  onPick,
 }: { season: ArtworkSeason } & NamesProps) {
   const others = season.anime.filter((aid) => aid !== season.aid);
   // Anime are merged only into another's numbered season. A TMDB season is no single anime, and Specials collects from
@@ -72,7 +80,13 @@ function SeasonRow({
 
   return (
     <li className={styles.season}>
-      <ArtworkPicture item={season} slot="primary" showLabel={false} />
+      <ArtworkPicture
+        item={season}
+        slot="primary"
+        showLabel={false}
+        // Another franchise's pictures are changed on its own page, which knows everything that shares them.
+        onPick={season.entry && !season.otherFranchise ? onPick : undefined}
+      />
       <div className={styles.seasonInfo}>
         <div className={styles.seasonTitle}>
           <Link to={season.url}>{season.name}</Link>
@@ -102,6 +116,7 @@ function ItemSection({
   item,
   names,
   titles,
+  onPick,
   children,
 }: { item: ArtworkItem; children?: React.ReactNode } & NamesProps) {
   const slots = [
@@ -120,7 +135,12 @@ function ItemSection({
       <ArtworkFacts item={item} names={names} titles={titles} />
       <div className={styles.pictures}>
         {slots.map((slot) => (
-          <ArtworkPicture key={slot} item={item} slot={slot} />
+          <ArtworkPicture
+            key={slot}
+            item={item}
+            slot={slot}
+            onPick={item.entry && isChoiceSlot(slot) ? onPick : undefined}
+          />
         ))}
       </div>
       {children}
@@ -128,7 +148,18 @@ function ItemSection({
   );
 }
 
-function ArtworkContent({ artwork }: { artwork: Artwork }) {
+function ArtworkContent({
+  seriesId,
+  artwork,
+}: {
+  seriesId: number;
+  artwork: Artwork;
+}) {
+  const [picking, setPicking] = useState<{
+    item: ArtworkItem;
+    slot: ChoiceSlot;
+  } | null>(null);
+  const [failed, setFailed] = useState<ArtworkResult['failed']>([]);
   const { shows, movies, collections, anime, warnings } = artwork;
 
   const names = useMemo(() => {
@@ -172,6 +203,17 @@ function ArtworkContent({ artwork }: { artwork: Artwork }) {
     [anime]
   );
 
+  const handlePick = useCallback((item: ArtworkItem, slot: ArtworkSlot) => {
+    if (isChoiceSlot(slot)) {
+      setPicking({ item, slot });
+    }
+  }, []);
+  const handlePickerClose = useCallback(() => setPicking(null), []);
+  const handleDone = useCallback((result: ArtworkResult) => {
+    setPicking(null);
+    setFailed(result.failed);
+  }, []);
+
   const missing = anime.filter(({ inJellyfin }) => !inJellyfin);
 
   return (
@@ -182,12 +224,30 @@ function ArtworkContent({ artwork }: { artwork: Artwork }) {
         </Alert>
       ))}
 
+      {failed.length ? (
+        <Alert kind={kinds.WARNING}>
+          {translate('ArtworkSomeFailed', {
+            items: failed
+              .map(
+                ({ id, name, error }) => `${names.get(id) ?? name} (${error})`
+              )
+              .join(', '),
+          })}
+        </Alert>
+      ) : null}
+
       {shows.length || movies.length ? null : (
         <Alert kind={kinds.INFO}>{translate('ArtworkNothing')}</Alert>
       )}
 
       {shows.map((show) => (
-        <ItemSection key={show.id} item={show} names={names} titles={titles}>
+        <ItemSection
+          key={show.id}
+          item={show}
+          names={names}
+          titles={titles}
+          onPick={handlePick}
+        >
           <ul className={styles.seasons}>
             {show.seasons.map((season) => (
               <SeasonRow
@@ -195,6 +255,7 @@ function ArtworkContent({ artwork }: { artwork: Artwork }) {
                 season={season}
                 names={names}
                 titles={titles}
+                onPick={handlePick}
               />
             ))}
           </ul>
@@ -202,7 +263,13 @@ function ArtworkContent({ artwork }: { artwork: Artwork }) {
       ))}
 
       {[...movies, ...collections].map((item) => (
-        <ItemSection key={item.id} item={item} names={names} titles={titles} />
+        <ItemSection
+          key={item.id}
+          item={item}
+          names={names}
+          titles={titles}
+          onPick={handlePick}
+        />
       ))}
 
       {missing.length ? (
@@ -221,6 +288,24 @@ function ArtworkContent({ artwork }: { artwork: Artwork }) {
             ))}
           </ul>
         </section>
+      ) : null}
+
+      <ArtworkChanges
+        seriesId={seriesId}
+        changes={artwork.changes}
+        names={names}
+        onDone={handleDone}
+      />
+
+      {picking ? (
+        <ArtworkChooserModal
+          seriesId={seriesId}
+          item={picking.item}
+          initialSlot={picking.slot}
+          names={names}
+          onDone={handleDone}
+          onModalClose={handlePickerClose}
+        />
       ) : null}
     </>
   );
@@ -289,7 +374,7 @@ function ArtworkForSeries({
           <Alert kind={kinds.DANGER}>{getErrorMessage(error)}</Alert>
         ) : null}
 
-        {data ? <ArtworkContent artwork={data} /> : null}
+        {data ? <ArtworkContent seriesId={seriesId} artwork={data} /> : null}
       </PageContentBody>
     </PageContent>
   );

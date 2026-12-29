@@ -210,6 +210,7 @@ async fn housekeep(state: &AppState) -> JobResult {
     let store_error = |error: sonoko_store::StoreError| JobError::Retry(error.to_string());
     let jobs = state.store.prune_jobs(&days_ago(KEEP_JOBS_DAYS)).await.map_err(store_error)?;
     let history = state.store.prune_history(&days_ago(KEEP_HISTORY_DAYS)).await.map_err(store_error)?;
+    crate::artwork_change::prune(state, &days_ago(KEEP_HISTORY_DAYS)).await.map_err(store_error)?;
     Ok(format!("Removed {jobs} old jobs and {history} old history rows"))
 }
 

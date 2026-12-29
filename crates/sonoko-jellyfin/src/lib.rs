@@ -1,4 +1,4 @@
-//! Jellyfin's API, and the Shokofin plugin's inside it. Reads only.
+//! Jellyfin's API, and the Shokofin plugin's inside it. Reads, and sets items' images.
 //!
 //! Requests carry the key in Jellyfin's `Authorization` header, never in the URL, and errors never carry the URL. Field
 //! names are matched whatever their case. Shapes: Jellyfin 12.4's and Shokofin 6.1.1's source, checked against both by
@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use base64::Engine;
 use reqwest::StatusCode;
 use serde_json::Value;
 
@@ -259,6 +260,57 @@ impl JellyfinClient {
                 return Ok(found);
             }
         }
+    }
+
+    /// `GET /Items?Ids=`: these items with their image tags.
+    pub async fn items_by_id(&self, ids: &[String]) -> Result<Vec<Value>, JellyfinError> {
+        let mut found = Vec::new();
+        for ids in ids.chunks(50) {
+            let ids = ids.iter().map(|id| safe_id(id)).collect::<Result<Vec<_>, _>>()?.join(",");
+            found.extend(items(&self.get(&format!("Items?Ids={ids}&EnableUserData=false")).await?));
+        }
+        Ok(found)
+    }
+
+    /// `POST /Items/{id}/Images/{kind}`: sets an item's image. It takes the place of the one it had, but a backdrop is
+    /// added after the others.
+    pub async fn set_image(&self, item_id: &str, kind: &str, bytes: &[u8], content_type: &str) -> Result<(), JellyfinError> {
+        // Jellyfin takes the image as base64 text, under the image's own content type.
+        let body = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let route = format!("Items/{}/Images/{kind}", safe_id(item_id)?);
+        self.change(reqwest::Method::POST, &route, Some((body, content_type))).await
+    }
+
+    /// `DELETE /Items/{id}/Images/{kind}/{index}`.
+    pub async fn delete_image(&self, item_id: &str, kind: &str, index: usize) -> Result<(), JellyfinError> {
+        self.change(reqwest::Method::DELETE, &format!("Items/{}/Images/{kind}/{index}", safe_id(item_id)?), None).await
+    }
+
+    /// `POST /Items/{id}/Images/{kind}/{index}/Index`: swaps two of an item's backdrops.
+    pub async fn swap_images(&self, item_id: &str, kind: &str, index: usize, other: usize) -> Result<(), JellyfinError> {
+        let route = format!("Items/{}/Images/{kind}/{index}/Index?newIndex={other}", safe_id(item_id)?);
+        self.change(reqwest::Method::POST, &route, None).await
+    }
+
+    async fn change(&self, method: reqwest::Method, route: &str, body: Option<(String, &str)>) -> Result<(), JellyfinError> {
+        let url = self.base.join(route).map_err(|_| JellyfinError::Decode { route: route.into() })?;
+        let mut request = self
+            .http
+            .request(method, url)
+            .header("Authorization", format!("MediaBrowser Token=\"{}\"", self.key))
+            .timeout(Duration::from_secs(60));
+        request = match body {
+            Some((body, content_type)) => request.header("Content-Type", content_type).body(body),
+            None => request.header("Content-Length", "0"),
+        };
+        let status = request.send().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(JellyfinError::Unauthorized(status.as_u16()));
+        }
+        if !status.is_success() {
+            return Err(JellyfinError::Status { status: status.as_u16(), route: route.split('?').next().unwrap_or(route).into() });
+        }
+        Ok(())
     }
 
     /// `GET /Items/{id}/Images/{kind}`: an image, scaled down to a width. `None` when the item has none.
