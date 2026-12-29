@@ -1,0 +1,9 @@
+{
+  "Total": 4,
+  "List": [
+    { "AnidbAnimeID": 990001, "AnidbEpisodeID": 990001001, "TmdbShowID": 4400, "TmdbEpisodeID": 440011, "Index": 0, "Rating": "DateAndTitleMatches" },
+    { "AnidbAnimeID": 990001, "AnidbEpisodeID": 990001002, "TmdbShowID": 4400, "TmdbEpisodeID": 440012, "Index": 0, "Rating": "DateAndTitleMatches" },
+    { "AnidbAnimeID": 990001, "AnidbEpisodeID": 990001003, "TmdbShowID": 4400, "TmdbEpisodeID": 440021, "Index": 0, "Rating": "DateMatches" },
+    { "AnidbAnimeID": 990001, "AnidbEpisodeID": 990001101, "TmdbShowID": 0, "TmdbEpisodeID": 0, "Index": 0, "Rating": "None" }
+  ]
+}

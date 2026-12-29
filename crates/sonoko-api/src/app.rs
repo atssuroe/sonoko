@@ -131,6 +131,13 @@ fn default_section(section: &str) -> Option<Value> {
             "url": "",
             "apiKey": "",
         })),
+        // Sonoko: the sites artwork can be taken from, each off without its key (MediUX needs none).
+        "artwork" => Some(json!({
+            "tmdbToken": "",
+            "fanartKey": "",
+            "fanartPersonalKey": "",
+            "mediux": false,
+        })),
         "schedule" => Some(json!({
             "animeScheduleToken": "",
             "subSchedule": "shoko",
@@ -140,7 +147,13 @@ fn default_section(section: &str) -> Option<Value> {
 }
 
 /// Fields stored sealed, by section: they read back as `********`, and `********` in a body keeps the stored value.
-const SECRET_FIELDS: &[(&str, &str)] = &[("schedule", "animeScheduleToken"), ("jellyfin", "apiKey")];
+const SECRET_FIELDS: &[(&str, &str)] = &[
+    ("schedule", "animeScheduleToken"),
+    ("jellyfin", "apiKey"),
+    ("artwork", "tmdbToken"),
+    ("artwork", "fanartKey"),
+    ("artwork", "fanartPersonalKey"),
+];
 
 fn is_secret(section: &str, key: &str) -> bool {
     SECRET_FIELDS.iter().any(|(s, k)| *s == section && *k == key)
@@ -160,7 +173,7 @@ pub(crate) async fn section_secret(state: &AppState, section: &str, key: &str) -
     }
 }
 
-async fn stored_section(state: &AppState, section: &str) -> Result<Map<String, Value>, ApiError> {
+pub(crate) async fn stored_section(state: &AppState, section: &str) -> Result<Map<String, Value>, ApiError> {
     let mut value = default_section(section).ok_or_else(ApiError::not_found)?;
     if let Some(stored) = state.store.setting(section).await?
         && let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&stored)

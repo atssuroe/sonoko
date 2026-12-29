@@ -419,3 +419,34 @@ pub fn keep(put: Option<(Option<&str>, bool)>, now: Option<&str>) -> Keep {
         Some((_, true)) => Keep::Leave,
     }
 }
+
+/// How much of an anime has to be in one TMDB season for that to be its season without anyone looking.
+const CERTAIN: f64 = 0.6;
+
+/// The TMDB season an anime is, by most of its episodes. MediUX and fanart.tv count seasons TMDB's way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeasonMatch {
+    pub show: i64,
+    pub season: i64,
+    /// The part of the anime's episodes that are in it, 0 to 1.
+    pub agreement: f64,
+}
+
+impl SeasonMatch {
+    /// An uncertain match is shown as such, and nothing is ever chosen by it unasked.
+    pub fn is_certain(&self) -> bool {
+        self.agreement >= CERTAIN
+    }
+}
+
+/// `episodes`: the TMDB show and season of each of an anime's regular episodes, none for one linked to nothing.
+pub fn match_season(episodes: &[Option<(i64, i64)>]) -> Option<SeasonMatch> {
+    let mut counts: BTreeMap<(i64, i64), usize> = BTreeMap::new();
+    for place in episodes.iter().flatten() {
+        *counts.entry(*place).or_default() += 1;
+    }
+    let most = *counts.values().max()?;
+    // Of two alike the first season.
+    let ((show, season), count) = counts.into_iter().find(|(_, count)| *count == most)?;
+    Some(SeasonMatch { show, season, agreement: count as f64 / episodes.len() as f64 })
+}

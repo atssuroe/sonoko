@@ -40,10 +40,11 @@ async fn reads_the_tmdb_links_and_images_artwork_needs() {
         Mock::given(method("GET")).and(path(route)).and(header("apikey", "key")).respond_with(answer).mount(&server).await;
     }
     let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
-    let season = TmdbSeason { id: "44001".into(), show_id: 4400 };
-    assert_eq!(shoko.tmdb_season("44001").await.unwrap(), Some(season.clone()));
+    let first = TmdbSeason { id: "44001".into(), show_id: 4400, number: 1, title: "Season 1".into() };
+    assert_eq!(shoko.tmdb_season("44001").await.unwrap(), Some(first.clone()));
     assert_eq!(shoko.tmdb_season("../Show/1").await.unwrap(), None, "not an ID: not asked");
-    assert_eq!(shoko.series_tmdb_seasons(11).await.unwrap(), [season, TmdbSeason { id: "44002".into(), show_id: 4400 }]);
+    let seasons = shoko.series_tmdb_seasons(11).await.unwrap();
+    assert_eq!(seasons.iter().map(|season| (season.id.as_str(), season.show_id)).collect::<Vec<_>>(), [("44001", 4400), ("44002", 4400)]);
     assert_eq!(shoko.tmdb_movie(5500).await.unwrap(), Some(TmdbMovie { id: 5500, collection_id: None }));
     assert_eq!(shoko.series_tmdb_movies(13).await.unwrap(), [TmdbMovie { id: 5500, collection_id: Some(5600) }]);
     let images = shoko.episode_images(101).await.unwrap().unwrap();
@@ -482,4 +483,35 @@ async fn reads_the_airing_calendar() {
     assert_eq!((leads[0].airing.ids.anidb_episode, leads[0].airing.ids.anidb_anime), (Some(17789112), Some(17789)));
     assert!(leads[0].airing.is_estimated && !leads[0].is_all_day);
     assert!(leads[1].is_all_day && leads[1].airing.is_date_only);
+}
+
+#[tokio::test]
+async fn reads_which_tmdb_episodes_an_anime_is() {
+    let server = MockServer::start().await;
+    for (route, name) in [
+        ("/api/v3/Series/11/TMDB/Show/CrossReferences/Episode", "series-11-tmdb-episode-links.json"),
+        ("/api/v3/TMDB/Show/4400", "tmdb-show-4400.json"),
+    ] {
+        let answer = ResponseTemplate::new(200).set_body_json(json(name));
+        Mock::given(method("GET")).and(path(route)).respond_with(answer).mount(&server).await;
+    }
+    // In TMDB's own order, whatever Shoko prefers.
+    for (route, name) in
+        [("/api/v3/TMDB/Show/4400/Season", "tmdb-show-4400-season.json"), ("/api/v3/TMDB/Show/4400/Episode", "tmdb-show-4400-episode.json")]
+    {
+        let answer = ResponseTemplate::new(200).set_body_json(json(name));
+        let ask = Mock::given(method("GET")).and(path(route)).and(query_param("alternateOrderingID", "default"));
+        ask.respond_with(answer).expect(1).mount(&server).await;
+    }
+    let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+    let links = shoko.series_tmdb_episode_links(11).await.unwrap();
+    assert_eq!(links.iter().map(|link| link.episode).collect::<Vec<_>>(), [440011, 440012, 440021, 0]);
+    assert_eq!(shoko.tmdb_show(4400).await.unwrap().unwrap().tvdb_id, Some(990400));
+    let seasons = shoko.tmdb_show_seasons(4400).await.unwrap();
+    assert_eq!(
+        seasons.iter().map(|season| (season.number, season.title.as_str())).collect::<Vec<_>>(),
+        [(1, "Season 1"), (2, "Second Harvest")]
+    );
+    assert_eq!(shoko.tmdb_show_episodes(4400).await.unwrap()[2].season_number, 2);
+    assert!(shoko.series_tmdb_episode_links(99).await.unwrap().is_empty());
 }

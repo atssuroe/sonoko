@@ -1,0 +1,26 @@
+{
+  "data": {
+    "posters": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001", "extension": "jpg", "language": "en", "edition": null, "width": 2000, "height": 3000, "fileSize": 1400575,
+        "set": { "kind": "showSet", "id": 990001 }, "creator": { "id": "00000000-0000-4000-8000-0000000000c1", "username": "madeup" },
+        "createdAt": "2026-11-14T15:03:02.000Z", "updatedAt": "2026-11-14T15:03:02.000Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002", "extension": "avif", "language": "xx", "edition": null, "width": 1000, "height": 1500, "fileSize": 90000,
+        "set": null, "creator": { "id": "00000000-0000-4000-8000-0000000000c1", "username": "madeup" },
+        "createdAt": "2026-11-13T15:03:02.000Z", "updatedAt": "2026-11-13T15:03:02.000Z"
+      }
+    ],
+    "backdrops": [],
+    "logos": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003", "extension": "svg", "language": "en", "edition": null, "width": 800, "height": 300, "fileSize": 9000,
+        "set": null, "creator": { "id": "00000000-0000-4000-8000-0000000000c1", "username": "madeup" },
+        "createdAt": "2026-11-12T15:03:02.000Z", "updatedAt": "2026-11-12T15:03:02.000Z"
+      }
+    ],
+    "squareArts": [],
+    "thumbs": []
+  }
+}

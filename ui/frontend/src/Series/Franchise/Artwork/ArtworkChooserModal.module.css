@@ -6,6 +6,23 @@
   gap: 8px;
 }
 
+.season {
+  margin-bottom: 16px;
+}
+
+.seasonLabel {
+  display: block;
+  margin-bottom: 12px;
+  max-width: 420px;
+
+  > span {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--helpTextColor);
+    font-size: 12px;
+  }
+}
+
 .share {
   margin-left: 12px;
 }

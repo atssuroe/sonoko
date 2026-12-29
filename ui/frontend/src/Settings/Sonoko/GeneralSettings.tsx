@@ -20,6 +20,7 @@ import { FileInputChanged, InputChanged } from 'typings/inputs';
 import { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import translate from 'Utilities/String/translate';
+import ArtworkSettings from './ArtworkSettings';
 import ScheduleSettings from './ScheduleSettings';
 import SecuritySettings from './SecuritySettings';
 import styles from './GeneralSettings.module.css';
@@ -130,6 +131,8 @@ function GeneralSettings() {
           <SecuritySettings />
 
           <ScheduleSettings />
+
+          <ArtworkSettings />
 
           <FieldSet legend={translate('ImportFromSonarr')}>
             <Alert kind={kinds.INFO}>{translate('ImportFromSonarrInfo')}</Alert>

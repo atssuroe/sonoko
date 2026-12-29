@@ -49,6 +49,10 @@ struct World {
     scanning: bool,
     /// The library reads the real folders, where this file is.
     beside: Option<String>,
+    /// The TMDB season each of the anime's episodes is linked to.
+    seasons: Vec<i64>,
+    /// What the artwork sites were asked.
+    asked: Vec<String>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -149,6 +153,35 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, headers: 
             world.links.retain(|link| link.id != id);
             ok(json!({}))
         }
+        ("GET", ["api", "v3", "Series", "101", "TMDB", "Show", "CrossReferences", "Episode"]) => list(
+            world.seasons.iter().enumerate().map(|(at, season)| {
+                json!({ "AnidbEpisodeID": at + 1, "TmdbShowID": 4400, "TmdbEpisodeID": season * 100 + at as i64 })
+            }).collect(),
+        ),
+        ("GET", ["api", "v3", "Series", "101", "TMDB", "Movie"]) => ok(json!([])),
+        ("GET", ["api", "v3", "TMDB", "Show", "4400"]) => ok(json!({ "ID": 4400, "TvdbID": 990400, "Title": "Amber Field" })),
+        ("GET", ["api", "v3", "TMDB", "Show", "4400", "Season"]) => list(
+            [1, 2].map(|number| json!({ "ID": format!("4400{number}"), "ShowID": 4400, "SeasonNumber": number, "Title": format!("Season {number}") })).into(),
+        ),
+        ("GET", ["api", "v3", "TMDB", "Show", "4400", "Episode"]) => list(
+            world.seasons.iter().enumerate().map(|(at, season)| json!({ "ID": season * 100 + at as i64, "SeasonNumber": season })).collect(),
+        ),
+        // ── The artwork sites ──
+        ("GET", ["sites", rest @ ..]) => {
+            world.asked.push(rest.join("/"));
+            let fixture = |name: &str| std::fs::read(format!("{}/../../fixtures/artwork-sites/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            match rest {
+                ["images", ..] => ([(header::CONTENT_TYPE, "image/jpeg")], jpeg(rest.last().unwrap())).into_response(),
+                ["tmdb", .., "season", "2", "images"] => {
+                    ok(json!({ "posters": [{ "file_path": "/seasonTwo.jpg", "iso_639_1": "en", "width": 1000, "height": 1500 }] }))
+                }
+                ["tmdb", "tv", "4400", "images"] => fixture("tmdb-images.json").into_response(),
+                ["fanart", "tv", "990400"] => fixture("fanart-tv.json").into_response(),
+                ["mediux", "shows", "4400", "assets"] => fixture("mediux-show-assets.json").into_response(),
+                ["mediux", "seasons", ..] => (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response(),
+                _ => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
         // ── Jellyfin ──
         ("GET", ["System", "Info"]) => ok(json!({ "ServerName": "Media", "Version": "12.4.0" })),
         ("GET", ["Plugins", ..]) => {
@@ -235,6 +268,7 @@ impl Set {
             held: vec![(OLD.into(), jpeg("old")), (NEW.into(), jpeg("new"))],
             posters,
             backdrops: vec![jpeg("first"), jpeg("second one")],
+            seasons: vec![2, 2, 2],
             ..Default::default()
         }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -242,7 +276,15 @@ impl Set {
         let app = axum::Router::new().fallback(answer).with_state(world.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        let state = common::state().await;
+        let mut state = common::state().await;
+        let site = |name: &str| format!("{address}/sites/{name}/").parse().unwrap();
+        state.artwork_sources = sonoko_api::SourcesState::new(sonoko_artwork::Sites {
+            tmdb: site("tmdb"),
+            tmdb_images: site("images"),
+            fanart: site("fanart"),
+            mediux: site("mediux"),
+            mediux_images: site("images"),
+        });
         let mut tx = state.store.begin().await.unwrap();
         let row = AnimeRow {
             aid: 1,
@@ -580,4 +622,102 @@ async fn a_choice_follows_its_anime_when_its_franchise_goes() {
     set.lose("a0");
     set.check().await;
     assert_eq!(set.poster("a0"), Some(jpeg("new")));
+}
+
+impl Set {
+    async fn sites_on(&self) {
+        let keys = json!({ "tmdbToken": "tmdb-secret", "fanartKey": "fanart-secret", "mediux": true });
+        let saved = self.call("PUT", "settings/artwork", Some(keys)).await;
+        assert_eq!((saved.body["tmdbToken"].as_str(), saved.body["fanartKey"].as_str()), (Some("********"), Some("********")));
+    }
+
+    async fn sources(&self) -> Value {
+        let found = self.call("GET", "series/{id}/artwork/sources?itemId=a0&slot=primary", None).await;
+        assert_eq!(found.status, StatusCode::OK, "{}", found.body);
+        found.body
+    }
+
+    async fn take(&self, source: &str, id: &str, own: bool) -> common::Answer {
+        let body = json!({ "itemId": "a0", "slot": "primary", "own": own, "remote": { "source": source, "id": id } });
+        self.call("PUT", "series/{id}/artwork/choice", Some(body)).await
+    }
+}
+
+fn ids(site: &Value) -> Vec<&str> {
+    site["images"].as_array().unwrap().iter().map(|image| image["id"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn the_sites_are_off_until_turned_on() {
+    let set = Set::new(vec![]).await;
+    let found = set.sources().await;
+    assert!(found["sources"].as_array().unwrap().iter().all(|site| site["state"] == "off"));
+    assert_eq!(set.take("mediux", "x", false).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(set.world.lock().unwrap().asked, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn every_site_offers_pictures_for_a_matched_anime() {
+    let set = Set::new(vec![]).await;
+    set.sites_on().await;
+    let found = set.sources().await;
+    let season = &found["season"];
+    assert_eq!((season["number"].as_i64(), season["certain"].as_bool(), season["agreement"].as_f64()), (Some(2), Some(true), Some(100.0)));
+    assert_eq!(ids(&found["sources"][0]), ["seasonTwo.jpg", "posterOne.jpg", "posterTwo.jpg"], "the season's first");
+    assert_eq!(ids(&found["sources"][1]), ["112", "101"], "season 2's and the show's, not season 1's");
+    // A site that asks for a pause is named, isn't asked again, and doesn't take the others with it.
+    assert_eq!(found["sources"][2]["state"], "failed");
+    assert!(found["sources"][2]["message"].as_str().unwrap().contains("MediUX asks Sonoko to wait"));
+    let asked = set.world.lock().unwrap().asked.len();
+    set.sources().await;
+    assert_eq!(set.world.lock().unwrap().asked.len(), asked, "kept, or paused");
+
+    let url = found["sources"][0]["images"][0]["url"].as_str().unwrap();
+    let seen = api(&set.state, "GET", &format!("{url}?apikey={KEY}"), None).await;
+    assert_eq!(seen.status, StatusCode::OK);
+    assert_eq!(set.world.lock().unwrap().asked.last().unwrap(), "images/w342/seasonTwo.jpg");
+}
+
+#[tokio::test]
+async fn a_picture_from_a_site_goes_through_shoko() {
+    let set = Set::new(vec![]).await;
+    set.sites_on().await;
+    let made = set.take("tmdb", "seasonTwo.jpg", false).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    assert_eq!(set.posters(), vec![Some(jpeg("seasonTwo.jpg")); 4]);
+    assert_eq!(set.links().iter().find(|link| link.preferred).unwrap().uid, UPLOADED);
+    assert_eq!(made.body["changes"][0]["source"], "TMDB");
+    // Only what the site offers for this item, so no address or stray ID gets in.
+    let writes = set.writes();
+    for (source, id) in [("tmdb", "../../secret.jpg"), ("fanart", "111"), ("elsewhere", "1")] {
+        assert_eq!(set.take(source, id, false).await.status, StatusCode::BAD_REQUEST, "{source} {id}");
+    }
+    assert_eq!(set.writes(), writes);
+    // For the show alone it stays out of Shoko.
+    let own = set.take("tmdb", "posterOne.jpg", true).await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    assert_eq!((set.poster("a0"), set.poster("a01")), (Some(jpeg("posterOne.jpg")), Some(jpeg("seasonTwo.jpg"))));
+}
+
+#[tokio::test]
+async fn an_uncertain_season_is_said_and_can_be_set() {
+    let set = Set::new(vec![]).await;
+    set.sites_on().await;
+    set.world.lock().unwrap().seasons = vec![1, 2];
+    let writes = set.writes();
+    let found = set.sources().await;
+    assert_eq!((found["season"]["number"].as_i64(), found["season"]["certain"].as_bool()), (Some(1), Some(false)));
+    assert_eq!(set.writes(), writes, "looking changes nothing");
+
+    assert_eq!(set.call("PUT", "artwork/season/1", Some(json!({ "number": 9 }))).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(set.call("PUT", "artwork/season/1", Some(json!({ "number": 2 }))).await.status, StatusCode::OK);
+    let season = set.sources().await["season"].clone();
+    assert_eq!((season["number"].as_i64(), season["certain"].as_bool(), season["byHand"].as_bool()), (Some(2), Some(true), Some(true)));
+    set.call("PUT", "artwork/season/1", Some(json!({ "number": null }))).await;
+    assert_eq!(set.sources().await["season"]["number"], 1);
+
+    // Linked to nothing: nothing to ask for.
+    set.world.lock().unwrap().seasons = vec![];
+    let none = set.sources().await;
+    assert_eq!((none["matched"].as_bool(), none["season"].clone()), (Some(false), Value::Null));
 }

@@ -2242,6 +2242,7 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "sonoko-animeschedule",
+ "sonoko-artwork",
  "sonoko-clients",
  "sonoko-decision",
  "sonoko-franchise",
@@ -2268,6 +2269,19 @@ dependencies = [
  "url",
  "wiremock",
  "zip",
+]
+
+[[package]]
+name = "sonoko-artwork"
+version = "0.1.26"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

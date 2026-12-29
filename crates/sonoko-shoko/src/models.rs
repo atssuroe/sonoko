@@ -444,6 +444,42 @@ pub struct TmdbSeason {
     pub id: String,
     #[serde(rename = "ShowID")]
     pub show_id: i64,
+    #[serde(rename = "SeasonNumber", default)]
+    pub number: i64,
+    #[serde(rename = "Title", default)]
+    pub title: String,
+}
+
+/// A TMDB show, as Shoko keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TmdbShow {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(rename = "TvdbID", default)]
+    pub tvdb_id: Option<i64>,
+    #[serde(rename = "Title", default)]
+    pub title: String,
+}
+
+/// A TMDB episode, as Shoko keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TmdbEpisode {
+    #[serde(rename = "ID")]
+    pub id: i64,
+    #[serde(rename = "SeasonNumber", default)]
+    pub season_number: i64,
+}
+
+/// Shoko's link from an AniDB episode to a TMDB one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TmdbEpisodeLink {
+    #[serde(rename = "AnidbEpisodeID")]
+    pub anidb_episode: i64,
+    #[serde(rename = "TmdbShowID", default)]
+    pub show: i64,
+    /// 0 when the episode is linked to none.
+    #[serde(rename = "TmdbEpisodeID", default)]
+    pub episode: i64,
 }
 
 /// A TMDB film, as Shoko keeps it.

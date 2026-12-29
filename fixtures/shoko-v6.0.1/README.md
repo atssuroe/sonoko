@@ -20,6 +20,8 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `series-anidb-9004-episode.json` | `GET /api/v3/Series/AniDB/9004/Episode?pageSize=0&include...=True` |
 | `series-anidb-search.json` | `GET /api/v3/Series/AniDB/Search?query=hoshizora&fuzzy=True&includeTitles=True&searchById=True&pageSize=25&page=1`: a cached anime, then a title-dump-only one (`Type` `Unknown`, no dates) |
 | `tmdb-season-44001.json`, `tmdb-movie-5500.json` | `GET /api/v3/TMDB/Season/44001`, `GET /api/v3/TMDB/Movie/5500` (a film in no collection) |
+| `series-11-tmdb-episode-links.json` | `GET /api/v3/Series/11/TMDB/Show/CrossReferences/Episode` (one episode linked to nothing); shape from `TmdbEpisode.CrossReference` |
+| `tmdb-show-4400.json`, `tmdb-show-4400-season.json`, `tmdb-show-4400-episode.json` | `GET /api/v3/TMDB/Show/4400`, its `/Season` and `/Episode`; shapes from `Models/TMDB/` |
 | `series-11-tmdb-season.json`, `series-13-tmdb-movie.json` | `GET /api/v3/Series/11/TMDB/Season`, `GET /api/v3/Series/13/TMDB/Movie` |
 | `episode-101-images.json` | `GET /api/v3/Episode/101/Images`: a still (a backdrop), no poster |
 | `episode-101.json` | `GET /api/v3/Episode/101` (the parts Sonoko reads) |

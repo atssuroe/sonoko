@@ -30,6 +30,7 @@ sonoko-parser.workspace = true
 sonoko-prowlarr.workspace = true
 sonoko-tosho.workspace = true
 sonoko-animeschedule.workspace = true
+sonoko-artwork.workspace = true
 sonoko-rss.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true

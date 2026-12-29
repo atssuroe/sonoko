@@ -1,0 +1,8 @@
+{
+  "Total": 3,
+  "List": [
+    { "ID": 440011, "SeasonID": "44001", "ShowID": 4400, "AlternateOrderingID": "4400", "Title": "One", "Overview": "", "IsHidden": false, "EpisodeNumber": 1, "SeasonNumber": 1 },
+    { "ID": 440012, "SeasonID": "44001", "ShowID": 4400, "AlternateOrderingID": "4400", "Title": "Two", "Overview": "", "IsHidden": false, "EpisodeNumber": 2, "SeasonNumber": 1 },
+    { "ID": 440021, "SeasonID": "44002", "ShowID": 4400, "AlternateOrderingID": "4400", "Title": "Three", "Overview": "", "IsHidden": false, "EpisodeNumber": 1, "SeasonNumber": 2 }
+  ]
+}

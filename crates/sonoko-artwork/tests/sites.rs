@@ -1,0 +1,108 @@
+//! The three sites' answers, from `fixtures/artwork-sites`.
+
+use std::time::Duration;
+
+use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Sites, Source, SourceError, Title};
+use wiremock::matchers::{header, header_exists, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const SHOW: Title = Title::Show { tmdb: 4400, tvdb: Some(990400) };
+
+fn fixture(name: &str) -> ResponseTemplate {
+    let text = std::fs::read_to_string(format!("{}/../../fixtures/artwork-sites/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    ResponseTemplate::new(200).set_body_raw(text, "application/json")
+}
+
+fn client(server: &MockServer) -> ArtworkClient {
+    let site = |name: &str| format!("{}/{name}/", server.uri()).parse().unwrap();
+    let sites = Sites {
+        tmdb: site("tmdb"),
+        tmdb_images: site("tmdb-images"),
+        fanart: site("fanart"),
+        mediux: site("mediux"),
+        mediux_images: site("mediux-images"),
+    };
+    let access = Access {
+        tmdb_token: Some("token".into()),
+        fanart_key: Some("project".into()),
+        fanart_personal_key: Some("personal".into()),
+        mediux: true,
+    };
+    ArtworkClient::new(sites, access)
+}
+
+async fn images(client: &ArtworkClient, source: Source, title: &Title) -> Vec<Image> {
+    match client.images(source, title, None).await.unwrap() {
+        Answer::Images { images, .. } => images,
+        Answer::Unchanged => panic!("nothing was known"),
+    }
+}
+
+#[tokio::test]
+async fn tmdb_images_have_an_address_and_no_vectors() {
+    let server = MockServer::start().await;
+    let route = Mock::given(method("GET")).and(path("/tmdb/tv/4400/season/2/images")).and(header("authorization", "Bearer token"));
+    route.respond_with(fixture("tmdb-images.json")).expect(1).mount(&server).await;
+    let found = images(&client(&server), Source::Tmdb, &Title::Season { show: 4400, number: 2, id: 44002 }).await;
+    let ids: Vec<(&str, Kind, Option<&str>)> =
+        found.iter().map(|image| (image.id.as_str(), image.kind, image.language.as_deref())).collect();
+    let expected = [
+        ("posterOne.jpg", Kind::Poster, Some("en")),
+        ("posterTwo.jpg", Kind::Poster, None),
+        ("backdropOne.jpg", Kind::Backdrop, None),
+        ("logoOne.png", Kind::Logo, Some("ja")),
+    ];
+    assert_eq!(ids, expected);
+    assert_eq!(found[0].url.path(), "/tmdb-images/original/posterOne.jpg");
+    assert_eq!(found[0].preview.path(), "/tmdb-images/w342/posterOne.jpg");
+}
+
+#[tokio::test]
+async fn fanart_goes_by_tvdb_and_only_to_its_own_pictures() {
+    let server = MockServer::start().await;
+    let route = Mock::given(path("/fanart/tv/990400")).and(header("api-key", "project")).and(header("client-key", "personal"));
+    route.respond_with(fixture("fanart-tv.json")).expect(1).mount(&server).await;
+    let client = client(&server);
+    let found = images(&client, Source::Fanart, &SHOW).await;
+    let ids: Vec<(&str, Option<i64>)> = found.iter().map(|image| (image.id.as_str(), image.season)).collect();
+    assert_eq!(ids, [("101", None), ("111", Some(1)), ("112", Some(2)), ("121", None), ("131", None)]);
+    assert_eq!(found[0].preview.as_str(), "https://assets.fanart.tv/preview/tv/990400/tvposter/amber-field-1.jpg");
+    assert_eq!((found[2].width, found[2].language.clone()), (Some(1000), None));
+    // Without a TVDB ID there is nothing to ask.
+    assert_eq!(images(&client, Source::Fanart, &Title::Show { tmdb: 4400, tvdb: None }).await, []);
+}
+
+#[tokio::test]
+async fn mediux_names_its_makers_and_is_asked_politely() {
+    let server = MockServer::start().await;
+    let known = Mock::given(path("/mediux/shows/4400/assets")).and(header("if-none-match", "\"one\""));
+    known.respond_with(ResponseTemplate::new(304)).with_priority(1).mount(&server).await;
+    let route = Mock::given(path("/mediux/shows/4400/assets")).and(header_exists("user-agent"));
+    route.respond_with(fixture("mediux-show-assets.json").insert_header("etag", "\"one\"")).mount(&server).await;
+    let client = client(&server);
+    let Answer::Images { images: found, etag } = client.images(Source::Mediux, &SHOW, None).await.unwrap() else { panic!() };
+    assert_eq!(found.len(), 2, "no vector logo");
+    assert_eq!(found[0].creator.as_deref(), Some("madeup"));
+    assert_eq!(found[0].url.path(), "/mediux-images/assets/original/00000000-0000-4000-8000-000000000001.jpg");
+    assert_eq!(found[1].url.path(), "/mediux-images/assets/jpg/00000000-0000-4000-8000-000000000002.jpg", "AVIF as JPEG");
+    assert!(matches!(client.images(Source::Mediux, &SHOW, etag.as_deref()).await.unwrap(), Answer::Unchanged));
+    let sent = &server.received_requests().await.unwrap()[0];
+    assert!(sent.headers["user-agent"].to_str().unwrap().contains("github.com/atssuroe/sonoko"));
+    assert!(sent.headers.get("authorization").is_none() && sent.url.query().is_none());
+}
+
+#[tokio::test]
+async fn problems_are_told_apart() {
+    let server = MockServer::start().await;
+    Mock::given(path("/tmdb/movie/1/images")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
+    let slow = ResponseTemplate::new(429).insert_header("retry-after", "10");
+    Mock::given(path("/mediux/movies/1/assets")).respond_with(slow).mount(&server).await;
+    let client = client(&server);
+    let movie = Title::Movie(1);
+    let refused = client.images(Source::Tmdb, &movie, None).await.unwrap_err();
+    assert!(matches!(refused, SourceError::Unauthorized { status: 401, .. }));
+    assert!(!refused.to_string().contains("token"));
+    let slower = client.images(Source::Mediux, &movie, None).await.unwrap_err();
+    assert!(matches!(slower, SourceError::Slower { wait, .. } if wait == Duration::from_secs(10)));
+    assert_eq!(images(&client, Source::Fanart, &movie).await, [], "a title it doesn't have");
+}

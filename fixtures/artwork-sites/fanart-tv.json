@@ -1,0 +1,14 @@
+{
+  "name": "Amber Field",
+  "thetvdb_id": "990400",
+  "image_count": 7,
+  "tvposter": [{ "id": "101", "url": "https://assets.fanart.tv/fanart/tv/990400/tvposter/amber-field-1.jpg", "lang": "en", "likes": "3", "added": "2026-01-02 10:00:00", "width": "1000", "height": "1426" }],
+  "seasonposter": [
+    { "id": "111", "url": "https://assets.fanart.tv/fanart/tv/990400/seasonposter/amber-field-2.jpg", "lang": "en", "likes": "1", "season": "1", "width": "1000", "height": "1426" },
+    { "id": "112", "url": "https://assets.fanart.tv/fanart/tv/990400/seasonposter/amber-field-3.jpg", "lang": "00", "likes": "0", "season": "2", "width": 1000, "height": 1426 }
+  ],
+  "showbackground": [{ "id": "121", "url": "https://assets.fanart.tv/fanart/tv/990400/showbackground/amber-field-4.jpg", "lang": "", "likes": "2", "season": "all", "width": "1920", "height": "1080" }],
+  "hdtvlogo": [{ "id": "131", "url": "https://assets.fanart.tv/fanart/tv/990400/hdtvlogo/amber-field-5.png", "lang": "ja", "likes": "2", "width": "800", "height": "310" }],
+  "tvbanner": [{ "id": "141", "url": "https://assets.fanart.tv/fanart/tv/990400/tvbanner/amber-field-6.jpg", "lang": "en", "likes": "0", "width": "1000", "height": "185" }],
+  "clearlogo": [{ "id": "151", "url": "https://elsewhere.example/fanart/tv/990400/clearlogo/amber-field-7.png", "lang": "en", "likes": "0" }]
+}

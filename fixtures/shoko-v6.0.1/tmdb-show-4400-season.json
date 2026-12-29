@@ -1,0 +1,7 @@
+{
+  "Total": 2,
+  "List": [
+    { "ID": "44001", "ShowID": 4400, "AlternateOrderingID": "4400", "Title": "Season 1", "Overview": "", "SeasonNumber": 1, "EpisodeCount": 2, "HiddenEpisodeCount": 0, "CreatedAt": "2026-12-01T00:00:00Z", "LastUpdatedAt": "2026-12-01T00:00:00Z" },
+    { "ID": "44002", "ShowID": 4400, "AlternateOrderingID": "4400", "Title": "Second Harvest", "Overview": "", "SeasonNumber": 2, "EpisodeCount": 1, "HiddenEpisodeCount": 0, "CreatedAt": "2026-12-01T00:00:00Z", "LastUpdatedAt": "2026-12-01T00:00:00Z" }
+  ]
+}

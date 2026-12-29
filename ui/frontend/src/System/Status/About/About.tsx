@@ -92,6 +92,12 @@ function About() {
           title={translate('Uptime')}
           data={<StartTime startTime={startTime} />}
         />
+
+        {/* Sonoko: TMDB asks for this where its images are used. */}
+        <DescriptionListItem
+          title={translate('Credits')}
+          data={translate('ArtworkTmdbCredit')}
+        />
       </DescriptionList>
     </FieldSet>
   );

@@ -19,6 +19,47 @@ export interface ArtworkCandidate {
   url: string;
 }
 
+/** A picture another site offers. Choosing it has Sonoko fetch it. */
+export interface RemotePicture {
+  id: string;
+  language: string | null;
+  width: number | null;
+  height: number | null;
+  /** Who made it, on MediUX. */
+  creator: string | null;
+  /** The TMDB season it is for, not the whole show. */
+  season: number | null;
+  url: string;
+}
+
+export interface ArtworkSite {
+  source: string;
+  name: string;
+  state: 'off' | 'ok' | 'failed';
+  message?: string | null;
+  images: RemotePicture[];
+}
+
+/** The TMDB season an anime was taken for: the sites count seasons that way. */
+export interface ArtworkSeason {
+  aid: number;
+  show: string;
+  number: number;
+  byHand: boolean;
+  certain: boolean;
+  agreement: number | null;
+  seasons: { number: number; title: string }[];
+  /** The franchise's other anime in it. */
+  others: string[];
+}
+
+export interface ArtworkSources {
+  season: ArtworkSeason | null;
+  /** Whether Shoko links it to anything on TMDB. */
+  matched: boolean;
+  sources: ArtworkSite[];
+}
+
 export interface ArtworkResult {
   images: Record<string, ArtworkItem['images']>;
   own: Record<string, ArtworkItem['own']>;
@@ -31,7 +72,11 @@ export type ArtworkPick = {
   slot: ArtworkSlot;
   /** For this item alone, not for all that share its entry. */
   own: boolean;
-} & ({ uid: string } | { file: File });
+} & (
+  | { uid: string }
+  | { remote: { source: string; id: string } }
+  | { file: File }
+);
 
 const headers = () => ({
   'X-Api-Key': window.Sonoko.apiKey,
@@ -48,6 +93,39 @@ export function useArtworkCandidates(
     queryParams: { itemId, slot },
     queryOptions: { staleTime: 0, gcTime: 0, refetchOnWindowFocus: false },
   });
+}
+
+const sourcesPath = (seriesId: number) => `/series/${seriesId}/artwork/sources`;
+
+export function useArtworkSources(
+  seriesId: number,
+  itemId: string,
+  slot: ArtworkSlot
+) {
+  return useApiQuery<ArtworkSources>({
+    path: sourcesPath(seriesId),
+    queryParams: { itemId, slot },
+    queryOptions: { staleTime: 0, gcTime: 0, refetchOnWindowFocus: false },
+  });
+}
+
+/** Sets the TMDB season an anime is, or leaves it to its episodes again. */
+export function useSetArtworkSeason(seriesId: number) {
+  const queryClient = useQueryClient();
+
+  return useMutation<unknown, ApiError, { aid: number; number: number | null }>(
+    {
+      mutationFn: ({ aid, number }) =>
+        fetchJson<unknown, unknown>({
+          path: getQueryPath(`/artwork/season/${aid}`),
+          method: 'PUT',
+          headers: headers(),
+          body: { number },
+        }),
+      onSuccess: () =>
+        queryClient.invalidateQueries({ queryKey: [sourcesPath(seriesId)] }),
+    }
+  );
 }
 
 /** Puts a change's pictures on the page. */
@@ -120,7 +198,7 @@ export function useChooseArtwork(seriesId: number) {
             path: getQueryPath(`/series/${seriesId}/artwork/choice`),
             method: 'PUT',
             headers: headers(),
-            body: { itemId, slot, own, uid: pick.uid },
+            body: { itemId, slot, own, ...pick },
           }),
     onSuccess: showResult,
   });

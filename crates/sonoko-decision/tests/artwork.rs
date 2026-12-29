@@ -1,7 +1,8 @@
 //! Which entry supplies each picture, in every Shokofin setup of `docs/artwork.md`'s test matrix.
 
 use sonoko_decision::artwork::{
-    Entry, Facts, ImageSettings, Item, ItemKind, Keep, Keys, Label, Library, OwnTarget, Place, Preferred, keep, own_targets, shared,
+    Entry, Facts, ImageSettings, Item, ItemKind, Keep, Keys, Label, Library, OwnTarget, Place, Preferred, keep, match_season, own_targets,
+    shared,
 };
 
 fn item(id: &str, kind: ItemKind, label: &str, series: Option<i64>) -> Item {
@@ -264,4 +265,18 @@ fn a_picture_lost_twice_in_a_day_is_left() {
     assert_eq!(keep(Some((Some("x"), false)), None), Keep::PutBack);
     assert_eq!(keep(Some((Some("x"), true)), Some("y")), Keep::Leave);
     assert_eq!(keep(Some((None, false)), None), Keep::PutBack, "a tag never read proves nothing");
+}
+
+#[test]
+fn an_anime_is_the_tmdb_season_most_of_it_is_in() {
+    let (one, two) = (Some((4400, 1)), Some((4400, 2)));
+    let whole = match_season(&[two, two, two]).unwrap();
+    assert_eq!((whole.show, whole.season, whole.is_certain()), (4400, 2, true));
+    // Three of five is enough, and half is not. Unlinked episodes count against it.
+    assert!(match_season(&[two, two, two, one, None]).unwrap().is_certain());
+    let half = match_season(&[one, two, one, two]).unwrap();
+    assert_eq!((half.season, half.is_certain()), (1, false));
+    assert!(!match_season(&[one, None, None]).unwrap().is_certain());
+    assert_eq!(match_season(&[None, None]), None);
+    assert_eq!(match_season(&[]), None);
 }

@@ -19,3 +19,14 @@
   padding-top: 16px;
   border-top: 1px solid var(--borderColor);
 }
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.credit {
+  margin: 16px 0 0;
+  color: var(--helpTextColor);
+  font-size: 12px;
+}

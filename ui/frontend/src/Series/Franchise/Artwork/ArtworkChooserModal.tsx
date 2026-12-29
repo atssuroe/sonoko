@@ -5,6 +5,7 @@ import classNames from 'classnames';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Alert from 'Components/Alert';
 import Button from 'Components/Link/Button';
+import Link from 'Components/Link/Link';
 import SpinnerButton from 'Components/Link/SpinnerButton';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import Modal from 'Components/Modal/Modal';
@@ -15,11 +16,14 @@ import ModalHeader from 'Components/Modal/ModalHeader';
 import { kinds, sizes } from 'Helpers/Props';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
+import ArtworkSeasonMatch from './ArtworkSeasonMatch';
 import { ArtworkItem, ArtworkSlot } from './useArtwork';
 import {
   ArtworkCandidate,
   ArtworkResult,
+  ArtworkSite,
   useArtworkCandidates,
+  useArtworkSources,
   useChooseArtwork,
   useShareArtwork,
 } from './useArtworkChange';
@@ -47,6 +51,16 @@ const RATIOS: Partial<Record<ChoiceSlot, number>> = {
 
 // TMDB alone can have hundreds, each loaded in full.
 const SHOWN = 40;
+
+// The tab of what Shoko has. The others go by their site's key.
+const SHOKO = 'shoko';
+
+interface Pick extends ArtworkCandidate {
+  creator?: string | null;
+  season?: number | null;
+  /** Set for a picture of another site. */
+  remote?: { source: string; id: string };
+}
 
 interface Upload {
   file: File;
@@ -124,10 +138,41 @@ function ScopeButton({
   );
 }
 
-interface ChoiceProps {
-  candidate: ArtworkCandidate;
+interface SourceButtonProps {
+  source: string;
+  name: string;
+  count?: number;
   isSelected: boolean;
-  onSelect: (candidate: ArtworkCandidate) => void;
+  isDisabled: boolean;
+  onSelect: (source: string) => void;
+}
+
+function SourceButton({
+  source,
+  name,
+  count,
+  isSelected,
+  isDisabled,
+  onSelect,
+}: SourceButtonProps) {
+  const handlePress = useCallback(() => onSelect(source), [onSelect, source]);
+
+  return (
+    <Button
+      kind={isSelected ? kinds.PRIMARY : kinds.DEFAULT}
+      aria-pressed={isSelected}
+      isDisabled={isDisabled}
+      onPress={handlePress}
+    >
+      {count === undefined ? name : `${name} (${count})`}
+    </Button>
+  );
+}
+
+interface ChoiceProps {
+  candidate: Pick;
+  isSelected: boolean;
+  onSelect: (candidate: Pick) => void;
 }
 
 function Choice({ candidate, isSelected, onSelect }: ChoiceProps) {
@@ -138,7 +183,10 @@ function Choice({ candidate, isSelected, onSelect }: ChoiceProps) {
     [onSelect, candidate]
   );
   const facts = [
-    source,
+    candidate.remote ? candidate.creator : source,
+    typeof candidate.season === 'number'
+      ? translate('SeasonNumberToken', { seasonNumber: candidate.season })
+      : null,
     language?.toUpperCase(),
     width && height ? `${width} × ${height}` : null,
   ].filter(Boolean);
@@ -166,41 +214,27 @@ function Choice({ candidate, isSelected, onSelect }: ChoiceProps) {
 }
 
 interface ChoicesProps {
-  seriesId: number;
-  item: ArtworkItem;
   slot: ChoiceSlot;
+  choices: readonly Pick[];
   selected: string | null;
-  onSelect: (candidate: ArtworkCandidate) => void;
+  onSelect: (candidate: Pick) => void;
 }
 
-function Choices({ seriesId, item, slot, selected, onSelect }: ChoicesProps) {
+function Choices({ slot, choices, selected, onSelect }: ChoicesProps) {
   const [shown, setShown] = useState(SHOWN);
   const handleMorePress = useCallback(
     () => setShown((count) => count + SHOWN),
     []
   );
-  const { data, error, isLoading } = useArtworkCandidates(
-    seriesId,
-    item.id,
-    slot
-  );
 
-  if (isLoading) {
-    return <LoadingIndicator />;
-  }
-
-  if (error) {
-    return <Alert kind={kinds.DANGER}>{getErrorMessage(error)}</Alert>;
-  }
-
-  if (!data?.length) {
+  if (!choices.length) {
     return <Alert kind={kinds.INFO}>{translate('ArtworkNoChoices')}</Alert>;
   }
 
   return (
     <>
       <div className={classNames(styles.choices, styles[slot])}>
-        {data.slice(0, shown).map((candidate) => (
+        {choices.slice(0, shown).map((candidate) => (
           <Choice
             key={candidate.uid}
             candidate={candidate}
@@ -209,11 +243,139 @@ function Choices({ seriesId, item, slot, selected, onSelect }: ChoicesProps) {
           />
         ))}
       </div>
-      {data.length > shown ? (
+      {choices.length > shown ? (
         <Button onPress={handleMorePress}>
-          {translate('ArtworkShowMore', { count: data.length - shown })}
+          {translate('ArtworkShowMore', { count: choices.length - shown })}
         </Button>
       ) : null}
+    </>
+  );
+}
+
+function picksOf(site: ArtworkSite): Pick[] {
+  return site.images.map((image) => ({
+    ...image,
+    uid: `${site.source}/${image.id}`,
+    source: site.name,
+    available: true,
+    preferred: false,
+    remote: { source: site.source, id: image.id },
+  }));
+}
+
+interface SourcesProps {
+  seriesId: number;
+  item: ArtworkItem;
+  slot: ChoiceSlot;
+  selected: string | null;
+  isDisabled: boolean;
+  onSelect: (candidate: Pick) => void;
+}
+
+function Sources({
+  seriesId,
+  item,
+  slot,
+  selected,
+  isDisabled,
+  onSelect,
+}: SourcesProps) {
+  const [source, setSource] = useState(SHOKO);
+  const held = useArtworkCandidates(seriesId, item.id, slot);
+  const remote = useArtworkSources(seriesId, item.id, slot);
+  const sites = remote.data?.sources ?? [];
+  const site = sites.find((known) => known.source === source);
+  const season = remote.data?.season;
+
+  const renderChoices = () => {
+    if (source === SHOKO) {
+      if (held.isLoading) {
+        return <LoadingIndicator />;
+      }
+
+      if (held.error) {
+        return <Alert kind={kinds.DANGER}>{getErrorMessage(held.error)}</Alert>;
+      }
+
+      return (
+        <Choices
+          key={source}
+          slot={slot}
+          choices={held.data ?? []}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      );
+    }
+
+    if (!site) {
+      return null;
+    }
+
+    if (site.state === 'off') {
+      return (
+        <Alert kind={kinds.INFO}>
+          {translate('ArtworkSiteOff', { name: site.name })}{' '}
+          <Link to="/settings/general">{translate('ArtworkSiteSettings')}</Link>
+        </Alert>
+      );
+    }
+
+    if (site.state === 'failed') {
+      return <Alert kind={kinds.DANGER}>{site.message}</Alert>;
+    }
+
+    if (!remote.data?.matched) {
+      return <Alert kind={kinds.INFO}>{translate('ArtworkSiteNoMatch')}</Alert>;
+    }
+
+    return (
+      <>
+        {season ? (
+          <ArtworkSeasonMatch
+            seriesId={seriesId}
+            season={season}
+            isDisabled={isDisabled}
+          />
+        ) : null}
+        <Choices
+          key={source}
+          slot={slot}
+          choices={picksOf(site)}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      </>
+    );
+  };
+
+  return (
+    <>
+      <div className={styles.slots} role="group">
+        <SourceButton
+          source={SHOKO}
+          name="Shoko"
+          count={held.data?.length}
+          isSelected={source === SHOKO}
+          isDisabled={isDisabled}
+          onSelect={setSource}
+        />
+        {sites.map((known) => (
+          <SourceButton
+            key={known.source}
+            source={known.source}
+            name={known.name}
+            count={known.state === 'ok' ? known.images.length : undefined}
+            isSelected={source === known.source}
+            isDisabled={isDisabled}
+            onSelect={setSource}
+          />
+        ))}
+      </div>
+      {remote.error ? (
+        <Alert kind={kinds.WARNING}>{getErrorMessage(remote.error)}</Alert>
+      ) : null}
+      {renderChoices()}
     </>
   );
 }
@@ -239,7 +401,7 @@ function ArtworkChooserModal({
   onModalClose,
 }: ArtworkChooserModalProps) {
   const [slot, setSlot] = useState(initialSlot);
-  const [candidate, setCandidate] = useState<ArtworkCandidate | null>(null);
+  const [candidate, setCandidate] = useState<Pick | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const {
@@ -282,7 +444,7 @@ function ArtworkChooserModal({
   );
 
   const handleSelect = useCallback(
-    (newCandidate: ArtworkCandidate) => {
+    (newCandidate: Pick) => {
       setCandidate(newCandidate);
       setUpload(null);
       reset();
@@ -323,6 +485,8 @@ function ArtworkChooserModal({
 
     if (upload) {
       mutate({ ...place, file: upload.file }, options);
+    } else if (candidate?.remote) {
+      mutate({ ...place, remote: candidate.remote }, options);
     } else if (candidate) {
       mutate({ ...place, uid: candidate.uid }, options);
     }
@@ -470,12 +634,13 @@ function ArtworkChooserModal({
             </Alert>
           ) : null}
 
-          <Choices
+          <Sources
             key={slot}
             seriesId={seriesId}
             item={item}
             slot={slot}
             selected={candidate?.uid ?? null}
+            isDisabled={isPending}
             onSelect={handleSelect}
           />
         </ModalBody>

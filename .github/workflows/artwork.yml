@@ -130,3 +130,34 @@ jobs:
       - name: Shoko's log
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/shoko/shoko.log" || true
+
+  # Pictures from another site. MediUX only: the others need keys.
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [tmdb]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: plugin/global.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - name: Build Sonoko
+        run: cargo build --locked -p sonoko
+      - name: Start Shoko
+        env:
+          SHOKO_BUNDLE_PLUGINS: "true"
+        run: scripts/live-shoko.sh start "$RUNNER_TEMP/shoko"
+      - name: Check
+        env:
+          SONOKO_BIN: ${{ github.workspace }}/target/debug/sonoko
+        run: sudo -E python3 scripts/live_artwork_sources_check.py "$RUNNER_TEMP/sources" "$RUNNER_TEMP/shoko/live-shoko.env" ${{ matrix.set }}
+      - name: Shoko's log
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/shoko/shoko.log" || true

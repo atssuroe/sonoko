@@ -279,6 +279,48 @@ impl ShokoClient {
         Ok(self.get_optional(&format!("api/v3/Series/{series_id}/TMDB/Movie"), &[]).await?.unwrap_or_default())
     }
 
+    /// `GET /api/v3/Episode/{id}/TMDB/Movie`: the TMDB films an episode is linked to.
+    pub async fn episode_tmdb_movies(&self, episode_id: i64) -> Result<Vec<crate::models::TmdbMovie>, ShokoError> {
+        Ok(self.get_optional(&format!("api/v3/Episode/{episode_id}/TMDB/Movie"), &[]).await?.unwrap_or_default())
+    }
+
+    /// `GET /api/v3/Series/{id}/TMDB/Show/CrossReferences/Episode`: a series' episodes and the TMDB ones they are.
+    pub async fn series_tmdb_episode_links(&self, series_id: i64) -> Result<Vec<crate::models::TmdbEpisodeLink>, ShokoError> {
+        self.every_page(&format!("api/v3/Series/{series_id}/TMDB/Show/CrossReferences/Episode"), 1000, &[]).await
+    }
+
+    /// `GET /api/v3/TMDB/Show/{id}`: a TMDB show.
+    pub async fn tmdb_show(&self, show_id: i64) -> Result<Option<crate::models::TmdbShow>, ShokoError> {
+        self.get_optional(&format!("api/v3/TMDB/Show/{show_id}"), &[]).await
+    }
+
+    /// `GET /api/v3/TMDB/Show/{id}/Season`: a show's seasons in TMDB's own order, whichever is preferred in Shoko: other
+    /// sites count that way.
+    pub async fn tmdb_show_seasons(&self, show_id: i64) -> Result<Vec<crate::models::TmdbSeason>, ShokoError> {
+        self.every_page(&format!("api/v3/TMDB/Show/{show_id}/Season"), 100, &[("alternateOrderingID", "default")]).await
+    }
+
+    /// `GET /api/v3/TMDB/Show/{id}/Episode`: a show's episodes in TMDB's own order.
+    pub async fn tmdb_show_episodes(&self, show_id: i64) -> Result<Vec<crate::models::TmdbEpisode>, ShokoError> {
+        self.every_page(&format!("api/v3/TMDB/Show/{show_id}/Episode"), 1000, &[("alternateOrderingID", "default")]).await
+    }
+
+    /// Every row of a list Shoko pages; none on 404.
+    async fn every_page<T: DeserializeOwned>(&self, route: &str, size: usize, query: &[(&str, &str)]) -> Result<Vec<T>, ShokoError> {
+        let mut rows = Vec::new();
+        for page in 1.. {
+            let mut asked: Vec<(&str, String)> = query.iter().map(|(key, value)| (*key, value.to_string())).collect();
+            asked.extend([("pageSize", size.to_string()), ("page", page.to_string())]);
+            let Some(found) = self.get_optional::<ListResult<T>>(route, &asked).await? else { break };
+            let count = found.list.len();
+            rows.extend(found.list);
+            if count < size {
+                break;
+            }
+        }
+        Ok(rows)
+    }
+
     /// `GET /api/v3/TMDB/Season/{id}`: a TMDB season (`id`: a number, or an alternate ordering's hexadecimal ID).
     pub async fn tmdb_season(&self, season_id: &str) -> Result<Option<crate::models::TmdbSeason>, ShokoError> {
         if season_id.is_empty() || !season_id.chars().all(|c| c.is_ascii_hexdigit()) {

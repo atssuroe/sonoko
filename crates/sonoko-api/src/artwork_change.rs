@@ -24,7 +24,7 @@ use sonoko_shoko::{ShokoClient, ShokoError};
 use sonoko_store::ArtworkChange;
 
 use crate::artwork::{self, jellyfin_problem};
-use crate::{ApiError, AppState, artwork_keep};
+use crate::{ApiError, AppState, artwork_keep, artwork_sources};
 
 /// The largest upload taken.
 pub const MAX_UPLOAD: usize = 20 * 1024 * 1024;
@@ -152,7 +152,7 @@ pub(crate) struct Subject {
 }
 
 /// `slot`: what the choice is for, as an item only gets the kinds its library keeps.
-fn subject(page: &Value, item_id: &str, slot: Slot) -> Result<Subject, ApiError> {
+pub(crate) fn subject(page: &Value, item_id: &str, slot: Slot) -> Result<Subject, ApiError> {
     let row = rows(page).find(|row| row["id"] == item_id).ok_or_else(ApiError::not_found)?;
     let entry = &row["entry"];
     let id = entry["id"].as_str().map(str::to_string).or_else(|| entry["id"].as_i64().map(|id| id.to_string()));
@@ -187,7 +187,7 @@ pub(crate) fn shoko_problem(error: ShokoError) -> ApiError {
     }
 }
 
-fn shoko(state: &AppState) -> Result<Arc<ShokoClient>, ApiError> {
+pub(crate) fn shoko(state: &AppState) -> Result<Arc<ShokoClient>, ApiError> {
     state.shoko.client().ok_or_else(|| ApiError::bad_request("Connect Shoko in Settings > Shoko first"))
 }
 
@@ -297,15 +297,29 @@ pub(crate) struct Picture {
 pub struct Choice {
     #[serde(flatten)]
     place: Place,
+    /// An image Shoko has.
+    #[serde(default)]
     uid: String,
+    /// Or one from another site.
+    #[serde(default)]
+    remote: Option<artwork_sources::Remote>,
 }
 
-/// `PUT /api/v3/series/{id}/artwork/choice`: makes an image Shoko has (`uid`) the one for an item's slot.
+/// `PUT /api/v3/series/{id}/artwork/choice`: makes an image Shoko has (`uid`), or one of another site (`remote`), the one
+/// for an item's slot.
 pub async fn choose(
     State(state): State<AppState>,
     Path(franchise_id): Path<i64>,
     Json(choice): Json<Choice>,
 ) -> Result<Json<Value>, ApiError> {
+    if let Some(remote) = &choice.remote {
+        let subject = subject(&page(&state, franchise_id).await?, &choice.place.item_id, choice.place.slot)?;
+        if !choice.place.own {
+            may_share(&subject, choice.place.slot)?;
+        }
+        let (bytes, source) = artwork_sources::take(&state, &subject, choice.place.slot, remote).await?;
+        return bring(&state, franchise_id, subject, &choice.place, bytes, source).await;
+    }
     if !is_uid(&choice.uid) {
         return Err(ApiError::bad_request("That isn't an image's ID"));
     }
@@ -349,21 +363,32 @@ pub async fn upload(
     if bytes.len() > MAX_UPLOAD {
         return Err(ApiError::bad_request("The picture is over 20 MB"));
     }
-    let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
     let subject = subject(&page(&state, franchise_id).await?, &place.item_id, place.slot)?;
+    bring(&state, franchise_id, subject, &place, bytes, "User".into()).await
+}
+
+/// Chooses a picture Shoko doesn't have, which it is given first.
+async fn bring(
+    state: &AppState,
+    franchise_id: i64,
+    subject: Subject,
+    place: &Place,
+    bytes: Vec<u8>,
+    source: String,
+) -> Result<Json<Value>, ApiError> {
+    let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
     if place.own {
         // Kept here alone: Shoko has no use for it.
-        let picture = Picture { uid: String::new(), source: "User".into(), bytes, content_type: content_type.into(), uploaded: true };
-        return artwork_keep::apply(&state, franchise_id, subject, place.slot, picture).await;
+        let picture = Picture { uid: String::new(), source, bytes, content_type: content_type.into(), uploaded: true };
+        return artwork_keep::apply(state, franchise_id, subject, place.slot, picture).await;
     }
     may_share(&subject, place.slot)?;
-    let shoko = shoko(&state)?;
+    let shoko = shoko(state)?;
     // Asked first: it needs an administrator too, so a refused key leaves no stray image in Shoko.
     shoko.image_links(&subject.entity, place.slot.kind()).await.map_err(shoko_problem)?;
     let stored = shoko.upload_image(bytes.clone(), content_type).await.map_err(shoko_problem)?;
-    let picture =
-        Picture { uid: stored.uid.clone(), source: stored.source_name(), bytes, content_type: content_type.into(), uploaded: true };
-    apply(&state, &shoko, franchise_id, subject, place.slot, picture).await
+    let picture = Picture { uid: stored.uid, source, bytes, content_type: content_type.into(), uploaded: true };
+    apply(state, &shoko, franchise_id, subject, place.slot, picture).await
 }
 
 /// An item a change went to, and the picture it had.

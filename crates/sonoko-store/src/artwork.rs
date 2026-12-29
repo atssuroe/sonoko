@@ -149,6 +149,28 @@ impl Store {
         Ok(query.fetch_optional(self.pool()).await?.as_ref().map(change))
     }
 
+    /// The TMDB show and season set by hand for an anime.
+    pub async fn anime_tmdb_season(&self, aid: i64) -> Result<Option<(i64, i64)>> {
+        let row = sqlx::query("SELECT tmdb_show_id, season_number FROM anime_tmdb_season WHERE aid = ?").bind(aid);
+        Ok(row.fetch_optional(self.pool()).await?.map(|row| (row.get(0), row.get(1))))
+    }
+
+    /// Sets it, or with `None` leaves it to the episodes again.
+    pub async fn set_anime_tmdb_season(&self, aid: i64, season: Option<(i64, i64)>) -> Result<()> {
+        match season {
+            Some((show, number)) => {
+                sqlx::query("INSERT OR REPLACE INTO anime_tmdb_season (aid, tmdb_show_id, season_number) VALUES (?, ?, ?)")
+                    .bind(aid)
+                    .bind(show)
+                    .bind(number)
+            }
+            None => sqlx::query("DELETE FROM anime_tmdb_season WHERE aid = ?").bind(aid),
+        }
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     /// Whether any choice that Shoko keeps stands.
     pub async fn has_shared_artwork(&self) -> Result<bool> {
         Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM artwork_change WHERE own = 0 AND state <> 'undone')")

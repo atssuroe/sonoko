@@ -11,6 +11,7 @@ mod app;
 mod artwork;
 mod artwork_change;
 mod artwork_keep;
+mod artwork_sources;
 pub mod auth;
 mod calendar;
 mod catchup;
@@ -59,6 +60,7 @@ use sonoko_store::{SecretBox, Store};
 use tokio::task::JoinHandle;
 use tower_http::trace::TraceLayer;
 
+pub use artwork_sources::SourcesState;
 pub use schedule::ScheduleState;
 
 pub use hub::Hub;
@@ -158,6 +160,8 @@ pub struct AppState {
     pub events: events::EventBus,
     /// AnimeSchedule.net's address and its cached season lists and timetables.
     pub schedule: ScheduleState,
+    /// The artwork sites, and what they answered.
+    pub artwork_sources: SourcesState,
 }
 
 impl AppState {
@@ -193,6 +197,7 @@ impl AppState {
             rss: rss::RssState::default(),
             events: events::EventBus::default(),
             schedule: ScheduleState::default(),
+            artwork_sources: SourcesState::default(),
         }
     }
 }
@@ -208,6 +213,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/jellyfin", get(jellyfin::franchise_view))
         .route("/api/v3/series/{id}/artwork", get(artwork::franchise))
         .route("/api/v3/series/{id}/artwork/candidates", get(artwork_change::candidates))
+        .route("/api/v3/series/{id}/artwork/sources", get(artwork_sources::sources))
+        .route("/api/v3/artwork/season/{aid}", put(artwork_sources::set_season))
+        .route("/api/v3/artwork/sources/test", post(artwork_sources::test))
         .route("/api/v3/series/{id}/artwork/choice", put(artwork_change::choose).delete(artwork_keep::share))
         .route(
             "/api/v3/series/{id}/artwork/upload",
@@ -354,6 +362,7 @@ pub fn router(state: AppState) -> Router {
         .route("/MediaCover/anime/{aid}/{file}", get(ui::poster))
         .route("/MediaCover/animeschedule/{*path}", get(schedule::poster))
         .route("/MediaCover/jellyfin/{item}/{kind}/{index}", get(artwork::image))
+        .route("/MediaCover/source/{source}/{id}", get(artwork_sources::preview))
         .route("/MediaCover/shoko/{uid}", get(artwork_change::shoko_image))
         .route("/backup/{kind}/{file}", get(jobs::download_backup))
         .route("/plugin/repository.json", get(plugin::repository))

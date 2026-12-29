@@ -23,6 +23,7 @@ sonoko-parser = { path = "crates/sonoko-parser" }
 sonoko-clients = { path = "crates/sonoko-clients" }
 sonoko-sonarr = { path = "crates/sonoko-sonarr" }
 sonoko-jellyfin = { path = "crates/sonoko-jellyfin" }
+sonoko-artwork = { path = "crates/sonoko-artwork" }
 sonoko-notify = { path = "crates/sonoko-notify" }
 sonoko-tosho = { path = "crates/sonoko-tosho" }
 sonoko-animeschedule = { path = "crates/sonoko-animeschedule" }
