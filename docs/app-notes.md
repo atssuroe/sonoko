@@ -723,5 +723,11 @@ Whole MediUX sets (`artwork_sets.rs`, migration 0027):
 - A set's changes share a `batch_id`. Those Shoko keeps have no `data`, unlike a single upload: a season's title cards
   would fill the database. `UndoArtworkSet` undoes the ones still standing, newest first.
 
+Following a set (`FollowArtworkSets`, twice a day, migration 0028) works the plan out again and keeps what is new: a place
+with no choice in force, or one holding another picture of the same set (`remote_id`). Places left unticked are kept in
+`declined_json` by Shoko entry, not Jellyfin ID. What it adds joins the set's batch, so Undo takes it too, and stops the
+following. A boxset is a set whose pictures are its sets' (`SetKind::Boxset`); MediUX names a boxset only in its member
+sets, so it is offered from there.
+
 Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.

@@ -9,7 +9,10 @@
    "username": "madeup"
   },
   "language": "en",
-  "group": null,
+  "group": {
+   "kind": "boxset",
+   "id": 990003
+  },
   "downloadCount": 42,
   "downloadAverage": 6,
   "createdAt": "2026-11-14T15:03:02.000Z",

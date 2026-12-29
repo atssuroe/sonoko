@@ -48,6 +48,10 @@ export interface ArtworkSetPreview {
   description: string | null;
   language: string | null;
   pictures: number;
+  /** The boxset it is part of. */
+  boxset: number | null;
+  /** How many sets it is made of: more than one only in a boxset. */
+  sets: number;
   picks: SetPick[];
 }
 
@@ -58,7 +62,10 @@ export function useArtworkSets(seriesId: number) {
   });
 }
 
-export function useArtworkSet(seriesId: number, set: ArtworkSet) {
+/** Which set to look at. */
+export type SetName = Pick<ArtworkSet, 'kind' | 'id' | 'title'>;
+
+export function useArtworkSet(seriesId: number, set: SetName) {
   return useApiQuery<ArtworkSetPreview>({
     path: `/series/${seriesId}/artwork/sets/${set.kind}/${set.id}`,
     queryOptions: { staleTime: 0, gcTime: 0, refetchOnWindowFocus: false },

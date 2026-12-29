@@ -37,3 +37,18 @@
   color: var(--helpTextColor);
   font-size: 13px;
 }
+
+.set {
+  flex-wrap: wrap;
+
+  .what {
+    flex: 1 1 240px;
+  }
+}
+
+.actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}

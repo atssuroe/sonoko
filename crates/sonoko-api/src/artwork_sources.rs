@@ -71,6 +71,11 @@ impl SourcesState {
         }
     }
 
+    /// Forgets the sets looked at, to ask MediUX for them again.
+    pub(crate) fn forget_sets(&self) {
+        self.sets.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     /// Asks a site for something, unless its answer is recent or it asked for a pause.
     async fn ask<K: Eq + Hash + Clone, T>(
         &self,

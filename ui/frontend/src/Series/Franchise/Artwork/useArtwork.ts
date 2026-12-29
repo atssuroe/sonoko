@@ -114,6 +114,8 @@ export interface ArtworkSetChange {
   slots: { slot: ArtworkSlot; count: number }[];
   state: 'applied' | 'undone';
   canUndo: boolean;
+  /** Its new pictures are added by themselves. */
+  follow: boolean;
 }
 
 export interface Artwork {

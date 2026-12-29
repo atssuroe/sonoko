@@ -11,6 +11,10 @@
   at once. Title cards go on the episodes Shoko links to the same TMDB episodes. Pictures you chose one by one start
   unticked, and so do posters for a season Sonoko isn't sure of.
 - A set is one line under **Changes**, and one Undo puts back everything it replaced.
+- **Follow** a set, and twice a day Sonoko adds what its maker adds or replaces, and the set's title cards for episodes
+  new in Jellyfin. It only adds kinds you used from the set, and never over a picture you chose or one you left unticked.
+  The **Follow Artwork Sets** task in System > Tasks does it, and can be run at any time.
+- **Boxsets**: a set that is part of one says so, and the whole boxset can be opened and used for the franchise at once.
 
 ## [0.1.28] - 2026-12-29
 

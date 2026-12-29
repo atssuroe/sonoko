@@ -422,7 +422,9 @@ Whole MediUX sets, asked for on December 29, 2026 with title cards in mind. On r
 | A set has a poster for the show and for season 1, which share an entry in Shoko | Gives the season the shared one, and the show one of its own |
 | A set for a TMDB show holds seasons and episodes the franchise lacks (8 of 16 pictures fitted) | Offers only what has a place |
 
-**Left of phase 5:** following a set’s later changes, and rules for posters and the rest.
+Followed sets are looked at twice a day. New and replaced pictures are added, and cards for episodes Jellyfin has since got, but never over another choice or where one was turned down. This was tested with a made-up set that grows; on the real MediUX only that nothing is added when nothing is new.
+
+**Left of phase 5:** rules for posters and the rest.
 
 ### Test matrix
 

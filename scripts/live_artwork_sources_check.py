@@ -103,7 +103,7 @@ def sets(name, sonoko, at):
     want = {(i, p["slot"]): p["width"] for p in seen["picks"] for i in p["on"]}
     before = look()
     ticked = [{"itemId": p["itemId"], "slot": p["slot"]} for p in seen["picks"]]
-    at.command("ApplyArtworkSet", seriesId=sonoko.id, setKind=chosen["kind"], setId=chosen["id"], picks=ticked)
+    at.command("ApplyArtworkSet", seriesId=sonoko.id, setKind=chosen["kind"], setId=chosen["id"], picks=ticked, follow=True)
     wrong = lambda now, want: {k: (now[k], want[k]) for k in want if now[k] != want[k]}  # noqa: E731
     at.gate(f"all {len(want)} places show the set", wrong(look(), want), {})
     changes = at.reread()["changes"]
@@ -113,7 +113,22 @@ def sets(name, sonoko, at):
     at.refresh(sorted({i for i, _ in want}))
     at.command("CheckArtwork")
     at.gate("and after Replace existing images and a check", wrong(look(), want), {})
+    at.gate("it is followed", changes[0]["follow"], True)
+    said = at.command("FollowArtworkSets")
+    at.gate("and has nothing new yet", (said, wrong(look(), want)), ("Nothing new in 1 followed set", {}))
+
+    # Which sets are in a boxset only the sets say.
+    for one in listed[:12]:
+        boxset = call("GET", f"{artwork}/sets/{one['kind']}/{one['id']}", sonoko.auth)["boxset"]
+        if boxset:
+            whole = call("GET", f"{artwork}/sets/boxset/{boxset}", sonoko.auth)
+            print(f"     [{name}] boxset {boxset}: {whole['title']!r} by {whole['creator']}, {whole['sets']} sets, {whole['pictures']} pictures")
+            record("gate", name, "a boxset opens, with places for its pictures", whole["sets"] > 0 and bool(whole["picks"]), str(len(whole["picks"])))
+            break
+    else:
+        record("note", name, "one of the sets is in a boxset", False)
     at.command("UndoArtworkSet", batchId=changes[0]["batch"])
+    at.gate("undone, it isn't followed", at.reread()["changes"][0]["follow"], False)
     at.gate("undo puts everything back", wrong(look(), before), {})
 
 

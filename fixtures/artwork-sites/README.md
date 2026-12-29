@@ -12,5 +12,6 @@ Made-up answers in the shapes of three sites (2026-12-29). No answer was recorde
 | `mediux-show-sets.json` | `GET /shows/{tmdb}/sets` (films and collections alike) | <https://docs.mediux.io/api/reference/shows/retrieve-sets/> |
 | `mediux-show-set.json` | `GET /show-set/{id}` | <https://docs.mediux.io/api/reference/sets/retrieve-show-set/> |
 | `mediux-collection-set.json` | `GET /collection-set/{id}` (a film's is the same with `movie`) | <https://docs.mediux.io/api/reference/sets/retrieve-collection-set/> |
+| `mediux-boxset.json` | `GET /boxsets/{id}` (its sets come whole, without their maker) | <https://docs.mediux.io/api/reference/boxsets-and-loadouts/retrieve-boxset/> |
 
 `scripts/live_artwork_sources_check.py` asks the real MediUX, which needs no key.
