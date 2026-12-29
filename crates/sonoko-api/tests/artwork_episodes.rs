@@ -31,6 +31,8 @@ struct World {
     refuse: bool,
     /// MediUX has the set of the fixtures.
     sets: bool,
+    /// Its maker has added to it since.
+    grown: bool,
     /// The episode whose link was last read.
     linked: String,
 }
@@ -192,7 +194,17 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
                     { "episodeNumber": 1, "titlecards": [asset(21)] }, { "episodeNumber": 2, "titlecards": [asset(22)] },
                     { "episodeNumber": 9, "titlecards": [asset(29)] }] } })),
                 "shows/4400/sets" => fixture("mediux-show-sets.json").into_response(),
-                "show-set/990001" => fixture("mediux-show-set.json").into_response(),
+                "show-set/990001" => {
+                    let mut set: Value = serde_json::from_slice(&fixture("mediux-show-set.json")).unwrap();
+                    if world.grown {
+                        // A better card for episode 1, and one for episode 3.
+                        let cards = set["data"]["show"]["seasons"][0]["episodes"].as_array_mut().unwrap();
+                        cards[0]["titlecard"] = asset(41);
+                        cards[2] = json!({ "id": 440013, "episodeNumber": 3, "titlecard": asset(43) });
+                    }
+                    ok(set)
+                }
+                "boxsets/990003" => fixture("mediux-boxset.json").into_response(),
                 other => panic!("not expected of MediUX: {other}"),
             }
         }
@@ -310,6 +322,13 @@ impl Set {
         let id = self.call("POST", "command", Some(command)).await.body["id"].as_i64().unwrap();
         let done = common::finished_command(&self.state, id).await;
         done["message"].as_str().unwrap_or_default().to_string()
+    }
+
+    async fn run(&self, name: &str, body: Value) -> Value {
+        let mut command = json!({ "name": name });
+        body.as_object().unwrap().iter().for_each(|(key, value)| command[key] = value.clone());
+        let id = self.call("POST", "command", Some(command)).await.body["id"].as_i64().unwrap();
+        common::finished_command(&self.state, id).await
     }
 
     /// The episodes the last check named, and why.
@@ -483,16 +502,10 @@ async fn a_whole_set_is_seen_applied_and_undone() {
     assert_eq!(seen.body["picks"][2]["on"], json!(["a01"]));
 
     let before = set.world.lock().unwrap().pictures.clone();
-    let run = async |name: &str, body: Value| {
-        let mut command = json!({ "name": name });
-        body.as_object().unwrap().iter().for_each(|(key, value)| command[key] = value.clone());
-        let id = set.call("POST", "command", Some(command)).await.body["id"].as_i64().unwrap();
-        common::finished_command(&set.state, id).await
-    };
     let ticked: Vec<Value> =
         expected.iter().filter(|(_, slot, _)| *slot != "thumb").map(|(item, slot, _)| json!({ "itemId": item, "slot": slot })).collect();
     let order = json!({ "seriesId": set.id, "setKind": "showSet", "setId": 990001, "picks": ticked });
-    let done = run("ApplyArtworkSet", order).await;
+    let done = set.run("ApplyArtworkSet", order).await;
     assert_eq!(
         (done["status"].as_str(), done["message"].as_str()),
         (Some("completed"), Some("Applied 4 pictures from Amber Field by madeup"))
@@ -510,7 +523,7 @@ async fn a_whole_set_is_seen_applied_and_undone() {
     let events = history.as_array().unwrap().iter().filter(|row| row["sonokoEvent"] == "artworkChanged").count();
     assert_eq!(events, 1);
 
-    let undone = run("UndoArtworkSet", json!({ "batchId": changes[0]["batch"] })).await;
+    let undone = set.run("UndoArtworkSet", json!({ "batchId": changes[0]["batch"] })).await;
     assert_eq!(undone["status"], "completed", "{undone}");
     assert_eq!(set.world.lock().unwrap().pictures, before, "everything as it was");
     let page = set.call("GET", "series/{id}/artwork", None).await.body;
@@ -533,4 +546,77 @@ async fn a_picture_chosen_by_itself_starts_unticked_in_a_set() {
         .map(|pick| pick["itemId"].as_str().unwrap())
         .collect();
     assert_eq!(picked, ["e2"]);
+}
+
+#[tokio::test]
+async fn a_followed_set_gives_what_its_maker_adds() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "mediux": true }))).await;
+    set.world.lock().unwrap().sets = true;
+    let before = set.world.lock().unwrap().pictures.clone();
+    let image = |n: u32| Some(jpeg(&format!("00000000-0000-4000-8000-0000000001{n:02}.jpg")));
+    assert_eq!(set.run("FollowArtworkSets", json!({})).await["message"], "No set is followed");
+
+    // Episode 1's card and the posters' places are turned down or left out; episode 2's isn't.
+    let picks = json!([{ "itemId": "e1", "slot": "still" }, { "itemId": "e2", "slot": "still" }]);
+    let order = json!({ "seriesId": set.id, "setKind": "showSet", "setId": 990001, "picks": picks, "follow": true });
+    assert_eq!(set.run("ApplyArtworkSet", order).await["status"], "completed");
+    let line = async || set.call("GET", "series/{id}/artwork", None).await.body["changes"][0].clone();
+    assert_eq!(line().await["follow"], true);
+    let quiet = set.run("FollowArtworkSets", json!({})).await;
+    assert_eq!(quiet["message"], "Nothing new in 1 followed set", "{quiet}");
+
+    set.world.lock().unwrap().grown = true;
+    let grown = set.run("FollowArtworkSets", json!({})).await;
+    assert_eq!(grown["message"], "Added 2 pictures from followed sets", "{grown}");
+    assert_eq!(
+        [set.picture("e1", "Primary"), set.picture("e2", "Primary"), set.picture("e3", "Primary")],
+        [image(41), image(22), image(43)]
+    );
+    assert_eq!(set.picture("a0", "Primary"), before.get(&("a0".into(), "Primary".into())).cloned(), "posters weren't taken from it");
+    assert_eq!(set.run("FollowArtworkSets", json!({})).await["message"], "Nothing new in 1 followed set");
+
+    let undone = set.run("UndoArtworkSet", json!({ "batchId": line().await["batch"] })).await;
+    assert_eq!(undone["status"], "completed", "{undone}");
+    assert_eq!(set.world.lock().unwrap().pictures, before, "the added ones too, down to what was there first");
+    assert_eq!(line().await["follow"], false);
+    assert_eq!(set.run("FollowArtworkSets", json!({})).await["message"], "No set is followed");
+    let again = set.call("PUT", &format!("artwork/sets/{}/follow", line().await["batch"]), Some(json!({ "follow": true }))).await;
+    assert_eq!(again.status, StatusCode::BAD_REQUEST, "nothing of it is in use");
+}
+
+#[tokio::test]
+async fn following_leaves_other_choices_and_refusals_alone() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "mediux": true }))).await;
+    set.world.lock().unwrap().sets = true;
+    // Episode 1's card is left unticked.
+    let picks = json!([{ "itemId": "e2", "slot": "still" }]);
+    let order = json!({ "seriesId": set.id, "setKind": "showSet", "setId": 990001, "picks": picks, "follow": true });
+    assert_eq!(set.run("ApplyArtworkSet", order).await["status"], "completed");
+    // And episode 3 is given a picture by hand before the set has one.
+    let choice = json!({ "itemId": "e3", "slot": "still", "remote": { "source": "mediux", "id": "00000000-0000-4000-8000-000000000003" } });
+    set.world.lock().unwrap().sets = false;
+    let made = set.call("PUT", "series/{id}/artwork/choice", Some(choice)).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    let by_hand = set.picture("e3", "Primary");
+    {
+        let mut world = set.world.lock().unwrap();
+        world.sets = true;
+        world.grown = true;
+    }
+    assert_eq!(set.run("FollowArtworkSets", json!({})).await["message"], "Nothing new in 1 followed set");
+    assert_eq!((set.picture("e1", "Primary"), set.picture("e3", "Primary")), (Some(jpeg("still one")), by_hand));
+}
+
+#[tokio::test]
+async fn a_boxset_is_offered_from_its_set_and_seen_like_one() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "mediux": true }))).await;
+    set.world.lock().unwrap().sets = true;
+    let one = set.call("GET", "series/{id}/artwork/sets/showSet/990001", None).await.body;
+    assert_eq!(one["boxset"], 990003);
+    let boxset = set.call("GET", &format!("series/{{id}}/artwork/sets/boxset/{}", one["boxset"]), None).await.body;
+    assert_eq!((boxset["sets"].as_i64(), boxset["boxset"].is_null()), (Some(2), true), "{boxset}");
+    assert_eq!(boxset["picks"], one["picks"], "the film in it isn't in this franchise");
 }

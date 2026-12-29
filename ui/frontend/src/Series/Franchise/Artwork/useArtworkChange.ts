@@ -228,6 +228,41 @@ export function useShareArtwork(seriesId: number) {
   });
 }
 
+/** Follows a set that was applied, or stops. */
+export function useFollowSet(seriesId: number) {
+  const queryClient = useQueryClient();
+
+  return useMutation<
+    { follow: boolean },
+    ApiError,
+    { batch: number; follow: boolean }
+  >({
+    mutationFn: ({ batch, follow }) =>
+      fetchJson<{ follow: boolean }, unknown>({
+        path: getQueryPath(`/artwork/sets/${batch}/follow`),
+        method: 'PUT',
+        headers: headers(),
+        body: { follow },
+      }),
+    onSuccess: ({ follow }, { batch }) => {
+      queryClient.setQueriesData<Artwork>(
+        { queryKey: [`/series/${seriesId}/artwork`], exact: false },
+        (page) =>
+          page?.changes
+            ? {
+                ...page,
+                changes: page.changes.map((change) =>
+                  'batch' in change && change.batch === batch
+                    ? { ...change, follow }
+                    : change
+                ),
+              }
+            : page
+      );
+    },
+  });
+}
+
 export function useUndoArtwork(seriesId: number) {
   const showResult = useShowResult(seriesId);
 

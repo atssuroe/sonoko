@@ -144,6 +144,8 @@ pub enum SetKind {
     Show,
     Movie,
     Collection,
+    /// One maker's sets of several titles, meant to go together.
+    Boxset,
 }
 
 impl SetKind {
@@ -153,11 +155,12 @@ impl SetKind {
             Self::Show => "showSet",
             Self::Movie => "movieSet",
             Self::Collection => "collectionSet",
+            Self::Boxset => "boxset",
         }
     }
 
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::Show, Self::Movie, Self::Collection].into_iter().find(|kind| kind.name() == name)
+        [Self::Show, Self::Movie, Self::Collection, Self::Boxset].into_iter().find(|kind| kind.name() == name)
     }
 
     fn route(self) -> &'static str {
@@ -165,6 +168,7 @@ impl SetKind {
             Self::Show => "show-set",
             Self::Movie => "movie-set",
             Self::Collection => "collection-set",
+            Self::Boxset => "boxsets",
         }
     }
 }
@@ -195,6 +199,10 @@ pub enum Of {
 pub struct Set {
     pub info: SetInfo,
     pub description: Option<String>,
+    /// The boxset it is part of.
+    pub boxset: Option<i64>,
+    /// How many sets it is made of: more than one only in a boxset.
+    pub sets: usize,
     pub pictures: Vec<(Of, Image)>,
 }
 
@@ -285,6 +293,8 @@ impl ArtworkClient {
             SetKind::Show => "shows",
             SetKind::Movie => "movies",
             SetKind::Collection => "collections",
+            // Nothing says which boxsets a title is in, but its sets do.
+            SetKind::Boxset => return Ok(Answer::Found { found: vec![], etag: None }),
         };
         let read = |found: MediuxData<Vec<MediuxSet>>| found.data.into_iter().map(MediuxSet::info).collect();
         self.answer(Source::Mediux, &format!("{list}/{tmdb}/sets"), etag, read).await
@@ -540,6 +550,12 @@ impl ArtworkClient {
             }
         }
         let description = set.description.take().filter(|text| !text.is_empty());
+        let boxset = set.group.take().filter(|group| SetKind::parse(&group.kind) == Some(SetKind::Boxset)).map(|group| group.id);
+        let inner = std::mem::take(&mut set.sets);
+        let sets = inner.len().max(1);
+        for set in inner {
+            pictures.extend(self.mediux_set(kind, set).pictures);
+        }
         let info = set.info();
         for (of, image) in &mut pictures {
             if matches!(of, Of::Episode { .. }) {
@@ -548,7 +564,7 @@ impl ArtworkClient {
             image.creator = Some(info.creator.clone());
             image.set = Some((kind, info.id));
         }
-        Set { info, description, pictures }
+        Set { info, description, boxset, sets, pictures }
     }
 
     fn mediux(&self, found: MediuxData<MediuxAssets>) -> Vec<Image> {
@@ -639,6 +655,8 @@ struct MediuxSet {
     title: String,
     #[serde(default)]
     description: Option<String>,
+    /// A boxset names its maker once, not in each of its sets.
+    #[serde(default)]
     creator: MediuxCreator,
     #[serde(default)]
     language: Option<String>,
@@ -652,6 +670,10 @@ struct MediuxSet {
     movie: Option<MediuxTitle>,
     #[serde(default)]
     collection: Option<MediuxTitle>,
+    #[serde(default)]
+    group: Option<MediuxSetName>,
+    #[serde(default)]
+    sets: Vec<MediuxSet>,
 }
 
 impl MediuxSet {
@@ -750,7 +772,7 @@ struct MediuxAsset {
     set: Option<MediuxSetName>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct MediuxCreator {
     username: String,
 }

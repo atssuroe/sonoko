@@ -152,6 +152,7 @@ async fn a_mediux_set_says_what_each_picture_is_of() {
         ("/mediux/shows/4400/sets", "mediux-show-sets.json"),
         ("/mediux/show-set/990001", "mediux-show-set.json"),
         ("/mediux/collection-set/990002", "mediux-collection-set.json"),
+        ("/mediux/boxsets/990003", "mediux-boxset.json"),
     ] {
         Mock::given(method("GET")).and(path(route)).respond_with(fixture(name)).expect(1).mount(&server).await;
     }
@@ -159,6 +160,7 @@ async fn a_mediux_set_says_what_each_picture_is_of() {
     let Answer::Found { found, .. } = client.sets(SetKind::Show, 4400, None).await.unwrap() else { panic!() };
     assert_eq!((found[0].id, found[0].creator.as_str(), found[0].downloads), (990001, "madeup", 42));
     let Answer::Found { found: Some(set), .. } = client.set(SetKind::Show, 990001, None).await.unwrap() else { panic!() };
+    assert_eq!((set.boxset, set.sets), (Some(990003), 1));
     let of: Vec<(Of, Kind)> = set.pictures.iter().map(|(of, image)| (*of, image.kind)).collect();
     let card = |number| (Of::Episode { show: 4400, season: 1, number }, Kind::Still);
     let season = |number| (Of::Season { show: 4400, number }, Kind::Poster);
@@ -167,6 +169,9 @@ async fn a_mediux_set_says_what_each_picture_is_of() {
     assert!(set.pictures[3].1.url.path().ends_with(".jpg"), "no AVIF");
     let Answer::Found { found: Some(set), .. } = client.set(SetKind::Collection, 990002, None).await.unwrap() else { panic!() };
     assert_eq!(set.pictures.iter().map(|(of, _)| *of).collect::<Vec<_>>(), [Of::Collection(70), Of::Movie(55)]);
+    let Answer::Found { found: Some(boxset), .. } = client.set(SetKind::Boxset, 990003, None).await.unwrap() else { panic!() };
+    assert_eq!((boxset.sets, boxset.pictures.len(), boxset.boxset), (2, 9, None), "both sets' pictures");
+    assert!(boxset.pictures.iter().all(|(_, image)| image.creator.as_deref() == Some("madeup")), "named once, for all");
     let Answer::Found { found, .. } = client.set(SetKind::Movie, 1, None).await.unwrap() else { panic!() };
     assert_eq!(found, None, "one that is gone");
 }

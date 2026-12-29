@@ -351,7 +351,14 @@ pub(crate) struct Picture {
     pub(crate) content_type: String,
     uploaded: bool,
     /// The set it is applied with.
-    pub(crate) batch: Option<i64>,
+    pub(crate) set: Option<InSet>,
+}
+
+/// A picture's place in a set that is applied.
+#[derive(Debug, Clone)]
+pub(crate) struct InSet {
+    pub(crate) batch: i64,
+    pub(crate) remote_id: String,
 }
 
 #[derive(Deserialize)]
@@ -397,7 +404,7 @@ pub async fn choose(
     let bytes = held(&shoko, &choice.uid).await.map_err(shoko_problem)?;
     let bytes = bytes.ok_or_else(|| ApiError::bad_request("Shoko could not download that image"))?;
     let content_type = sniff(&bytes).map(str::to_string).unwrap_or_else(|| offered.content_type.clone());
-    let picture = Picture { uid: choice.uid, source: offered.source_name(), bytes, content_type, uploaded: false, batch: None };
+    let picture = Picture { uid: choice.uid, source: offered.source_name(), bytes, content_type, uploaded: false, set: None };
     if choice.place.alone() {
         return artwork_keep::apply(&state, franchise_id, subject, choice.place.slot, picture).await;
     }
@@ -442,12 +449,12 @@ pub(crate) async fn bring(
     place: &Place,
     bytes: Vec<u8>,
     source: String,
-    batch: Option<i64>,
+    set: Option<InSet>,
 ) -> Result<Json<Value>, ApiError> {
     let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
     if place.alone() {
         // Kept here alone: Shoko has no use for it.
-        let picture = Picture { uid: String::new(), source, bytes, content_type: content_type.into(), uploaded: true, batch };
+        let picture = Picture { uid: String::new(), source, bytes, content_type: content_type.into(), uploaded: true, set };
         return artwork_keep::apply(state, franchise_id, subject, place.slot, picture).await;
     }
     may_share(&subject, place.slot)?;
@@ -455,7 +462,7 @@ pub(crate) async fn bring(
     // Asked first: it needs an administrator too, so a refused key leaves no stray image in Shoko.
     shoko.image_links(&subject.entity, place.slot.shoko_kind()).await.map_err(shoko_problem)?;
     let stored = shoko.upload_image(bytes.clone(), content_type).await.map_err(shoko_problem)?;
-    let picture = Picture { uid: stored.uid, source, bytes, content_type: content_type.into(), uploaded: true, batch };
+    let picture = Picture { uid: stored.uid, source, bytes, content_type: content_type.into(), uploaded: true, set };
     apply(state, &shoko, franchise_id, subject, place.slot, picture).await
 }
 
@@ -572,11 +579,12 @@ async fn apply(
         source: picture.source.clone(),
         content_type: picture.content_type.clone(),
         // Shoko holds a set's; the many would fill the database.
-        data: (picture.uploaded && picture.batch.is_none()).then(|| picture.bytes.clone()),
+        data: (picture.uploaded && picture.set.is_none()).then(|| picture.bytes.clone()),
         previous_uid: previous.map(|link| link.image_id.clone()),
         previous_link_json: ours.map(|link| json!({ "enabled": link.is_enabled, "desired": link.is_desired }).to_string()),
         items_json: serde_json::to_string(&went).expect("items serialize"),
-        batch: picture.batch,
+        batch: picture.set.as_ref().map(|set| set.batch),
+        remote_id: picture.set.map(|set| set.remote_id),
         ..Default::default()
     };
     let id = state.store.add_artwork_change(&change).await?;
@@ -772,6 +780,7 @@ pub async fn changes(state: &AppState, franchise_id: i64) -> Result<Value, ApiEr
             "slots": batch.slots.iter().map(|(slot, count)| json!({ "slot": slot, "count": count })).collect::<Vec<_>>(),
             "state": if batch.undone == count { "undone" } else { "applied" },
             "canUndo": batch.standing > 0,
+            "follow": batch.follow,
         })
     }));
     all.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));

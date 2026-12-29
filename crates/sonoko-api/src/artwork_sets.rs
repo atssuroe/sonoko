@@ -1,11 +1,12 @@
 //! Whole MediUX sets (`docs/artwork.md`, phase 5): what sets there are for a franchise, which of a set's pictures would go
-//! where, and applying or undoing them together.
+//! where, and applying or undoing them together, and following a set for what its maker adds.
 //!
 //! A set is made for a TMDB show, with a poster for the show and for each season and a title card for each episode. An
 //! anime is the season most of its episodes are linked to in Shoko, and an episode the TMDB one it is linked to. Where
 //! a show and its first season share an entry in Shoko but the set has a picture for each, the show gets one of its own.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -13,15 +14,17 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sonoko_artwork::{ArtworkClient, Image, Kind, Of, Set, SetKind, Source, SourceError, Title};
-use sonoko_jobs::{JobContext, JobError, JobResult, Lane};
+use sonoko_jobs::{FirstRun, JobContext, JobError, JobResult, Lane, TaskDef};
 use sonoko_shoko::ShokoClient;
+use sonoko_store::ArtworkChange;
 
-use crate::artwork_change::{self as change, Place, Slot, shoko_problem};
+use crate::artwork_change::{self as change, InSet, Place, Slot, shoko_problem};
 use crate::artwork_sources::{self, Shows, episodes_season};
 use crate::{ApiError, AppState};
 
 pub const APPLY: &str = "ApplyArtworkSet";
 pub const UNDO: &str = "UndoArtworkSet";
+pub const FOLLOW: &str = "FollowArtworkSets";
 
 pub fn register(state: &AppState) {
     let job_state = state.clone();
@@ -34,6 +37,27 @@ pub fn register(state: &AppState) {
         let state = job_state.clone();
         async move { undo(&state, &context.payload).await }
     });
+    let job_state = state.clone();
+    state.jobs.register(FOLLOW, Lane::Housekeeping, move |context: JobContext| {
+        let state = job_state.clone();
+        async move {
+            if context.trigger != "scheduled" {
+                // Someone wants to know now.
+                state.artwork_sources.forget_sets();
+            }
+            follow_all(&state).await
+        }
+    });
+}
+
+pub fn task() -> TaskDef {
+    TaskDef {
+        name: FOLLOW.into(),
+        title: "Follow Artwork Sets".into(),
+        interval: Duration::from_secs(12 * 60 * 60),
+        first_run: FirstRun::After(Duration::from_secs(45 * 60)),
+        enabled: true,
+    }
 }
 
 /// What an item is on TMDB.
@@ -460,16 +484,12 @@ pub async fn preview_set(
     let shoko = change::shoko(&state)?;
     let page = change::page(&state, franchise_id).await?;
     let wants = wants(&mut Finder::new(&state, &shoko), &page).await?;
-    let single: HashSet<i64> = state.store.own_artwork().await?.iter().filter(|own| own.batch.is_none()).map(|own| own.id).collect();
-    let by_entry: HashSet<(String, String, String)> = state.store.picked_artwork().await?.into_iter().collect();
+    let standing = Standing::read(&state).await?;
     let picks: Vec<Value> = plan(&page, &wants, set)
         .iter()
         .map(|pick| {
             let slot = pick.slot.name();
-            let entry = &pick.row["entry"];
-            let entry_id = entry["id"].as_str().map_or_else(|| entry["id"].to_string(), str::to_string);
-            let picked = pick.row["own"][slot]["change"].as_i64().is_some_and(|id| single.contains(&id))
-                || !pick.own && by_entry.contains(&(entry["kind"].as_str().unwrap_or_default().into(), entry_id, slot.into()));
+            let picked = standing.of(pick).is_some_and(|change| change.batch.is_none());
             json!({
                 "itemId": id(pick.row),
                 "slot": slot,
@@ -489,8 +509,44 @@ pub async fn preview_set(
         "description": set.description,
         "language": set.info.language,
         "pictures": set.pictures.len(),
+        "boxset": set.boxset,
+        "sets": set.sets,
         "picks": picks,
     })))
+}
+
+/// The choices in force.
+struct Standing(Vec<ArtworkChange>);
+
+impl Standing {
+    async fn read(state: &AppState) -> Result<Self, ApiError> {
+        Ok(Self(state.store.standing_artwork().await?))
+    }
+
+    /// The one for a picture's place, if any.
+    fn of(&self, pick: &Pick) -> Option<&ArtworkChange> {
+        let slot = pick.slot.name();
+        if let Some(own) = pick.row["own"][slot]["change"].as_i64() {
+            return self.0.iter().find(|change| change.id == own);
+        }
+        let shared = || self.0.iter().find(|change| !change.own && change.slot == slot && entry_key(pick.row) == key(change));
+        if pick.own { None } else { shared() }
+    }
+}
+
+fn key(change: &ArtworkChange) -> String {
+    format!("{}:{}", change.entry_kind, change.entry_id)
+}
+
+fn entry_key(row: &Value) -> String {
+    let id = &row["entry"]["id"];
+    format!("{}:{}", row["entry"]["kind"].as_str().unwrap_or_default(), id.as_str().map_or_else(|| id.to_string(), str::to_string))
+}
+
+/// A picture's place by what outlives a regrouping.
+fn place_key(pick: &Pick) -> String {
+    let who = if pick.own { format!("{}:{}", pick.row["place"]["kind"], pick.row["place"]["main"]) } else { entry_key(pick.row) };
+    format!("{who}:{}", pick.slot.name())
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -507,6 +563,8 @@ struct Order {
     set_kind: String,
     set_id: i64,
     picks: HashSet<Ticked>,
+    #[serde(default)]
+    follow: bool,
 }
 
 fn plural(count: usize) -> String {
@@ -523,8 +581,9 @@ async fn apply(state: &AppState, payload: &Value) -> JobResult {
     let client = mediux(state).await.map_err(fail)?;
     let page = change::page(state, order.series_id).await.map_err(fail)?;
     let wants = wants(&mut Finder::new(state, &shoko), &page).await.map_err(fail)?;
-    let mut picks = plan(&page, &wants, set);
-    picks.retain(|pick| order.picks.contains(&Ticked { item_id: id(pick.row).into(), slot: pick.slot }));
+    let (picks, left): (Vec<Pick>, Vec<Pick>) = plan(&page, &wants, set)
+        .into_iter()
+        .partition(|pick| order.picks.contains(&Ticked { item_id: id(pick.row).into(), slot: pick.slot }));
     if picks.is_empty() {
         return Err(JobError::Fail("None of the ticked pictures can be placed any more. Open the set again".into()));
     }
@@ -532,45 +591,17 @@ async fn apply(state: &AppState, payload: &Value) -> JobResult {
     let label = format!("{} by {}", set.info.title, set.info.creator);
     let source = format!("MediUX ({})", set.info.creator);
     let batch = state.store.add_artwork_batch(&label, &source, &order.set_kind, order.set_id).await.map_err(store)?;
-    let (total, mut done, mut failed) = (picks.len(), 0, Vec::new());
-    let mut stopped = None;
-    for pick in &picks {
-        let name = pick.row["name"].as_str().unwrap_or_default();
-        let result = match client.fetch(Source::Mediux, &pick.image.url).await {
-            Ok((bytes, _)) => {
-                let place = Place { item_id: id(pick.row).into(), slot: pick.slot, own: pick.own };
-                // Read again: the ones before may have given items pictures of their own.
-                match change::page(state, order.series_id).await.and_then(|page| change::subject(&page, &place.item_id, place.slot)) {
-                    Ok(subject) => change::bring(state, order.series_id, subject, &place, bytes, source.clone(), Some(batch)).await,
-                    Err(error) => Err(error),
-                }
-            }
-            Err(error) => {
-                if matches!(error, SourceError::Slower { .. } | SourceError::Transport { .. }) {
-                    stopped = Some(error.to_string());
-                    break;
-                }
-                Err(site_problem(error))
-            }
-        };
-        match result {
-            Ok(_) => done += 1,
-            Err(error) => {
-                tracing::warn!(error = error.message(), item = id(pick.row), "could not apply a set's picture");
-                failed.push(format!("the {} of {name}", pick.slot.label()));
-                // The first refusal is the key's or the server's: the rest would go the same way.
-                if done == 0 {
-                    stopped = Some(error.message());
-                    break;
-                }
-            }
-        }
-    }
-    state.artwork.forget();
+    let Put { done, failed, stopped, .. } = put_all(state, &client, order.series_id, batch, &source, &picks, true).await;
     if done == 0 {
         state.store.delete_artwork_batch(batch).await.map_err(store)?;
         return Err(JobError::Fail(stopped.unwrap_or_else(|| "None of the pictures could be applied".into())));
     }
+    if order.follow {
+        // One unsure of its season wasn't turned down for good.
+        let declined: Vec<String> = left.iter().filter(|pick| !pick.unsure).map(place_key).collect();
+        state.store.follow_artwork_batch(batch, true, Some(&json!(declined).to_string())).await.map_err(store)?;
+    }
+    let total = picks.len();
     let data = json!({ "releaseTitle": label, "items": plural(done), "source": "MediUX", "failed": total - done });
     state.store.record_history("artworkChanged", Some(order.series_id), None, &data.to_string()).await.map_err(store)?;
     if let Some(stopped) = stopped {
@@ -582,14 +613,165 @@ async fn apply(state: &AppState, payload: &Value) -> JobResult {
     Ok(format!("Applied {} from {label}", plural(done)))
 }
 
+#[derive(Default)]
+struct Put {
+    done: usize,
+    failed: Vec<String>,
+    /// Why the rest weren't tried.
+    stopped: Option<String>,
+    /// MediUX is away or asked for a pause: worth trying again.
+    later: bool,
+}
+
+/// Puts a set's pictures in their places. `first_must`: gives up when the very first is refused, as the rest would be.
+async fn put_all(
+    state: &AppState,
+    client: &ArtworkClient,
+    franchise_id: i64,
+    batch: i64,
+    source: &str,
+    picks: &[Pick<'_>],
+    first_must: bool,
+) -> Put {
+    let mut put = Put::default();
+    for pick in picks {
+        let name = pick.row["name"].as_str().unwrap_or_default();
+        let result = match client.fetch(Source::Mediux, &pick.image.url).await {
+            Ok((bytes, _)) => {
+                let place = Place { item_id: id(pick.row).into(), slot: pick.slot, own: pick.own };
+                let in_set = InSet { batch, remote_id: pick.image.id.clone() };
+                // Read again: the ones before may have given items pictures of their own.
+                match change::page(state, franchise_id).await.and_then(|page| change::subject(&page, &place.item_id, place.slot)) {
+                    Ok(subject) => change::bring(state, franchise_id, subject, &place, bytes, source.into(), Some(in_set)).await,
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) => {
+                if matches!(error, SourceError::Slower { .. } | SourceError::Transport { .. }) {
+                    put.stopped = Some(error.to_string());
+                    put.later = true;
+                    break;
+                }
+                Err(site_problem(error))
+            }
+        };
+        match result {
+            Ok(_) => put.done += 1,
+            Err(error) => {
+                tracing::warn!(error = error.message(), item = id(pick.row), "could not apply a set's picture");
+                put.failed.push(format!("the {} of {name}", pick.slot.label()));
+                // The first refusal is the key's or the server's: the rest would go the same way.
+                if put.done == 0 && first_must {
+                    put.stopped = Some(error.message());
+                    break;
+                }
+            }
+        }
+    }
+    state.artwork.forget();
+    put
+}
+
+#[derive(Deserialize)]
+pub struct Follow {
+    follow: bool,
+}
+
+/// `PUT /api/v3/artwork/sets/{batch}/follow`: follows a set that was applied, or stops.
+pub async fn follow(State(state): State<AppState>, Path(batch): Path<i64>, Json(body): Json<Follow>) -> Result<Json<Value>, ApiError> {
+    if body.follow && state.store.artwork_batch_standing(batch).await?.is_empty() {
+        return Err(ApiError::bad_request("Nothing of this set is in use, so there is nothing to follow"));
+    }
+    match state.store.follow_artwork_batch(batch, body.follow, None).await? {
+        true => Ok(Json(json!({ "follow": body.follow }))),
+        false => Err(ApiError::not_found()),
+    }
+}
+
+/// Adds to each followed set's pictures what is new: pictures its maker added or replaced, and those for episodes and
+/// seasons Jellyfin has since got. Only of the kinds it was used for, never over another choice, and never where it was
+/// turned down.
+async fn follow_all(state: &AppState) -> JobResult {
+    let store = |error: sonoko_store::StoreError| JobError::Fail(error.to_string());
+    let fail = |error: ApiError| JobError::Fail(error.message());
+    let followed = state.store.followed_artwork().await.map_err(store)?;
+    if followed.is_empty() {
+        return Ok("No set is followed".into());
+    }
+    let client = mediux(state).await.map_err(fail)?;
+    let shoko = change::shoko(state).map_err(fail)?;
+    let jellyfin = change::jellyfin(state).await.map_err(fail)?;
+    if jellyfin.last_scan().await.map_err(|error| JobError::Retry(format!("Jellyfin: {error}")))?.0 {
+        return Err(JobError::Retry("Jellyfin is scanning. Trying again once it is done".into()));
+    }
+    let (count, mut added, mut problems) = (followed.len(), 0, Vec::new());
+    for one in followed {
+        if state.store.franchise(one.franchise_id).await.map_err(store)?.is_none() {
+            continue;
+        }
+        let set = match read_set(state, &one.set_kind, one.set_id).await {
+            Ok(set) => set,
+            Err(error) if error.status == StatusCode::NOT_FOUND => {
+                state.store.follow_artwork_batch(one.id, false, None).await.map_err(store)?;
+                problems.push(format!("{} is gone from MediUX, so it isn't followed any more", one.label));
+                continue;
+            }
+            Err(error) => return Err(JobError::Retry(error.message())),
+        };
+        let Some(set) = set.as_ref() else { continue };
+        // Read anew: what Jellyfin got since is what this is for.
+        let mut page = crate::artwork::read(state, one.franchise_id).await.map_err(|error| JobError::Retry(error.message()))?;
+        crate::artwork_keep::mark(state, &mut page).await.map_err(fail)?;
+        let wants = wants(&mut Finder::new(state, &shoko), &page).await.map_err(|error| JobError::Retry(error.message()))?;
+        let slots = state.store.artwork_batch_slots(one.id).await.map_err(store)?;
+        let declined: HashSet<String> = serde_json::from_str(&one.declined_json).unwrap_or_default();
+        let standing = Standing::read(state).await.map_err(fail)?;
+        let mut picks = plan(&page, &wants, set);
+        picks.retain(|pick| {
+            let new = match standing.of(pick) {
+                Some(change) => change.batch == Some(one.id) && change.remote_id.as_deref() != Some(pick.image.id.as_str()),
+                None => true,
+            };
+            new && !pick.unsure && slots.iter().any(|slot| slot == pick.slot.name()) && !declined.contains(&place_key(pick))
+        });
+        if picks.is_empty() {
+            continue;
+        }
+        let source = format!("MediUX ({})", set.info.creator);
+        let put = put_all(state, &client, one.franchise_id, one.id, &source, &picks, false).await;
+        if put.done > 0 {
+            added += put.done;
+            let names: Vec<&str> = picks.iter().filter_map(|pick| pick.row["name"].as_str()).collect();
+            let data = json!({ "releaseTitle": one.label, "items": names.join(", "), "source": "MediUX", "failed": put.failed.len() });
+            state.store.record_history("artworkChanged", Some(one.franchise_id), None, &data.to_string()).await.map_err(store)?;
+        }
+        if let (true, Some(stopped)) = (put.later, &put.stopped) {
+            return Err(JobError::Retry(format!("Added {}, then stopped: {stopped}", plural(added))));
+        }
+        if !put.failed.is_empty() {
+            problems.push(format!("{}: not {}", one.label, put.failed.join(", ")));
+        }
+    }
+    let found = match added {
+        0 => format!("Nothing new in {count} followed set{}", if count == 1 { "" } else { "s" }),
+        _ => format!("Added {} from followed sets", plural(added)),
+    };
+    Ok(if problems.is_empty() { found } else { format!("{found}. {}", problems.join(". ")) })
+}
+
 /// Puts back what a set replaced, but for the pictures something newer replaced since.
 async fn undo(state: &AppState, payload: &Value) -> JobResult {
     let store = |error: sonoko_store::StoreError| JobError::Fail(error.to_string());
     let batch = payload["batchId"].as_i64().ok_or_else(|| JobError::Fail("UndoArtworkSet needs batchId".into()))?;
     let label = state.store.artwork_batch_label(batch).await.map_err(store)?;
     let label = label.ok_or_else(|| JobError::Fail("Sonoko no longer knows that set".into()))?;
+    // Undone means done with: following would bring it all back.
+    state.store.follow_artwork_batch(batch, false, None).await.map_err(store)?;
     let (mut done, mut left, mut franchise) = (0, Vec::new(), None);
-    for id in state.store.artwork_batch_standing(batch).await.map_err(store)? {
+    let mut tried = HashSet::new();
+    // Under a picture that replaced one of the same set, that one stands again.
+    while let Some(id) = state.store.artwork_batch_standing(batch).await.map_err(store)?.into_iter().find(|id| !tried.contains(id)) {
+        tried.insert(id);
         if franchise.is_none() {
             franchise = state.store.artwork_change(id).await.map_err(store)?.map(|change| change.franchise_id);
         }

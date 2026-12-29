@@ -18,6 +18,7 @@ import translate from 'Utilities/String/translate';
 import { ArtworkItem, ArtworkSlot } from './useArtwork';
 import {
   ArtworkSet,
+  SetName,
   SetPick,
   useArtworkSet,
   useArtworkSets,
@@ -28,6 +29,7 @@ export interface SetOrder {
   setKind: string;
   setId: number;
   picks: { itemId: string; slot: ArtworkSlot }[];
+  follow: boolean;
 }
 
 const GROUPS: [ArtworkSlot, string][] = [
@@ -325,10 +327,11 @@ function PickGroup({
 
 interface SetViewProps {
   seriesId: number;
-  set: ArtworkSet;
+  set: SetName;
   items: Map<string, ArtworkItem>;
   names: Map<string, string>;
   onBack: () => void;
+  onOpen: (set: SetName) => void;
   onApply: (order: SetOrder) => void;
   onModalClose: () => void;
 }
@@ -339,11 +342,13 @@ function SetView({
   items,
   names,
   onBack,
+  onOpen,
   onApply,
   onModalClose,
 }: SetViewProps) {
   const { data, error, isLoading } = useArtworkSet(seriesId, set);
   // What was changed from how the ticks start.
+  const [follow, setFollow] = useState(false);
   const [changed, setChanged] = useState<Map<string, boolean>>(new Map());
 
   const ticked = useMemo(
@@ -379,8 +384,19 @@ function SetView({
       picks: (data?.picks ?? [])
         .filter((pick) => ticked.has(keyOf(pick)))
         .map(({ itemId, slot }) => ({ itemId, slot })),
+      follow,
     });
-  }, [onApply, set, data, ticked]);
+  }, [onApply, set, data, ticked, follow]);
+  const handleFollowChange = useCallback(
+    () => setFollow((isFollowed) => !isFollowed),
+    []
+  );
+  const boxset = data?.boxset;
+  const handleBoxsetPress = useCallback(() => {
+    if (boxset) {
+      onOpen({ kind: 'boxset', id: boxset, title: null });
+    }
+  }, [onOpen, boxset]);
 
   const groups = GROUPS.map(([slot, label]) => ({
     slot,
@@ -401,6 +417,19 @@ function SetView({
               {translate('ArtworkSetBy', { creator: data.creator })}
               {data.description ? ` \u00b7 ${data.description}` : ''}
             </p>
+            {boxset ? (
+              <Alert kind={kinds.INFO}>
+                {translate('ArtworkSetInBoxset')}
+                <Button className={styles.boxset} onPress={handleBoxsetPress}>
+                  {translate('ArtworkSetOpenBoxset')}
+                </Button>
+              </Alert>
+            ) : null}
+            {data.sets > 1 ? (
+              <p className={styles.about}>
+                {translate('ArtworkSetIsBoxset', { count: data.sets })}
+              </p>
+            ) : null}
             {data.picks.some(({ picked }) => picked) ? (
               <Alert kind={kinds.INFO}>
                 {translate('ArtworkSetPickedHelp')}
@@ -424,6 +453,21 @@ function SetView({
             onToggleAll={handleToggleAll}
           />
         ))}
+        {data?.picks.length ? (
+          <label className={styles.follow}>
+            <input
+              type="checkbox"
+              checked={follow}
+              onChange={handleFollowChange}
+            />
+            <span>
+              <strong>{translate('ArtworkSetFollow')}</strong>
+              <span className={styles.facts}>
+                {translate('ArtworkSetFollowHelp')}
+              </span>
+            </span>
+          </label>
+        ) : null}
       </ModalBody>
       <ModalFooter>
         <Button className={styles.back} onPress={onBack}>
@@ -457,7 +501,7 @@ function ArtworkSetsModal({
   onApply,
   onModalClose,
 }: ArtworkSetsModalProps) {
-  const [set, setSet] = useState<ArtworkSet | null>(null);
+  const [set, setSet] = useState<SetName | null>(null);
   const handleBack = useCallback(() => setSet(null), []);
 
   return (
@@ -465,16 +509,21 @@ function ArtworkSetsModal({
       <ModalContent onModalClose={onModalClose}>
         <ModalHeader>
           {set
-            ? set.title ?? translate('ArtworkSetUntitled')
+            ? set.title ??
+              translate(
+                set.kind === 'boxset' ? 'ArtworkBoxset' : 'ArtworkSetUntitled'
+              )
             : translate('ArtworkSets')}
         </ModalHeader>
         {set ? (
           <SetView
+            key={`${set.kind}/${set.id}`}
             seriesId={seriesId}
             set={set}
             items={items}
             names={names}
             onBack={handleBack}
+            onOpen={setSet}
             onApply={onApply}
             onModalClose={onModalClose}
           />

@@ -140,7 +140,8 @@ pub(crate) async fn apply(
         content_type: picture.content_type.clone(),
         data: Some(picture.bytes.clone()),
         items_json: serde_json::to_string(&went).expect("items serialize"),
-        batch: picture.batch,
+        batch: picture.set.as_ref().map(|set| set.batch),
+        remote_id: picture.set.map(|set| set.remote_id),
         ..Default::default()
     };
     let id = state.store.add_artwork_change(&made).await?;

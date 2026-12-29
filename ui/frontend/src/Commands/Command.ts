@@ -45,6 +45,7 @@ export interface ArtworkSetCommandBody extends BaseCommandBody {
   setKind: string;
   setId: number;
   picks: { itemId: string; slot: string }[];
+  follow: boolean;
 }
 
 export interface UndoArtworkSetCommandBody extends BaseCommandBody {

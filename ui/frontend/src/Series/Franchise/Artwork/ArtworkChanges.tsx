@@ -1,4 +1,5 @@
 // Sonoko: the pictures chosen for a franchise, newest first, each with a way back.
+import classNames from 'classnames';
 import React, { useCallback } from 'react';
 import Alert from 'Components/Alert';
 import SpinnerButton from 'Components/Link/SpinnerButton';
@@ -8,7 +9,11 @@ import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 import { LABELS } from './ArtworkPicture';
 import { Artwork, ArtworkChange, ArtworkSetChange } from './useArtwork';
-import { ArtworkResult, useUndoArtwork } from './useArtworkChange';
+import {
+  ArtworkResult,
+  useFollowSet,
+  useUndoArtwork,
+} from './useArtworkChange';
 import styles from './ArtworkChanges.module.css';
 
 interface ChangeActionProps {
@@ -50,16 +55,25 @@ function ChangeAction({
 }
 
 function SetRow({
+  seriesId,
   change,
   isUndoing,
   onUndo,
 }: {
+  seriesId: number;
   change: ArtworkSetChange;
   isUndoing: boolean;
   onUndo: (batch: number) => void;
 }) {
+  const { batch, follow, canUndo } = change;
+  const { mutate, isPending, error } = useFollowSet(seriesId);
+  const handleFollowPress = useCallback(
+    () => mutate({ batch, follow: !follow }),
+    [mutate, batch, follow]
+  );
+
   return (
-    <li className={styles.change}>
+    <li className={classNames(styles.change, styles.set)}>
       <div className={styles.what}>
         {translate('ArtworkSetApplied', { label: change.label })}
         <span className={styles.when}>
@@ -70,15 +84,35 @@ function SetRow({
             ),
           ].join(' · ')}
         </span>
+        {follow ? (
+          <span className={styles.when}>{translate('ArtworkSetFollowed')}</span>
+        ) : null}
+        {error ? (
+          <span className={styles.when} role="alert">
+            {getErrorMessage(error, translate('ArtworkFailed'))}
+          </span>
+        ) : null}
       </div>
-      <ChangeAction
-        id={change.batch}
-        state={change.state}
-        canUndo={change.canUndo}
-        isUndoing={isUndoing}
-        isDisabled={isUndoing}
-        onUndo={onUndo}
-      />
+      <div className={styles.actions}>
+        {canUndo ? (
+          <SpinnerButton
+            title={translate('ArtworkSetFollowHelp')}
+            isSpinning={isPending}
+            isDisabled={isPending || isUndoing}
+            onPress={handleFollowPress}
+          >
+            {translate(follow ? 'ArtworkSetUnfollow' : 'ArtworkSetFollowShort')}
+          </SpinnerButton>
+        ) : null}
+        <ChangeAction
+          id={change.batch}
+          state={change.state}
+          canUndo={change.canUndo}
+          isUndoing={isUndoing}
+          isDisabled={isUndoing}
+          onUndo={onUndo}
+        />
+      </div>
     </li>
   );
 }
@@ -126,6 +160,7 @@ function ArtworkChanges({
           'batch' in change ? (
             <SetRow
               key={`set-${change.batch}`}
+              seriesId={seriesId}
               change={change}
               isUndoing={isUndoingSet}
               onUndo={onUndoSet}
