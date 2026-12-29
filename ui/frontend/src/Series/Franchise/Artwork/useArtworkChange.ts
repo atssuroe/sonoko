@@ -6,7 +6,7 @@ import useApiQuery from 'Helpers/Hooks/useApiQuery';
 import fetchJson, { ApiError } from 'Utilities/Fetch/fetchJson';
 import getQueryPath from 'Utilities/Fetch/getQueryPath';
 import getQueryString from 'Utilities/Fetch/getQueryString';
-import { Artwork, ArtworkChange, ArtworkItem, ArtworkSlot } from './useArtwork';
+import { Artwork, ArtworkItem, ArtworkSlot } from './useArtwork';
 
 export interface ArtworkCandidate {
   uid: string;
@@ -64,7 +64,7 @@ export interface ArtworkResult {
   images: Record<string, ArtworkItem['images']>;
   own: Record<string, ArtworkItem['own']>;
   failed: { id: string; name: string | null; error: string }[];
-  changes: ArtworkChange[];
+  changes: Artwork['changes'];
 }
 
 export type ArtworkPick = {

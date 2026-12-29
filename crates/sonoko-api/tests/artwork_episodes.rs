@@ -29,6 +29,10 @@ struct World {
     preferred: BTreeMap<String, String>,
     writes: Vec<String>,
     refuse: bool,
+    /// MediUX has the set of the fixtures.
+    sets: bool,
+    /// The episode whose link was last read.
+    linked: String,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -132,6 +136,7 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
                     .get(*id)
                     .map(|uid| json!({ "ID": 1, "ImageID": uid, "IsEnabled": true, "IsDesired": true, "IsPreferred": true }));
                 let links: Vec<Value> = links.into_iter().collect();
+                world.linked = id.to_string();
                 return ok(json!({ "Total": links.len(), "List": links }));
             }
             let body: Value = serde_json::from_slice(&body).unwrap();
@@ -139,7 +144,58 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
             world.preferred.insert(id.to_string(), body["ImageID"].as_str().unwrap().into());
             ok(json!({}))
         }
+        ("GET", ["api", "v3", "Series", "101", "TMDB", "Show", "CrossReferences", "Episode"]) => {
+            let links: Vec<Value> =
+                (1..=3).map(|n| json!({ "AnidbEpisodeID": 9000 + n, "TmdbShowID": 4400, "TmdbEpisodeID": 440010 + n })).collect();
+            ok(json!({ "Total": 3, "List": links }))
+        }
+        ("GET", ["api", "v3", "TMDB", "Show", "4400", "Season"]) => {
+            ok(json!({ "Total": 1, "List": [{ "ID": "44001", "ShowID": 4400, "SeasonNumber": 1, "Title": "Season 1" }] }))
+        }
+        ("GET", ["api", "v3", "TMDB", "Show", "4400", "Episode"]) => {
+            let episodes: Vec<Value> =
+                (1..=3).map(|n| json!({ "ID": 440010 + n, "ShowID": 4400, "SeasonNumber": 1, "EpisodeNumber": n })).collect();
+            ok(json!({ "Total": 3, "List": episodes }))
+        }
+        // One poster at a time, kept beside the episodes' under a name of its own.
+        ("GET", ["api", "v3", "Image", "Management", "CrossReference", "Entity", "Shoko", "Series", "101"]) => {
+            let link = world
+                .preferred
+                .get("series")
+                .map(|uid| json!({ "ID": 9, "ImageID": uid, "IsEnabled": true, "IsDesired": true, "IsPreferred": true }));
+            let links: Vec<Value> = link.into_iter().collect();
+            ok(json!({ "Total": links.len(), "List": links }))
+        }
+        ("POST", ["api", "v3", "Image", "Management", "CrossReference", "Entity", "Shoko", "Series", "101"]) => {
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["ImageType"], "Primary");
+            world.preferred.insert("series".into(), body["ImageID"].as_str().unwrap().into());
+            ok(json!({}))
+        }
+        ("PUT" | "DELETE", ["api", "v3", "Image", "Management", "CrossReference", ..]) => {
+            // Undo asks for what is there each time, and unlinks it.
+            if parts.last() != Some(&"Preferred") {
+                let unlinked = if parts[5] == "9" { "series" } else { world.linked.clone().leak() };
+                world.preferred.remove(unlinked);
+            }
+            ok(json!({}))
+        }
         // ── The sites ──
+        ("GET", ["sites", "mediux", rest @ ..]) if world.sets => {
+            let fixture =
+                |name: &str| std::fs::read(format!("{}/../../fixtures/artwork-sites/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let set = json!({ "kind": "showSet", "id": 990001 });
+            let asset = |n: u32| json!({ "id": format!("00000000-0000-4000-8000-0000000001{n:02}"), "extension": "jpg", "creator": { "username": "madeup" }, "set": set });
+            match rest.join("/").as_str() {
+                "shows/4400/assets" => ok(json!({ "data": { "posters": [asset(1)], "thumbs": [asset(3)] } })),
+                "seasons/44001/assets" => ok(json!({ "data": { "posters": [asset(11)], "episodes": [
+                    { "episodeNumber": 1, "titlecards": [asset(21)] }, { "episodeNumber": 2, "titlecards": [asset(22)] },
+                    { "episodeNumber": 9, "titlecards": [asset(29)] }] } })),
+                "shows/4400/sets" => fixture("mediux-show-sets.json").into_response(),
+                "show-set/990001" => fixture("mediux-show-set.json").into_response(),
+                other => panic!("not expected of MediUX: {other}"),
+            }
+        }
         ("GET", ["sites", "tmdb", rest @ ..]) => match rest.join("/").as_str() {
             "tv/4400/season/1/episode/3/images" => {
                 ok(json!({ "stills": [{ "file_path": "/stillThree.jpg", "iso_639_1": null, "width": 1920, "height": 1080 }] }))
@@ -394,4 +450,87 @@ async fn a_key_that_isnt_an_administrators_stops_the_filling_and_says_so() {
     assert!(report["problem"].as_str().unwrap().contains("administrator"), "{said} {report}");
     assert_eq!(report["filled"], 1);
     assert_eq!(set.picture("e3", "Primary"), None);
+}
+
+#[tokio::test]
+async fn a_whole_set_is_seen_applied_and_undone() {
+    let set = Set::new().await;
+    let off = set.call("GET", "series/{id}/artwork/sets", None).await;
+    assert_eq!(off.status, StatusCode::BAD_REQUEST, "MediUX is off");
+    set.call("PUT", "settings/artwork", Some(json!({ "mediux": true }))).await;
+    set.world.lock().unwrap().sets = true;
+
+    let found = set.call("GET", "series/{id}/artwork/sets", None).await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.body);
+    let listed = &found.body["sets"][0];
+    assert_eq!((listed["kind"].as_str(), listed["id"].as_i64()), (Some("showSet"), Some(990001)));
+    assert_eq!((listed["title"].as_str(), listed["creator"].as_str()), (Some("Amber Field"), Some("madeup")));
+    let counts = ["posters", "titleCards", "thumbs"].map(|name| listed[name].as_i64().unwrap());
+    assert_eq!(counts, [2, 2, 1], "episode 9 isn't here");
+    assert_eq!(found.body["episodes"], 3, "the episodes linked to TMDB");
+
+    let seen = set.call("GET", "series/{id}/artwork/sets/showSet/990001", None).await;
+    assert_eq!(seen.status, StatusCode::OK, "{}", seen.body);
+    let picks: Vec<(&str, &str, bool)> = seen.body["picks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pick| (pick["itemId"].as_str().unwrap(), pick["slot"].as_str().unwrap(), pick["own"].as_bool().unwrap()))
+        .collect();
+    let expected =
+        [("a0", "primary", true), ("a0", "thumb", true), ("a01", "primary", false), ("e1", "still", false), ("e2", "still", false)];
+    assert_eq!(picks, expected, "the show and its season share an entry, so the show's poster is its own");
+    assert_eq!(seen.body["picks"][2]["on"], json!(["a01"]));
+
+    let before = set.world.lock().unwrap().pictures.clone();
+    let run = async |name: &str, body: Value| {
+        let mut command = json!({ "name": name });
+        body.as_object().unwrap().iter().for_each(|(key, value)| command[key] = value.clone());
+        let id = set.call("POST", "command", Some(command)).await.body["id"].as_i64().unwrap();
+        common::finished_command(&set.state, id).await
+    };
+    let ticked: Vec<Value> =
+        expected.iter().filter(|(_, slot, _)| *slot != "thumb").map(|(item, slot, _)| json!({ "itemId": item, "slot": slot })).collect();
+    let order = json!({ "seriesId": set.id, "setKind": "showSet", "setId": 990001, "picks": ticked });
+    let done = run("ApplyArtworkSet", order).await;
+    assert_eq!(
+        (done["status"].as_str(), done["message"].as_str()),
+        (Some("completed"), Some("Applied 4 pictures from Amber Field by madeup"))
+    );
+    let image = |n: u32| Some(jpeg(&format!("00000000-0000-4000-8000-0000000001{n:02}.jpg")));
+    assert_eq!([set.picture("a0", "Primary"), set.picture("a01", "Primary")], [image(1), image(11)]);
+    assert_eq!([set.picture("e1", "Primary"), set.picture("e2", "Primary"), set.picture("e3", "Primary")], [image(21), image(22), None]);
+    assert_eq!(set.picture("a0", "Thumb"), None, "it wasn't ticked");
+
+    let page = set.call("GET", "series/{id}/artwork", None).await.body;
+    let changes = page["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "one line for all of it: {}", page["changes"]);
+    assert_eq!((changes[0]["label"].as_str(), changes[0]["canUndo"].as_bool()), (Some("Amber Field by madeup"), Some(true)));
+    let history = set.call("GET", "history/series?seriesId={id}", None).await.body;
+    let events = history.as_array().unwrap().iter().filter(|row| row["sonokoEvent"] == "artworkChanged").count();
+    assert_eq!(events, 1);
+
+    let undone = run("UndoArtworkSet", json!({ "batchId": changes[0]["batch"] })).await;
+    assert_eq!(undone["status"], "completed", "{undone}");
+    assert_eq!(set.world.lock().unwrap().pictures, before, "everything as it was");
+    let page = set.call("GET", "series/{id}/artwork", None).await.body;
+    assert_eq!((page["changes"][0]["state"].as_str(), page["changes"][0]["canUndo"].as_bool()), (Some("undone"), Some(false)));
+}
+
+#[tokio::test]
+async fn a_picture_chosen_by_itself_starts_unticked_in_a_set() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "mediux": true }))).await;
+    set.world.lock().unwrap().sets = true;
+    let made = set.call("PUT", "series/{id}/artwork/choice", Some(json!({ "itemId": "e2", "slot": "still", "uid": OTHER }))).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    let seen = set.call("GET", "series/{id}/artwork/sets/showSet/990001", None).await.body;
+    let picked: Vec<&str> = seen["picks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|pick| pick["picked"] == true)
+        .map(|pick| pick["itemId"].as_str().unwrap())
+        .collect();
+    assert_eq!(picked, ["e2"]);
 }

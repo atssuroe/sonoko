@@ -29,6 +29,7 @@ import ArtworkChooserModal from './ArtworkChooserModal';
 import ArtworkEpisodes from './ArtworkEpisodes';
 import ArtworkFacts from './ArtworkFacts';
 import ArtworkPicture from './ArtworkPicture';
+import ArtworkSetsModal, { SetOrder } from './ArtworkSetsModal';
 import useArtwork, {
   Artwork,
   ArtworkItem,
@@ -46,6 +47,8 @@ const SLOTS: ArtworkSlot[] = ['primary', 'backdrop', 'logo', 'thumb', 'banner'];
 const RARE_SLOTS: ArtworkSlot[] = ['art', 'disc'];
 
 const MISSING_ARTWORK = 'CheckMissingArtwork';
+const APPLY_SET = 'ApplyArtworkSet';
+const UNDO_SET = 'UndoArtworkSet';
 
 function warningText({ kind, detail }: ArtworkWarning) {
   switch (kind) {
@@ -193,9 +196,19 @@ function ItemSection({
 function ArtworkContent({
   seriesId,
   artwork,
+  isSetsOpen,
+  isUndoingSet,
+  onApplySet,
+  onUndoSet,
+  onSetsClose,
 }: {
   seriesId: number;
   artwork: Artwork;
+  isSetsOpen: boolean;
+  isUndoingSet: boolean;
+  onApplySet: (order: SetOrder) => void;
+  onUndoSet: (batch: number) => void;
+  onSetsClose: () => void;
 }) {
   const [picking, setPicking] = useState<{
     item: ArtworkItem;
@@ -359,9 +372,21 @@ function ArtworkContent({
       <ArtworkChanges
         seriesId={seriesId}
         changes={artwork.changes}
+        isUndoingSet={isUndoingSet}
         names={names}
         onDone={handleDone}
+        onUndoSet={onUndoSet}
       />
+
+      {isSetsOpen ? (
+        <ArtworkSetsModal
+          seriesId={seriesId}
+          items={items}
+          names={names}
+          onApply={onApplySet}
+          onModalClose={onSetsClose}
+        />
+      ) : null}
 
       {picking ? (
         <ArtworkChooserModal
@@ -397,17 +422,43 @@ function ArtworkForSeries({
 
   const executeCommand = useExecuteCommand();
   const isFilling = useCommandExecuting(MISSING_ARTWORK, { seriesId });
-  const lastFill = useCommand(MISSING_ARTWORK, { seriesId });
-  const [hasFilled, setHasFilled] = useState(false);
+  const isApplying = useCommandExecuting(APPLY_SET, { seriesId });
+  const isUndoingSet = useCommandExecuting(UNDO_SET);
+  const isBusy = isFilling || isApplying || isUndoingSet;
+  // The command last started here, for what came of it.
+  const [ran, setRan] = useState<string | null>(null);
+  const last = useCommand(ran ?? MISSING_ARTWORK);
+  const [isSetsOpen, setIsSetsOpen] = useState(false);
   const lacking = (data?.shows ?? [])
     .flatMap((show) => show.seasons.flatMap((season) => season.stills))
     .filter((episode) => stillState(episode) !== null).length;
   const handleFillPress = useCallback(() => {
-    setHasFilled(true);
+    setRan(MISSING_ARTWORK);
     executeCommand({ name: MISSING_ARTWORK, fill: true, seriesId }, () => {
       refetch();
     });
   }, [executeCommand, refetch, seriesId]);
+  const handleSetsPress = useCallback(() => setIsSetsOpen(true), []);
+  const handleSetsClose = useCallback(() => setIsSetsOpen(false), []);
+  const handleApplySet = useCallback(
+    (order: SetOrder) => {
+      setIsSetsOpen(false);
+      setRan(APPLY_SET);
+      executeCommand({ name: APPLY_SET, seriesId, ...order }, () => {
+        refetch();
+      });
+    },
+    [executeCommand, refetch, seriesId]
+  );
+  const handleUndoSet = useCallback(
+    (batchId: number) => {
+      setRan(UNDO_SET);
+      executeCommand({ name: UNDO_SET, batchId }, () => {
+        refetch();
+      });
+    },
+    [executeCommand, refetch]
+  );
 
   const meta = data
     ? [
@@ -441,6 +492,18 @@ function ArtworkForSeries({
           onPress={handleRefreshPress}
         />
         <ToolbarItem
+          id="sets"
+          priority={1}
+          groupId="left"
+          label={translate('ArtworkSets')}
+          iconName={icons.POSTER}
+          spinningName={icons.REFRESH}
+          isSpinning={isApplying}
+          isDisabled={!data || isBusy}
+          title={translate('ArtworkSetsTooltip')}
+          onPress={handleSetsPress}
+        />
+        <ToolbarItem
           id="fill"
           priority={2}
           groupId="left"
@@ -448,7 +511,7 @@ function ArtworkForSeries({
           iconName={icons.ARTWORK}
           spinningName={icons.REFRESH}
           isSpinning={isFilling}
-          isDisabled={!lacking}
+          isDisabled={!lacking || isBusy}
           title={translate('ArtworkFillEpisodesTooltip')}
           onPress={handleFillPress}
         />
@@ -467,15 +530,29 @@ function ArtworkForSeries({
           <Alert kind={kinds.DANGER}>{getErrorMessage(error)}</Alert>
         ) : null}
 
-        {hasFilled && !isFilling && lastFill?.message ? (
+        {ran && isBusy ? (
+          <Alert kind={kinds.INFO}>{translate('ArtworkWorking')}</Alert>
+        ) : null}
+
+        {ran && !isBusy && last?.message ? (
           <Alert
-            kind={lastFill.status === 'failed' ? kinds.DANGER : kinds.SUCCESS}
+            kind={last.status === 'completed' ? kinds.SUCCESS : kinds.DANGER}
           >
-            {lastFill.message}
+            {last.message}
           </Alert>
         ) : null}
 
-        {data ? <ArtworkContent seriesId={seriesId} artwork={data} /> : null}
+        {data ? (
+          <ArtworkContent
+            seriesId={seriesId}
+            artwork={data}
+            isSetsOpen={isSetsOpen}
+            isUndoingSet={isUndoingSet}
+            onApplySet={handleApplySet}
+            onUndoSet={handleUndoSet}
+            onSetsClose={handleSetsClose}
+          />
+        ) : null}
       </PageContentBody>
     </PageContent>
   );

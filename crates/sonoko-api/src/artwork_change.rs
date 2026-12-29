@@ -73,7 +73,7 @@ pub(crate) async fn page(state: &AppState, franchise_id: i64) -> Result<Value, A
 }
 
 /// A kind of picture that can be chosen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Slot {
     Primary,
@@ -256,7 +256,7 @@ pub struct Place {
     pub(crate) slot: Slot,
     /// For this item alone, rather than for all that share its entry.
     #[serde(default)]
-    own: bool,
+    pub(crate) own: bool,
 }
 
 impl Place {
@@ -350,6 +350,8 @@ pub(crate) struct Picture {
     pub(crate) bytes: Vec<u8>,
     pub(crate) content_type: String,
     uploaded: bool,
+    /// The set it is applied with.
+    pub(crate) batch: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -378,7 +380,7 @@ pub async fn choose(
             may_share(&subject, choice.place.slot)?;
         }
         let (bytes, source) = artwork_sources::take(&state, &subject, choice.place.slot, remote).await?;
-        return bring(&state, franchise_id, subject, &choice.place, bytes, source).await;
+        return bring(&state, franchise_id, subject, &choice.place, bytes, source, None).await;
     }
     if !is_uid(&choice.uid) {
         return Err(ApiError::bad_request("That isn't an image's ID"));
@@ -395,7 +397,7 @@ pub async fn choose(
     let bytes = held(&shoko, &choice.uid).await.map_err(shoko_problem)?;
     let bytes = bytes.ok_or_else(|| ApiError::bad_request("Shoko could not download that image"))?;
     let content_type = sniff(&bytes).map(str::to_string).unwrap_or_else(|| offered.content_type.clone());
-    let picture = Picture { uid: choice.uid, source: offered.source_name(), bytes, content_type, uploaded: false };
+    let picture = Picture { uid: choice.uid, source: offered.source_name(), bytes, content_type, uploaded: false, batch: None };
     if choice.place.alone() {
         return artwork_keep::apply(&state, franchise_id, subject, choice.place.slot, picture).await;
     }
@@ -429,22 +431,23 @@ pub async fn upload(
         return Err(ApiError::bad_request("The picture is over 20 MB"));
     }
     let subject = subject(&page(&state, franchise_id).await?, &place.item_id, place.slot)?;
-    bring(&state, franchise_id, subject, &place, bytes, "User".into()).await
+    bring(&state, franchise_id, subject, &place, bytes, "User".into(), None).await
 }
 
 /// Chooses a picture Shoko doesn't have, which it is given first.
-async fn bring(
+pub(crate) async fn bring(
     state: &AppState,
     franchise_id: i64,
     subject: Subject,
     place: &Place,
     bytes: Vec<u8>,
     source: String,
+    batch: Option<i64>,
 ) -> Result<Json<Value>, ApiError> {
     let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
     if place.alone() {
         // Kept here alone: Shoko has no use for it.
-        let picture = Picture { uid: String::new(), source, bytes, content_type: content_type.into(), uploaded: true };
+        let picture = Picture { uid: String::new(), source, bytes, content_type: content_type.into(), uploaded: true, batch };
         return artwork_keep::apply(state, franchise_id, subject, place.slot, picture).await;
     }
     may_share(&subject, place.slot)?;
@@ -452,7 +455,7 @@ async fn bring(
     // Asked first: it needs an administrator too, so a refused key leaves no stray image in Shoko.
     shoko.image_links(&subject.entity, place.slot.shoko_kind()).await.map_err(shoko_problem)?;
     let stored = shoko.upload_image(bytes.clone(), content_type).await.map_err(shoko_problem)?;
-    let picture = Picture { uid: stored.uid, source, bytes, content_type: content_type.into(), uploaded: true };
+    let picture = Picture { uid: stored.uid, source, bytes, content_type: content_type.into(), uploaded: true, batch };
     apply(state, &shoko, franchise_id, subject, place.slot, picture).await
 }
 
@@ -568,10 +571,12 @@ async fn apply(
         uid: picture.uid.clone(),
         source: picture.source.clone(),
         content_type: picture.content_type.clone(),
-        data: picture.uploaded.then(|| picture.bytes.clone()),
+        // Shoko holds a set's; the many would fill the database.
+        data: (picture.uploaded && picture.batch.is_none()).then(|| picture.bytes.clone()),
         previous_uid: previous.map(|link| link.image_id.clone()),
         previous_link_json: ours.map(|link| json!({ "enabled": link.is_enabled, "desired": link.is_desired }).to_string()),
         items_json: serde_json::to_string(&went).expect("items serialize"),
+        batch: picture.batch,
         ..Default::default()
     };
     let id = state.store.add_artwork_change(&change).await?;
@@ -680,6 +685,10 @@ pub(crate) async fn record(
     went: &[Went],
     failed: &[Value],
 ) -> Result<(), ApiError> {
+    // A set is one event, which its job writes.
+    if change.batch.is_some() {
+        return Ok(());
+    }
     let names: Vec<&str> = went.iter().filter_map(|item| item.name.as_deref()).collect();
     let mut title = names.first().copied().unwrap_or(change.target.as_str()).to_string();
     title = format!("{title}: {}", Slot::parse(&change.slot).map_or("picture", Slot::label));
@@ -736,7 +745,7 @@ pub(crate) fn update(value: &mut Value, name: &str, new: &HashMap<String, Value>
 /// A franchise's latest changes, for its page.
 pub async fn changes(state: &AppState, franchise_id: i64) -> Result<Value, ApiError> {
     let changes = state.store.artwork_changes(franchise_id, CHANGES_SHOWN).await?;
-    Ok(changes
+    let mut all: Vec<Value> = changes
         .into_iter()
         .map(|(change, standing)| {
             let items = went(&change);
@@ -753,7 +762,20 @@ pub async fn changes(state: &AppState, franchise_id: i64) -> Result<Value, ApiEr
                 "own": change.own,
             })
         })
-        .collect())
+        .collect();
+    all.extend(state.store.artwork_batches(franchise_id, CHANGES_SHOWN).await?.into_iter().map(|batch| {
+        let count: i64 = batch.slots.iter().map(|(_, count)| count).sum();
+        json!({
+            "batch": batch.id,
+            "at": batch.at,
+            "label": batch.label,
+            "slots": batch.slots.iter().map(|(slot, count)| json!({ "slot": slot, "count": count })).collect::<Vec<_>>(),
+            "state": if batch.undone == count { "undone" } else { "applied" },
+            "canUndo": batch.standing > 0,
+        })
+    }));
+    all.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
+    Ok(json!(all))
 }
 
 /// Forgets changes older than `before` that no longer stand, and the pictures only they kept. Answers how many changes.

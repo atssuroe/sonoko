@@ -7,24 +7,27 @@ import formatDateTime from 'Utilities/Date/formatDateTime';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
 import { LABELS } from './ArtworkPicture';
-import { ArtworkChange } from './useArtwork';
+import { Artwork, ArtworkChange, ArtworkSetChange } from './useArtwork';
 import { ArtworkResult, useUndoArtwork } from './useArtworkChange';
 import styles from './ArtworkChanges.module.css';
 
 interface ChangeActionProps {
-  change: ArtworkChange;
+  id: number;
+  state: ArtworkChange['state'];
+  canUndo: boolean;
   isUndoing: boolean;
   isDisabled: boolean;
   onUndo: (id: number) => void;
 }
 
 function ChangeAction({
-  change,
+  id,
+  state,
+  canUndo,
   isUndoing,
   isDisabled,
   onUndo,
 }: ChangeActionProps) {
-  const { id, state, canUndo } = change;
   const handlePress = useCallback(() => onUndo(id), [onUndo, id]);
 
   if (canUndo) {
@@ -46,18 +49,56 @@ function ChangeAction({
   );
 }
 
+function SetRow({
+  change,
+  isUndoing,
+  onUndo,
+}: {
+  change: ArtworkSetChange;
+  isUndoing: boolean;
+  onUndo: (batch: number) => void;
+}) {
+  return (
+    <li className={styles.change}>
+      <div className={styles.what}>
+        {translate('ArtworkSetApplied', { label: change.label })}
+        <span className={styles.when}>
+          {[
+            formatDateTime(change.at, 'MMM D YYYY', 'h:mm A'),
+            ...change.slots.map(
+              ({ slot, count }) => `${translate(LABELS[slot])} (${count})`
+            ),
+          ].join(' · ')}
+        </span>
+      </div>
+      <ChangeAction
+        id={change.batch}
+        state={change.state}
+        canUndo={change.canUndo}
+        isUndoing={isUndoing}
+        isDisabled={isUndoing}
+        onUndo={onUndo}
+      />
+    </li>
+  );
+}
+
 interface ArtworkChangesProps {
   seriesId: number;
-  changes: ArtworkChange[];
+  changes: Artwork['changes'];
+  isUndoingSet: boolean;
   names: Map<string, string>;
   onDone: (result: ArtworkResult) => void;
+  onUndoSet: (batch: number) => void;
 }
 
 function ArtworkChanges({
   seriesId,
   changes,
+  isUndoingSet,
   names,
   onDone,
+  onUndoSet,
 }: ArtworkChangesProps) {
   const { mutate, isPending, variables, error } = useUndoArtwork(seriesId);
 
@@ -81,30 +122,41 @@ function ArtworkChanges({
       ) : null}
 
       <ul className={styles.list}>
-        {changes.map((change) => (
-          <li key={change.id} className={styles.change}>
-            <div className={styles.what}>
-              {translate('ArtworkChangeOf', {
-                label: translate(LABELS[change.slot]),
-                items: change.items
-                  .map(({ id, name }) => names.get(id) ?? name ?? id)
-                  .join(', '),
-              })}
-              <span className={styles.when}>
-                {formatDateTime(change.at, 'MMM D YYYY', 'h:mm A')}
-                {change.state === 'pending'
-                  ? ` · ${translate('ArtworkChangeCutOff')}`
-                  : ''}
-              </span>
-            </div>
-            <ChangeAction
+        {changes.map((change) =>
+          'batch' in change ? (
+            <SetRow
+              key={`set-${change.batch}`}
               change={change}
-              isUndoing={isPending && variables === change.id}
-              isDisabled={isPending}
-              onUndo={handleUndo}
+              isUndoing={isUndoingSet}
+              onUndo={onUndoSet}
             />
-          </li>
-        ))}
+          ) : (
+            <li key={change.id} className={styles.change}>
+              <div className={styles.what}>
+                {translate('ArtworkChangeOf', {
+                  label: translate(LABELS[change.slot]),
+                  items: change.items
+                    .map(({ id, name }) => names.get(id) ?? name ?? id)
+                    .join(', '),
+                })}
+                <span className={styles.when}>
+                  {formatDateTime(change.at, 'MMM D YYYY', 'h:mm A')}
+                  {change.state === 'pending'
+                    ? ` · ${translate('ArtworkChangeCutOff')}`
+                    : ''}
+                </span>
+              </div>
+              <ChangeAction
+                id={change.id}
+                state={change.state}
+                canUndo={change.canUndo}
+                isUndoing={isPending && variables === change.id}
+                isDisabled={isPending || isUndoingSet}
+                onUndo={handleUndo}
+              />
+            </li>
+          )
+        )}
       </ul>
     </section>
   );

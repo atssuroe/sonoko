@@ -12,6 +12,7 @@ mod artwork;
 mod artwork_change;
 mod artwork_keep;
 mod artwork_missing;
+mod artwork_sets;
 mod artwork_sources;
 pub mod auth;
 mod calendar;
@@ -215,6 +216,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/artwork", get(artwork::franchise))
         .route("/api/v3/series/{id}/artwork/candidates", get(artwork_change::candidates))
         .route("/api/v3/series/{id}/artwork/sources", get(artwork_sources::sources))
+        .route("/api/v3/series/{id}/artwork/sets", get(artwork_sets::sets))
+        .route("/api/v3/series/{id}/artwork/sets/{kind}/{set}", get(artwork_sets::preview_set))
         .route("/api/v3/artwork/missing", get(artwork_missing::report))
         .route("/api/v3/artwork/season/{aid}", put(artwork_sources::set_season))
         .route("/api/v3/artwork/sources/test", post(artwork_sources::test))

@@ -47,6 +47,8 @@ fn title(kind: &str) -> String {
         "MoveDuplicates" => "Move Duplicates".into(),
         "SyncShokoGroups" => "Sync Shoko Groups".into(),
         "CheckArtwork" => "Check Artwork".into(),
+        "ApplyArtworkSet" => "Apply Artwork Set".into(),
+        "UndoArtworkSet" => "Undo Artwork Set".into(),
         "CheckMissingArtwork" => "Check Missing Artwork".into(),
         other => other.into(),
     }
@@ -99,6 +101,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     crate::groups::register(state);
     crate::artwork_keep::register(state);
     crate::artwork_missing::register(state);
+    crate::artwork_sets::register(state);
     crate::notifications::register(state);
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
