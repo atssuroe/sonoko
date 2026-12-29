@@ -22,6 +22,7 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `tmdb-season-44001.json`, `tmdb-movie-5500.json` | `GET /api/v3/TMDB/Season/44001`, `GET /api/v3/TMDB/Movie/5500` (a film in no collection) |
 | `series-11-tmdb-episode-links.json` | `GET /api/v3/Series/11/TMDB/Show/CrossReferences/Episode` (one episode linked to nothing); shape from `TmdbEpisode.CrossReference` |
 | `tmdb-show-4400.json`, `tmdb-show-4400-season.json`, `tmdb-show-4400-episode.json` | `GET /api/v3/TMDB/Show/4400`, its `/Season` and `/Episode`; shapes from `Models/TMDB/` |
+| `episode-103-tmdb-episode.json`, `tmdb-episode-440013.json` | `GET /api/v3/Episode/103/TMDB/Episode` (numbered in a preferred alternate ordering), `GET /api/v3/TMDB/Episode/440013?alternateOrderingID=default`; shapes from `Models/TMDB/TmdbEpisode.cs` |
 | `series-11-tmdb-season.json`, `series-13-tmdb-movie.json` | `GET /api/v3/Series/11/TMDB/Season`, `GET /api/v3/Series/13/TMDB/Movie` |
 | `episode-101-images.json` | `GET /api/v3/Episode/101/Images`: a still (a backdrop), no poster |
 | `episode-101.json` | `GET /api/v3/Episode/101` (the parts Sonoko reads) |

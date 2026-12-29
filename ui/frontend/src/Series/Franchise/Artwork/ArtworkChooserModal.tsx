@@ -16,8 +16,9 @@ import ModalHeader from 'Components/Modal/ModalHeader';
 import { kinds, sizes } from 'Helpers/Props';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
+import { LABELS } from './ArtworkPicture';
 import ArtworkSeasonMatch from './ArtworkSeasonMatch';
-import { ArtworkItem, ArtworkSlot } from './useArtwork';
+import { ArtworkItem, ArtworkSlot, SUPPLIED } from './useArtwork';
 import {
   ArtworkCandidate,
   ArtworkResult,
@@ -29,24 +30,26 @@ import {
 } from './useArtworkChange';
 import styles from './ArtworkChooserModal.module.css';
 
-export type ChoiceSlot = 'primary' | 'backdrop' | 'logo';
-
-export const CHOICE_SLOTS: ChoiceSlot[] = ['primary', 'backdrop', 'logo'];
-
-export function isChoiceSlot(slot: ArtworkSlot): slot is ChoiceSlot {
-  return CHOICE_SLOTS.some((choice) => choice === slot);
-}
-
-const SLOT_LABELS: Record<ChoiceSlot, string> = {
-  primary: 'ArtworkPoster',
-  backdrop: 'ArtworkBackdrop',
-  logo: 'ArtworkLogo',
-};
+const CHOICE_SLOTS: ArtworkSlot[] = [
+  'primary',
+  'backdrop',
+  'logo',
+  'thumb',
+  'banner',
+  'art',
+  'disc',
+  'still',
+];
 
 // The shape each is shown in. A logo can be any.
-const RATIOS: Partial<Record<ChoiceSlot, number>> = {
+const RATIOS: Partial<Record<ArtworkSlot, number>> = {
   primary: 2 / 3,
   backdrop: 16 / 9,
+  thumb: 16 / 9,
+  banner: 1000 / 185,
+  art: 16 / 9,
+  disc: 1,
+  still: 16 / 9,
 };
 
 // TMDB alone can have hundreds, each loaded in full.
@@ -70,7 +73,7 @@ interface Upload {
 }
 
 function isWrongShape(
-  slot: ChoiceSlot,
+  slot: ArtworkSlot,
   width?: number | null,
   height?: number | null
 ) {
@@ -85,10 +88,10 @@ function isWrongShape(
 }
 
 interface SlotButtonProps {
-  slot: ChoiceSlot;
+  slot: ArtworkSlot;
   isSelected: boolean;
   isDisabled: boolean;
-  onSelect: (slot: ChoiceSlot) => void;
+  onSelect: (slot: ArtworkSlot) => void;
 }
 
 function SlotButton({
@@ -106,7 +109,7 @@ function SlotButton({
       isDisabled={isDisabled}
       onPress={handlePress}
     >
-      {translate(SLOT_LABELS[slot])}
+      {translate(LABELS[slot])}
     </Button>
   );
 }
@@ -214,7 +217,7 @@ function Choice({ candidate, isSelected, onSelect }: ChoiceProps) {
 }
 
 interface ChoicesProps {
-  slot: ChoiceSlot;
+  slot: ArtworkSlot;
   choices: readonly Pick[];
   selected: string | null;
   onSelect: (candidate: Pick) => void;
@@ -266,7 +269,7 @@ function picksOf(site: ArtworkSite): Pick[] {
 interface SourcesProps {
   seriesId: number;
   item: ArtworkItem;
-  slot: ChoiceSlot;
+  slot: ArtworkSlot;
   selected: string | null;
   isDisabled: boolean;
   onSelect: (candidate: Pick) => void;
@@ -383,7 +386,7 @@ function Sources({
 interface ArtworkChooserModalProps {
   seriesId: number;
   item: ArtworkItem;
-  initialSlot: ChoiceSlot;
+  initialSlot: ArtworkSlot;
   names: Map<string, string>;
   /** Every item of the page, by its ID. */
   items: Map<string, ArtworkItem>;
@@ -420,7 +423,8 @@ function ArtworkChooserModal({
   const hasOwn = !!item.own[slot];
   const [wantsOwn, setWantsOwn] = useState(false);
   // One that has its own is only given another, or goes back to the shared one.
-  const isOwn = hasOwn || wantsOwn;
+  const isSupplied = SUPPLIED.includes(slot);
+  const isOwn = !isSupplied || hasOwn || wantsOwn;
 
   const uploadUrl = upload?.url;
 
@@ -434,7 +438,7 @@ function ArtworkChooserModal({
   );
 
   const handleSlotPress = useCallback(
-    (newSlot: ChoiceSlot) => {
+    (newSlot: ArtworkSlot) => {
       setSlot(newSlot);
       setCandidate(null);
       setUpload(null);
@@ -496,7 +500,7 @@ function ArtworkChooserModal({
     share({ itemId: item.id, slot }, { onSuccess: onDone });
   }, [item.id, slot, share, onDone]);
 
-  const label = translate(SLOT_LABELS[slot]);
+  const label = translate(LABELS[slot]);
   // A season usually keeps no backdrop, so one chosen for its show leaves it alone.
   const canHave = (other?: ArtworkItem) => !!other?.slots.includes(slot);
   const sharing = item.sharedWith.filter((id) => {
@@ -507,6 +511,7 @@ function ArtworkChooserModal({
   // The same show or film in another library.
   const twins = [...items.values()].filter(
     (other) =>
+      item.place.main !== null &&
       other.id !== item.id &&
       canHave(other) &&
       other.place.kind === item.place.kind &&
@@ -515,7 +520,9 @@ function ArtworkChooserModal({
   const alsoChanged = isOwn ? twins.map(({ id }) => id) : sharing;
   const inTheWay = item.inTheWay?.[slot];
   const canHaveOwn =
-    !!item.place.main && (sharing.length > 0 || item.preferred !== 'on');
+    isSupplied &&
+    !!item.place.main &&
+    (sharing.length > 0 || item.preferred !== 'on');
   const current = item.images[slot]?.[0];
   const chosenUrl =
     upload?.url ??
@@ -553,14 +560,14 @@ function ArtworkChooserModal({
 
           {hasOwn ? (
             <Alert kind={kinds.INFO}>
-              {translate('ArtworkHasOwn')}
+              {translate(isSupplied ? 'ArtworkHasOwn' : 'ArtworkHasKept')}
               <SpinnerButton
                 className={styles.share}
                 isSpinning={isSharing}
                 isDisabled={isPending}
                 onPress={handleSharePress}
               >
-                {translate('ArtworkUseShared')}
+                {translate(isSupplied ? 'ArtworkUseShared' : 'ArtworkTakeOff')}
               </SpinnerButton>
             </Alert>
           ) : null}
@@ -580,7 +587,9 @@ function ArtworkChooserModal({
           ) : null}
 
           {isOwn && !hasOwn ? (
-            <Alert kind={kinds.INFO}>{translate('ArtworkOwnHelp')}</Alert>
+            <Alert kind={kinds.INFO}>
+              {translate(isSupplied ? 'ArtworkOwnHelp' : 'ArtworkKeptHelp')}
+            </Alert>
           ) : null}
 
           {inTheWay ? (

@@ -9,7 +9,15 @@ export type ArtworkSlot =
   | 'banner'
   | 'thumb'
   | 'art'
-  | 'disc';
+  | 'disc'
+  // An episode's one picture.
+  | 'still';
+
+/** The kinds Shokofin supplies. Sonoko keeps the others itself, for one item at a time. */
+export const SUPPLIED: ArtworkSlot[] = ['primary', 'backdrop', 'logo', 'still'];
+
+/** Why an episode's picture isn't its own: it is one of the show's, or there is none. */
+export type StillState = 'none' | 'showPoster' | 'poster' | 'repeated';
 
 export interface ArtworkEntry {
   kind:
@@ -17,6 +25,7 @@ export interface ArtworkEntry {
     | 'shokoEpisode'
     | 'tmdbShow'
     | 'tmdbSeason'
+    | 'tmdbEpisode'
     | 'tmdbMovie'
     | 'tmdbCollection';
   id: number | string;
@@ -30,12 +39,14 @@ export interface ArtworkOwn {
 
 export interface ArtworkItem {
   id: string;
-  kind: 'show' | 'season' | 'movie' | 'collection';
+  kind: 'show' | 'season' | 'episode' | 'movie' | 'collection';
   name: string | null;
   number: number | null;
   library: string | null;
   url: string;
-  images: Partial<Record<ArtworkSlot, { tag: string; url: string }[]>>;
+  images: Partial<
+    Record<ArtworkSlot, { tag: string; url: string; state?: StillState }[]>
+  >;
   /** The kinds that can be chosen: those its library keeps. */
   slots: ArtworkSlot[];
   entry: ArtworkEntry | null;
@@ -51,6 +62,8 @@ export interface ArtworkItem {
 
 export interface ArtworkSeason extends ArtworkItem {
   episodes: number;
+  /** Its episodes, each with its picture. */
+  stills: ArtworkItem[];
   otherFranchise: boolean;
   anime: number[];
 }
@@ -103,6 +116,12 @@ export interface Artwork {
   movies: ArtworkMovie[];
   collections: ArtworkItem[];
   changes: ArtworkChange[];
+}
+
+export function stillState(episode: ArtworkItem): StillState | null {
+  const picture = episode.images.still?.[0];
+
+  return picture ? picture.state ?? null : 'none';
 }
 
 export default function useArtwork(seriesId: number) {

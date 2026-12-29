@@ -195,6 +195,8 @@ pub(crate) async fn end(state: &AppState, made: &ArtworkChange, all: bool) -> Re
         let id = row["id"].as_str().unwrap_or_default().to_string();
         let picture = match &kept {
             Some(picture) => Some(picture.clone()),
+            // Nothing else supplies these: taking the picture off leaves none.
+            None if all && !slot.shared() => None,
             None => shared_picture(state, &client, &page, row, slot, &went).await?,
         };
         back.push((id, row["name"].as_str().map(str::to_string), row["kind"].as_str().unwrap_or_default().to_string(), picture));
@@ -232,7 +234,11 @@ async fn shared_picture(
     went: &[change::Went],
 ) -> Result<Option<(Vec<u8>, String)>, ApiError> {
     let same = change::rows(page).filter(|other| {
-        other["id"] != row["id"] && !row["entry"].is_null() && other["entry"] == row["entry"] && other["own"][slot.name()].is_null()
+        slot.shared()
+            && other["id"] != row["id"]
+            && !row["entry"].is_null()
+            && other["entry"] == row["entry"]
+            && other["own"][slot.name()].is_null()
     });
     for other in same.filter(|other| other["images"][slot.name()].is_array()) {
         let id = other["id"].as_str().unwrap_or_default();
@@ -243,7 +249,7 @@ async fn shared_picture(
     let entry = &row["entry"];
     let id = entry["id"].as_str().map(str::to_string).or_else(|| entry["id"].as_i64().map(|id| id.to_string()));
     let entity = id.and_then(|id| change::entity(entry["kind"].as_str()?, &id));
-    if let (Some(shoko), Some(entity), true) = (state.shoko.client(), entity, row["preferred"] == "on") {
+    if let (Some(shoko), Some(entity), true) = (state.shoko.client(), entity, slot.shared() && row["preferred"] == "on") {
         let links = shoko.image_links(&entity, slot.kind()).await.map_err(change::shoko_problem)?;
         if let Some(link) = links.iter().find(|link| link.is_preferred)
             && let Some(bytes) = shoko.image_bytes(&link.image_id).await.map_err(change::shoko_problem)?
@@ -414,7 +420,8 @@ async fn put_back(
             let value = &raw[id];
             let library = library_of.get(id).map(|index| &libraries[*index]);
             let kind = field(value, "Type").and_then(Value::as_str).unwrap_or_default();
-            if library.is_some_and(|library| !library.fetches(kind, slot.kind())) {
+            // One Shokofin doesn't supply is set whether the library fetches such or not.
+            if !slot.is_of(kind) || slot.shared() && library.is_some_and(|library| !library.fetches(kind, slot.kind())) {
                 continue;
             }
             on.insert((change.id, id.to_string()));

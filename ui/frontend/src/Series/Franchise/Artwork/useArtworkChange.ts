@@ -149,7 +149,10 @@ function useShowResult(seriesId: number) {
                 changes,
                 shows: page.shows.map((show) => ({
                   ...withImages(show),
-                  seasons: show.seasons.map(withImages),
+                  seasons: show.seasons.map((season) => ({
+                    ...withImages(season),
+                    stills: season.stills.map(withImages),
+                  })),
                 })),
                 movies: page.movies.map(withImages),
                 collections: page.collections.map(withImages),

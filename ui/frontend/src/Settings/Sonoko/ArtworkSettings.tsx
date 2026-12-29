@@ -23,6 +23,7 @@ interface ArtworkSettingsModel {
   fanartKey: string;
   fanartPersonalKey: string;
   mediux: boolean;
+  fillEpisodes: boolean;
 }
 
 interface SiteTest {
@@ -83,7 +84,8 @@ function ArtworkSettings() {
 
   const hasChanges =
     KEYS.some(({ name }) => !!settings[name]?.pending) ||
-    !!settings.mediux?.pending;
+    !!settings.mediux?.pending ||
+    !!settings.fillEpisodes?.pending;
 
   return (
     <FieldSet legend={translate('Artwork')}>
@@ -112,6 +114,19 @@ function ArtworkSettings() {
           />
         </FormRow>
       ))}
+
+      <FormRow>
+        <FormLabel>{translate('ArtworkFillEpisodesDaily')}</FormLabel>
+        <FormInputHelpText
+          text={translate('ArtworkFillEpisodesDailyHelpText')}
+        />
+        <FormInput
+          type={inputTypes.CHECK}
+          name="fillEpisodes"
+          onChange={handleInputChange}
+          {...settings.fillEpisodes}
+        />
+      </FormRow>
 
       {saveError || testError ? (
         <Alert className={styles.result} kind={kinds.DANGER}>

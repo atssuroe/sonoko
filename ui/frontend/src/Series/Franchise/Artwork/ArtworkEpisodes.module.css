@@ -1,0 +1,32 @@
+.wrapper {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.episodes {
+  --artworkHeight: auto;
+
+  display: grid;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(45%, 180px), 1fr));
+  gap: 16px;
+}
+
+.episode {
+  min-width: 0;
+}
+
+.name {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  color: var(--warningColor);
+  font-size: 12px;
+}

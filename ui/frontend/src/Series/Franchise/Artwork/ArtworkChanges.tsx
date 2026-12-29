@@ -6,15 +6,10 @@ import { kinds } from 'Helpers/Props';
 import formatDateTime from 'Utilities/Date/formatDateTime';
 import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import translate from 'Utilities/String/translate';
-import { ArtworkChange, ArtworkSlot } from './useArtwork';
+import { LABELS } from './ArtworkPicture';
+import { ArtworkChange } from './useArtwork';
 import { ArtworkResult, useUndoArtwork } from './useArtworkChange';
 import styles from './ArtworkChanges.module.css';
-
-const LABELS: Partial<Record<ArtworkSlot, string>> = {
-  primary: 'ArtworkPoster',
-  backdrop: 'ArtworkBackdrop',
-  logo: 'ArtworkLogo',
-};
 
 interface ChangeActionProps {
   change: ArtworkChange;
@@ -90,7 +85,7 @@ function ArtworkChanges({
           <li key={change.id} className={styles.change}>
             <div className={styles.what}>
               {translate('ArtworkChangeOf', {
-                label: translate(LABELS[change.slot] ?? 'ArtworkPoster'),
+                label: translate(LABELS[change.slot]),
                 items: change.items
                   .map(({ id, name }) => names.get(id) ?? name ?? id)
                   .join(', '),

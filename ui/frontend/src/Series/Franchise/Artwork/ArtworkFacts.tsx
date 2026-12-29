@@ -4,7 +4,13 @@ import Icon from 'Components/Icon';
 import Label from 'Components/Label';
 import { icons, kinds } from 'Helpers/Props';
 import translate from 'Utilities/String/translate';
-import { ArtworkEntry, ArtworkItem, ArtworkOwn } from './useArtwork';
+import { LABELS } from './ArtworkPicture';
+import {
+  ArtworkEntry,
+  ArtworkItem,
+  ArtworkOwn,
+  ArtworkSlot,
+} from './useArtwork';
 import styles from './ArtworkFacts.module.css';
 
 const ENTRIES: Record<ArtworkEntry['kind'], string> = {
@@ -12,6 +18,7 @@ const ENTRIES: Record<ArtworkEntry['kind'], string> = {
   shokoEpisode: 'ArtworkEntryShokoEpisode',
   tmdbShow: 'ArtworkEntryTmdbShow',
   tmdbSeason: 'ArtworkEntryTmdbSeason',
+  tmdbEpisode: 'ArtworkEntryTmdbEpisode',
   tmdbMovie: 'ArtworkEntryTmdbMovie',
   tmdbCollection: 'ArtworkEntryTmdbCollection',
 };
@@ -22,11 +29,7 @@ const OWN: Record<ArtworkOwn['state'], string> = {
   left: 'ArtworkOwnLeft',
 };
 
-const SLOTS = [
-  ['primary', 'ArtworkPoster'],
-  ['backdrop', 'ArtworkBackdrop'],
-  ['logo', 'ArtworkLogo'],
-] as const;
+const SLOTS = Object.entries(LABELS) as [ArtworkSlot, string][];
 
 interface ArtworkFactsProps {
   item: ArtworkItem;

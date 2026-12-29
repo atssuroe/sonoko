@@ -468,6 +468,13 @@ pub struct TmdbEpisode {
     pub id: i64,
     #[serde(rename = "SeasonNumber", default)]
     pub season_number: i64,
+    #[serde(rename = "EpisodeNumber", default)]
+    pub episode_number: i64,
+    #[serde(rename = "ShowID", default)]
+    pub show_id: i64,
+    /// A number in TMDB's own order.
+    #[serde(rename = "SeasonID", default)]
+    pub season_id: String,
 }
 
 /// Shoko's link from an AniDB episode to a TMDB one.

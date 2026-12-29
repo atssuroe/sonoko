@@ -4,6 +4,7 @@
 //! names are matched whatever their case. Shapes: Jellyfin 12.4's and Shokofin 6.1.1's source, checked against both by
 //! `scripts/live_artwork_check.py`.
 
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use base64::Engine;
@@ -283,28 +284,35 @@ impl JellyfinClient {
     /// `GET /Items`: every show, season and film of a library, with their provider IDs and image tags.
     pub async fn library_items(&self, library_id: &str) -> Result<Vec<Value>, JellyfinError> {
         // Films in a collection would otherwise be answered as the collection.
-        self.all(&format!("IncludeItemTypes=Series,Season,Movie&CollapseBoxSetItems=false&ParentId={}", safe_id(library_id)?)).await
+        self.all(&format!(
+            "IncludeItemTypes=Series,Season,Movie&CollapseBoxSetItems=false&ParentId={}&Fields=ProviderIds",
+            safe_id(library_id)?
+        ))
+        .await
     }
 
     /// `GET /Items`: every collection.
     pub async fn collections(&self) -> Result<Vec<Value>, JellyfinError> {
-        self.all("IncludeItemTypes=BoxSet").await
+        self.all("IncludeItemTypes=BoxSet&Fields=ProviderIds").await
     }
 
-    /// `GET /Shows/{id}/Episodes`: a show's episodes with their provider IDs (`Shoko Series`: the anime each is from).
+    /// `GET /Items`: every episode of a library, with its provider IDs and picture.
+    pub async fn library_episodes(&self, library_id: &str) -> Result<Vec<Value>, JellyfinError> {
+        self.all(&format!("IncludeItemTypes=Episode&ParentId={}&{PICTURE_FIELDS}", safe_id(library_id)?)).await
+    }
+
+    /// `GET /Shows/{id}/Episodes`: a show's episodes with their provider IDs (`Shoko Series`: the anime each is from) and
+    /// pictures.
     pub async fn episode_labels(&self, show_id: &str) -> Result<Vec<Value>, JellyfinError> {
-        let page =
-            self.get(&format!("Shows/{}/Episodes?Fields=ProviderIds&EnableImages=false&EnableUserData=false", safe_id(show_id)?)).await?;
+        let page = self.get(&format!("Shows/{}/Episodes?{PICTURE_FIELDS}&EnableUserData=false", safe_id(show_id)?)).await?;
         Ok(items(&page))
     }
 
     async fn all(&self, query: &str) -> Result<Vec<Value>, JellyfinError> {
         let mut found: Vec<Value> = Vec::new();
         loop {
-            let route = format!(
-                "Items?Recursive=true&{query}&Fields=ProviderIds&EnableUserData=false&SortBy=SortName&StartIndex={}&Limit={PAGE}",
-                found.len()
-            );
+            let route =
+                format!("Items?Recursive=true&{query}&EnableUserData=false&SortBy=SortName&StartIndex={}&Limit={PAGE}", found.len());
             let page = self.get_within(&route, Duration::from_secs(60)).await?;
             let listed = items(&page);
             let count = listed.len();
@@ -427,6 +435,9 @@ impl JellyfinClient {
 const EPISODE_FIELDS: &str =
     "Fields=PrimaryImageAspectRatio&EnableImages=true&EnableImageTypes=Primary&ImageTypeLimit=1&EnableUserData=false";
 
+/// The same, with the provider IDs.
+const PICTURE_FIELDS: &str = "Fields=ProviderIds,PrimaryImageAspectRatio&EnableImages=true&EnableImageTypes=Primary&ImageTypeLimit=1";
+
 /// What an episode's own picture is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EpisodeImage {
@@ -435,7 +446,43 @@ pub enum EpisodeImage {
     ShowPoster,
     /// Taller than wide: a poster, not a still.
     PosterShaped,
+    /// Wide, but other episodes of the show have the very same: a backdrop Shokofin gives an episode that has no still.
+    Repeated,
     Still,
+}
+
+/// What the pictures of a show's episodes are, in their order.
+pub fn episode_images(episodes: &[&Value]) -> Vec<EpisodeImage> {
+    // Jellyfin's short summary of a picture, the same for the same picture. The label tells one episode in two files.
+    let summary = |episode: &Value| {
+        let primary = field(episode, "ImageBlurHashes").and_then(|hashes| field(hashes, "Primary"))?;
+        let tag = field(episode, "ImageTags").and_then(|tags| field(tags, "Primary")).and_then(Value::as_str)?;
+        Some(field(primary, tag)?.as_str()?.to_string())
+    };
+    let label = |episode: &Value| {
+        let label = field(episode, "ProviderIds").and_then(|ids| field(ids, "Shoko Episode")).and_then(Value::as_str);
+        label.or_else(|| field(episode, "Id")?.as_str()).unwrap_or_default().to_string()
+    };
+    let mut having: HashMap<String, HashSet<String>> = HashMap::new();
+    for episode in episodes {
+        if let Some(summary) = summary(episode) {
+            having.entry(summary).or_default().insert(label(episode));
+        }
+    }
+    let mut in_season: HashMap<Option<&str>, usize> = HashMap::new();
+    let season = |episode: &Value| field(episode, "SeasonId").and_then(Value::as_str).map(str::to_string);
+    let seasons: Vec<Option<String>> = episodes.iter().map(|episode| season(episode)).collect();
+    seasons.iter().for_each(|season| *in_season.entry(season.as_deref()).or_default() += 1);
+    episodes
+        .iter()
+        .zip(&seasons)
+        .map(|(episode, season)| match episode_image(episode) {
+            // A film's one episode rightly has the film's poster.
+            EpisodeImage::PosterShaped if in_season[&season.as_deref()] == 1 => EpisodeImage::Still,
+            EpisodeImage::Still if summary(episode).is_some_and(|summary| having[&summary].len() > 1) => EpisodeImage::Repeated,
+            image => image,
+        })
+        .collect()
 }
 
 pub fn episode_image(episode: &Value) -> EpisodeImage {

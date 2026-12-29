@@ -102,6 +102,10 @@ const GROUPS: SidebarGroup[] = [
             title: () => translate('WrongAudio'),
             to: '/activity/wrongaudio',
           },
+          {
+            title: () => translate('MissingArtwork'),
+            to: '/activity/artwork',
+          },
         ],
       },
     ],

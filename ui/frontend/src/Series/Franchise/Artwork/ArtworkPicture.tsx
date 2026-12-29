@@ -5,7 +5,7 @@ import translate from 'Utilities/String/translate';
 import { ArtworkItem, ArtworkSlot } from './useArtwork';
 import styles from './ArtworkPicture.module.css';
 
-const LABELS: Record<ArtworkSlot, string> = {
+export const LABELS: Record<ArtworkSlot, string> = {
   primary: 'ArtworkPoster',
   backdrop: 'ArtworkBackdrop',
   logo: 'ArtworkLogo',
@@ -13,6 +13,7 @@ const LABELS: Record<ArtworkSlot, string> = {
   thumb: 'ArtworkThumb',
   art: 'ArtworkClearArt',
   disc: 'ArtworkDisc',
+  still: 'ArtworkStill',
 };
 
 interface ArtworkPictureProps {

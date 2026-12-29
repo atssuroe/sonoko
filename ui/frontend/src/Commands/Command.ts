@@ -33,6 +33,12 @@ export interface SeriesCommandBody extends BaseCommandBody {
   seriesId: number;
 }
 
+// Sonoko: the check for missing artwork.
+export interface MissingArtworkCommandBody extends BaseCommandBody {
+  fill: boolean;
+  seriesId?: number;
+}
+
 export interface MultipleSeriesCommandBody extends BaseCommandBody {
   seriesIds: number[];
 }
@@ -73,6 +79,7 @@ export interface ManualImportCommandBody extends BaseCommandBody {
 }
 
 export type CommandBody =
+  | MissingArtworkCommandBody
   | SeriesCommandBody
   | MultipleSeriesCommandBody
   | SeasonCommandBody

@@ -65,7 +65,7 @@ async fn fanart_goes_by_tvdb_and_only_to_its_own_pictures() {
     let client = client(&server);
     let found = images(&client, Source::Fanart, &SHOW).await;
     let ids: Vec<(&str, Option<i64>)> = found.iter().map(|image| (image.id.as_str(), image.season)).collect();
-    assert_eq!(ids, [("101", None), ("111", Some(1)), ("112", Some(2)), ("121", None), ("131", None)]);
+    assert_eq!(ids, [("101", None), ("111", Some(1)), ("112", Some(2)), ("121", None), ("131", None), ("141", None)]);
     assert_eq!(found[0].preview.as_str(), "https://assets.fanart.tv/preview/tv/990400/tvposter/amber-field-1.jpg");
     assert_eq!((found[2].width, found[2].language.clone()), (Some(1000), None));
     // Without a TVDB ID there is nothing to ask.
@@ -122,4 +122,25 @@ async fn one_fanart_key_of_either_kind_is_enough() {
     let sent = server.received_requests().await.unwrap();
     let keys: Vec<_> = sent.iter().map(|sent| (sent.headers.get("client-key").is_some(), sent.headers.get("api-key").is_some())).collect();
     assert_eq!(keys, [(true, false), (false, true)], "no empty key is sent beside the real one");
+}
+
+#[tokio::test]
+async fn an_episodes_pictures_are_its_own_on_tmdb_and_its_seasons_on_mediux() {
+    let server = MockServer::start().await;
+    for (route, name) in [
+        ("/tmdb/tv/4400/season/1/episode/3/images", "tmdb-episode-images.json"),
+        ("/mediux/seasons/44001/assets", "mediux-season-assets.json"),
+    ] {
+        Mock::given(method("GET")).and(path(route)).respond_with(fixture(name)).expect(1).mount(&server).await;
+    }
+    let client = client(&server);
+    let episode = Title::Episode { show: 4400, season: 1, number: 3 };
+    let found = images(&client, Source::Tmdb, &episode).await;
+    assert_eq!(found.iter().map(|image| (image.id.as_str(), image.kind)).collect::<Vec<_>>(), [("stillOne.jpg", Kind::Still)]);
+    let found = images(&client, Source::Mediux, &Title::Season { show: 4400, number: 1, id: 44001 }).await;
+    assert_eq!(found.iter().map(|image| (image.kind, image.episode)).collect::<Vec<_>>(), [(Kind::Still, Some(3))]);
+    assert_eq!(found[0].url.path(), "/mediux-images/assets/jpg/00000000-0000-4000-8000-000000000013.jpg");
+    for source in [Source::Mediux, Source::Fanart] {
+        assert_eq!(images(&client, source, &episode).await, [], "neither is asked");
+    }
 }

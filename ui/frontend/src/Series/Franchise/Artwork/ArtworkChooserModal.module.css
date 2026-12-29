@@ -120,8 +120,24 @@
 }
 
 .backdrop img,
-.backdrop .notHeld {
+.backdrop .notHeld,
+.thumb img,
+.thumb .notHeld,
+.art img,
+.art .notHeld,
+.still img,
+.still .notHeld {
   aspect-ratio: 16 / 9;
+}
+
+.banner img,
+.banner .notHeld {
+  aspect-ratio: 27 / 5;
+}
+
+.disc img,
+.disc .notHeld {
+  aspect-ratio: 1;
 }
 
 .logo img,
@@ -130,21 +146,37 @@
 }
 
 .choices.backdrop,
-.choices.logo {
+.choices.logo,
+.choices.thumb,
+.choices.banner,
+.choices.art,
+.choices.still {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 }
 
 /* Two wide pictures beside each other shrink rather than overflow. */
 .compare.backdrop img,
-.compare.logo img,
 .compare.backdrop .notHeld,
-.compare.logo .notHeld {
+.compare.logo img,
+.compare.logo .notHeld,
+.compare.thumb img,
+.compare.thumb .notHeld,
+.compare.banner img,
+.compare.banner .notHeld,
+.compare.art img,
+.compare.art .notHeld,
+.compare.still img,
+.compare.still .notHeld {
   width: 100%;
   height: auto;
 }
 
 .compare.backdrop figure,
-.compare.logo figure {
+.compare.logo figure,
+.compare.thumb figure,
+.compare.banner figure,
+.compare.art figure,
+.compare.still figure {
   flex: 1 1 0;
   max-width: 320px;
   height: auto;

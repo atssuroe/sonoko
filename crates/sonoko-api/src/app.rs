@@ -137,6 +137,8 @@ fn default_section(section: &str) -> Option<Value> {
             "fanartKey": "",
             "fanartPersonalKey": "",
             "mediux": false,
+            // Whether the daily check gives episodes the pictures it finds for them.
+            "fillEpisodes": false,
         })),
         "schedule" => Some(json!({
             "animeScheduleToken": "",

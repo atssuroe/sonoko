@@ -515,3 +515,25 @@ async fn reads_which_tmdb_episodes_an_anime_is() {
     assert_eq!(shoko.tmdb_show_episodes(4400).await.unwrap()[2].season_number, 2);
     assert!(shoko.series_tmdb_episode_links(99).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn an_episode_is_read_in_tmdbs_own_order() {
+    let server = MockServer::start().await;
+    let body = |name: &str| ResponseTemplate::new(200).set_body_raw(fixture(name), "application/json");
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Episode/103/TMDB/Episode"))
+        .respond_with(body("episode-103-tmdb-episode.json"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/TMDB/Episode/440013"))
+        .and(query_param("alternateOrderingID", "default"))
+        .respond_with(body("tmdb-episode-440013.json"))
+        .mount(&server)
+        .await;
+    let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+    let linked = shoko.episode_tmdb_episodes(103).await.unwrap();
+    assert_eq!((linked[0].id, linked[0].season_number, linked[0].episode_number), (440013, 2, 15));
+    let episode = shoko.tmdb_episode(440013).await.unwrap().unwrap();
+    assert_eq!((episode.season_number, episode.episode_number, episode.season_id.as_str()), (1, 3, "44001"));
+}

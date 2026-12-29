@@ -284,6 +284,17 @@ impl ShokoClient {
         Ok(self.get_optional(&format!("api/v3/Episode/{episode_id}/TMDB/Movie"), &[]).await?.unwrap_or_default())
     }
 
+    /// `GET /api/v3/Episode/{id}/TMDB/Episode`: the TMDB episodes a Shoko episode is linked to, numbered in whichever order
+    /// is preferred in Shoko.
+    pub async fn episode_tmdb_episodes(&self, episode_id: i64) -> Result<Vec<crate::models::TmdbEpisode>, ShokoError> {
+        Ok(self.get_optional(&format!("api/v3/Episode/{episode_id}/TMDB/Episode"), &[]).await?.unwrap_or_default())
+    }
+
+    /// `GET /api/v3/TMDB/Episode/{id}`: a TMDB episode, numbered in TMDB's own order.
+    pub async fn tmdb_episode(&self, episode_id: i64) -> Result<Option<crate::models::TmdbEpisode>, ShokoError> {
+        self.get_optional(&format!("api/v3/TMDB/Episode/{episode_id}"), &[("alternateOrderingID", "default".into())]).await
+    }
+
     /// `GET /api/v3/Series/{id}/TMDB/Show/CrossReferences/Episode`: a series' episodes and the TMDB ones they are.
     pub async fn series_tmdb_episode_links(&self, series_id: i64) -> Result<Vec<crate::models::TmdbEpisodeLink>, ShokoError> {
         self.every_page(&format!("api/v3/Series/{series_id}/TMDB/Show/CrossReferences/Episode"), 1000, &[]).await

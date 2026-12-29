@@ -52,6 +52,11 @@ impl ArtworkState {
         pages.insert(franchise_id, (Instant::now(), page.clone()));
     }
 
+    /// Forgets every page, when pictures were changed without them.
+    pub(crate) fn forget(&self) {
+        self.pages.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
     fn kept(&self, franchise_id: i64) -> Option<Value> {
         let pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
         pages.get(&franchise_id).filter(|(at, _)| at.elapsed() < PAGE_FOR).map(|(_, page)| page.clone())
@@ -67,24 +72,54 @@ pub(crate) async fn page(state: &AppState, franchise_id: i64) -> Result<Value, A
     Ok(page)
 }
 
-/// A kind of picture that can be chosen. The three Shokofin offers Jellyfin.
+/// A kind of picture that can be chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Slot {
     Primary,
     Backdrop,
     Logo,
+    Thumb,
+    Banner,
+    Art,
+    Disc,
+    /// An episode's one picture: its primary image in Jellyfin, a backdrop in Shoko.
+    Still,
 }
 
 impl Slot {
-    pub const ALL: [Self; 3] = [Self::Primary, Self::Backdrop, Self::Logo];
+    pub const ALL: [Self; 8] = [Self::Primary, Self::Backdrop, Self::Logo, Self::Thumb, Self::Banner, Self::Art, Self::Disc, Self::Still];
 
-    /// Its name in Shoko's and in Jellyfin's routes, which agree.
+    /// Its name in Jellyfin's routes.
     pub fn kind(self) -> &'static str {
         match self {
-            Self::Primary => "Primary",
+            Self::Primary | Self::Still => "Primary",
             Self::Backdrop => "Backdrop",
             Self::Logo => "Logo",
+            Self::Thumb => "Thumb",
+            Self::Banner => "Banner",
+            Self::Art => "Art",
+            Self::Disc => "Disc",
+        }
+    }
+
+    /// Its name in Shoko's routes, which is Jellyfin's but for an episode's.
+    pub(crate) fn shoko_kind(self) -> &'static str {
+        if self == Self::Still { "Backdrop" } else { self.kind() }
+    }
+
+    /// Whether Shokofin supplies it, so Shoko's preferred image is what Jellyfin gets. The others Sonoko keeps itself.
+    pub fn shared(self) -> bool {
+        matches!(self, Self::Primary | Self::Backdrop | Self::Logo | Self::Still)
+    }
+
+    /// Whether a type of Jellyfin item has such a picture.
+    pub(crate) fn is_of(self, item_type: &str) -> bool {
+        match self {
+            Self::Still => item_type == "Episode",
+            Self::Art => matches!(item_type, "Series" | "Movie" | "BoxSet"),
+            Self::Disc => matches!(item_type, "Movie" | "BoxSet"),
+            _ => item_type != "Episode",
         }
     }
 
@@ -93,6 +128,11 @@ impl Slot {
             Self::Primary => "primary",
             Self::Backdrop => "backdrop",
             Self::Logo => "logo",
+            Self::Thumb => "thumb",
+            Self::Banner => "banner",
+            Self::Art => "art",
+            Self::Disc => "disc",
+            Self::Still => "still",
         }
     }
 
@@ -100,15 +140,21 @@ impl Slot {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Primary => "poster",
+            Self::Art => "clear art",
+            Self::Still => "episode picture",
             slot => slot.name(),
         }
     }
 
-    fn of(self, images: ShokoImages) -> Vec<ShokoImage> {
+    pub(crate) fn of(self, images: ShokoImages) -> Vec<ShokoImage> {
         match self {
             Self::Primary => images.posters,
-            Self::Backdrop => images.backdrops,
+            // A thumb is a backdrop, mostly with the title on it.
+            Self::Backdrop | Self::Still | Self::Thumb => images.backdrops,
             Self::Logo => images.logos,
+            Self::Banner => images.banners,
+            Self::Disc => images.discs,
+            Self::Art => vec![],
         }
     }
 
@@ -121,7 +167,11 @@ impl Slot {
 pub(crate) fn rows(page: &Value) -> impl Iterator<Item = &Value> {
     let list = |name: &str| page[name].as_array().into_iter().flatten();
     list("shows")
-        .flat_map(|show| std::iter::once(show).chain(show["seasons"].as_array().into_iter().flatten()))
+        .flat_map(|show| {
+            let seasons = show["seasons"].as_array().into_iter().flatten();
+            std::iter::once(show)
+                .chain(seasons.flat_map(|season| std::iter::once(season).chain(season["stills"].as_array().into_iter().flatten())))
+        })
         .chain(list("movies"))
         .chain(list("collections"))
 }
@@ -133,6 +183,7 @@ pub(crate) fn entity(kind: &str, id: &str) -> Option<ImageEntity> {
         "shokoEpisode" => ("Shoko", "Episode"),
         "tmdbShow" => ("TMDB", "Series"),
         "tmdbSeason" => ("TMDB", "Season"),
+        "tmdbEpisode" => ("TMDB", "Episode"),
         "tmdbMovie" => ("TMDB", "Movie"),
         "tmdbCollection" => ("TMDB", "Collection"),
         _ => return None,
@@ -208,6 +259,12 @@ pub struct Place {
     own: bool,
 }
 
+impl Place {
+    fn alone(&self) -> bool {
+        self.own || !self.slot.shared()
+    }
+}
+
 /// An item with a picture of its own keeps it when the shared one changes, so changing that through it would do nothing
 /// to be seen.
 fn may_share(subject: &Subject, slot: Slot) -> Result<(), ApiError> {
@@ -227,7 +284,10 @@ pub async fn candidates(
     let subject = subject(&page(&state, franchise_id).await?, &place.item_id, place.slot)?;
     let shoko = shoko(&state)?;
     let images = shoko.entity_images(&subject.entity).await.map_err(shoko_problem)?.unwrap_or_default();
-    let preferred = shoko.image_links(&subject.entity, place.slot.kind()).await.map_err(shoko_problem)?;
+    let preferred = match place.slot.shared() {
+        true => shoko.image_links(&subject.entity, place.slot.shoko_kind()).await.map_err(shoko_problem)?,
+        false => vec![],
+    };
     let preferred = preferred.into_iter().find(|link| link.is_preferred).map(|link| link.image_id);
     let mut seen = std::collections::HashSet::new();
     let mut found: Vec<Value> = place
@@ -314,7 +374,7 @@ pub async fn choose(
 ) -> Result<Json<Value>, ApiError> {
     if let Some(remote) = &choice.remote {
         let subject = subject(&page(&state, franchise_id).await?, &choice.place.item_id, choice.place.slot)?;
-        if !choice.place.own {
+        if !choice.place.alone() {
             may_share(&subject, choice.place.slot)?;
         }
         let (bytes, source) = artwork_sources::take(&state, &subject, choice.place.slot, remote).await?;
@@ -325,25 +385,30 @@ pub async fn choose(
     }
     let shoko = shoko(&state)?;
     let subject = subject(&page(&state, franchise_id).await?, &choice.place.item_id, choice.place.slot)?;
-    if !choice.place.own {
+    if !choice.place.alone() {
         may_share(&subject, choice.place.slot)?;
     }
     // Only an image the entry is offered: what the page showed.
     let images = shoko.entity_images(&subject.entity).await.map_err(shoko_problem)?.unwrap_or_default();
     let offered = choice.place.slot.of(images).into_iter().find(|image| image.uid == choice.uid);
     let offered = offered.ok_or_else(|| ApiError::bad_request("Shoko no longer offers that image. Open the list again"))?;
-    let mut bytes = shoko.image_bytes(&choice.uid).await.map_err(shoko_problem)?;
-    if bytes.is_none() {
-        shoko.download_image(&choice.uid).await.map_err(shoko_problem)?;
-        bytes = shoko.image_bytes(&choice.uid).await.map_err(shoko_problem)?;
-    }
+    let bytes = held(&shoko, &choice.uid).await.map_err(shoko_problem)?;
     let bytes = bytes.ok_or_else(|| ApiError::bad_request("Shoko could not download that image"))?;
     let content_type = sniff(&bytes).map(str::to_string).unwrap_or_else(|| offered.content_type.clone());
     let picture = Picture { uid: choice.uid, source: offered.source_name(), bytes, content_type, uploaded: false };
-    if choice.place.own {
+    if choice.place.alone() {
         return artwork_keep::apply(&state, franchise_id, subject, choice.place.slot, picture).await;
     }
     apply(&state, &shoko, franchise_id, subject, choice.place.slot, picture).await
+}
+
+/// An image's bytes, which Shoko downloads first if it hasn't.
+pub(crate) async fn held(shoko: &ShokoClient, uid: &str) -> Result<Option<Vec<u8>>, ShokoError> {
+    if let Some(bytes) = shoko.image_bytes(uid).await? {
+        return Ok(Some(bytes));
+    }
+    shoko.download_image(uid).await?;
+    shoko.image_bytes(uid).await
 }
 
 /// `POST /api/v3/series/{id}/artwork/upload?itemId=&slot=`: uploads a picture (multipart `file`) and chooses it.
@@ -377,7 +442,7 @@ async fn bring(
     source: String,
 ) -> Result<Json<Value>, ApiError> {
     let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
-    if place.own {
+    if place.alone() {
         // Kept here alone: Shoko has no use for it.
         let picture = Picture { uid: String::new(), source, bytes, content_type: content_type.into(), uploaded: true };
         return artwork_keep::apply(state, franchise_id, subject, place.slot, picture).await;
@@ -385,7 +450,7 @@ async fn bring(
     may_share(&subject, place.slot)?;
     let shoko = shoko(state)?;
     // Asked first: it needs an administrator too, so a refused key leaves no stray image in Shoko.
-    shoko.image_links(&subject.entity, place.slot.kind()).await.map_err(shoko_problem)?;
+    shoko.image_links(&subject.entity, place.slot.shoko_kind()).await.map_err(shoko_problem)?;
     let stored = shoko.upload_image(bytes.clone(), content_type).await.map_err(shoko_problem)?;
     let picture = Picture { uid: stored.uid, source, bytes, content_type: content_type.into(), uploaded: true };
     apply(state, &shoko, franchise_id, subject, place.slot, picture).await
@@ -472,7 +537,7 @@ pub(crate) async fn remember(state: &AppState, client: &JellyfinClient, items: &
 async fn prefer(shoko: &ShokoClient, entity: &ImageEntity, slot: Slot, uid: &str, ours: Option<&ImageLink>) -> Result<(), ShokoError> {
     match ours {
         Some(link) => shoko.set_link_preferred(link.id, true).await,
-        None => shoko.link_preferred_image(entity, slot.kind(), uid).await,
+        None => shoko.link_preferred_image(entity, slot.shoko_kind(), uid).await,
     }
 }
 
@@ -487,7 +552,7 @@ async fn apply(
     let _one = state.artwork.changing.lock().await;
     let client = jellyfin(state).await?;
     let target = target(shoko, &subject).await?;
-    let links = shoko.image_links(&subject.entity, slot.kind()).await.map_err(shoko_problem)?;
+    let links = shoko.image_links(&subject.entity, slot.shoko_kind()).await.map_err(shoko_problem)?;
     let previous = links.iter().find(|link| link.is_preferred);
     let ours = links.iter().find(|link| link.image_id == picture.uid);
 
@@ -545,7 +610,7 @@ pub async fn undo(State(state): State<AppState>, Path(id): Path<i64>) -> Result<
     let entity = entity(&change.entry_kind, &change.entry_id).ok_or_else(|| ApiError::internal("unknown kind of entry"))?;
     let shoko = shoko(&state)?;
     let client = jellyfin(&state).await?;
-    let links = shoko.image_links(&entity, slot.kind()).await.map_err(shoko_problem)?;
+    let links = shoko.image_links(&entity, slot.shoko_kind()).await.map_err(shoko_problem)?;
     let preferred = links.iter().find(|link| link.is_preferred).map(|link| link.image_id.as_str());
     let ours = links.iter().find(|link| link.image_id == change.uid);
     // A change cut off half-way, or an undo that was, may already have Shoko as it was.
@@ -658,7 +723,7 @@ pub(crate) fn update(value: &mut Value, name: &str, new: &HashMap<String, Value>
             if let Some(new) = fields.get("id").and_then(Value::as_str).and_then(|id| new.get(id)) {
                 fields.insert(name.into(), new.clone());
             }
-            for list in ["shows", "seasons", "movies", "collections"] {
+            for list in ["shows", "seasons", "stills", "movies", "collections"] {
                 if let Some(list) = fields.get_mut(list) {
                     update(list, name, new);
                 }

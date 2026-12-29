@@ -280,3 +280,19 @@ fn an_anime_is_the_tmdb_season_most_of_it_is_in() {
     assert_eq!(match_season(&[None, None]), None);
     assert_eq!(match_season(&[]), None);
 }
+
+#[test]
+fn an_episodes_picture_is_on_its_own_entry() {
+    let items = [
+        show("s", "1", 1),
+        item("e1", ItemKind::Episode, "31", Some(1)),
+        item("e2", ItemKind::Episode, "t440013", Some(1)),
+        item("e3", ItemKind::Episode, "T5", Some(1)),
+    ];
+    let library = Library::new(&items);
+    let entries: Vec<Option<Entry>> = items[1..].iter().map(|item| library.entry(item, &Facts::default())).collect();
+    assert_eq!(entries, [Some(Entry::ShokoEpisode(31)), Some(Entry::TmdbEpisode(440013)), Some(Entry::TmdbMovie(5))]);
+    assert_eq!(library.image_settings(&items[1], &Facts::default()), ["AnidbEpisode", "ShokoEpisode"]);
+    assert_eq!(library.image_settings(&items[2], &Facts::default()), ["TmdbEpisode"]);
+    assert_eq!(library.place(&items[1], &Facts::default(), &Default::default()).main, None, "none is kept for it alone");
+}

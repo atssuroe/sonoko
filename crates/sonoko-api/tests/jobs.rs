@@ -28,7 +28,8 @@ async fn scheduled_tasks_are_listed_and_editable() {
             "DeletedEpisodeSearch",
             "CheckLibraryFiles",
             "SyncShokoGroups",
-            "CheckArtwork"
+            "CheckArtwork",
+            "CheckMissingArtwork"
         ]
     );
     assert_eq!(tasks[3]["interval"], 15);
@@ -43,7 +44,16 @@ async fn scheduled_tasks_are_listed_and_editable() {
         tasks.as_array().unwrap().iter().filter(|task| task["canDisable"] == true).map(|task| task["taskName"].as_str().unwrap()).collect();
     assert_eq!(
         optional,
-        ["Backup", "MissingEpisodeSearch", "RssSync", "DeletedEpisodeSearch", "CheckLibraryFiles", "SyncShokoGroups", "CheckArtwork"]
+        [
+            "Backup",
+            "MissingEpisodeSearch",
+            "RssSync",
+            "DeletedEpisodeSearch",
+            "CheckLibraryFiles",
+            "SyncShokoGroups",
+            "CheckArtwork",
+            "CheckMissingArtwork"
+        ]
     );
     let edited = api(&state, "PUT", "/api/v3/system/task/3", Some(json!({ "interval": 720, "enabled": false }))).await;
     assert_eq!(edited.status, StatusCode::OK);

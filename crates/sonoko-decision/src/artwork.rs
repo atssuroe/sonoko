@@ -19,6 +19,7 @@ pub enum Entry {
     TmdbShow(i64),
     /// A TMDB season's ID is a number, or 24 hexadecimal digits for a season of an alternate ordering.
     TmdbSeason(String),
+    TmdbEpisode(i64),
     TmdbMovie(i64),
     TmdbCollection(i64),
 }
@@ -58,6 +59,7 @@ impl Label {
 pub enum ItemKind {
     Show,
     Season,
+    Episode,
     Movie,
     Collection,
 }
@@ -67,11 +69,11 @@ pub enum ItemKind {
 pub struct Item {
     pub id: String,
     pub kind: ItemKind,
-    /// A season's number (0: specials).
+    /// A season's number (0: specials), or an episode's in its season.
     pub number: Option<i64>,
-    /// A season's show.
+    /// The show of a season or an episode.
     pub show_id: Option<String>,
-    /// `Custom` on shows and seasons, `Shoko Episode` on films, `ShokoSeries` on collections made from a series.
+    /// `Custom` on shows and seasons, `Shoko Episode` on films and episodes, `ShokoSeries` on collections made from a series.
     pub label: Option<Label>,
     /// `Shoko Series`: the main Shoko series behind it.
     pub series: Option<i64>,
@@ -127,7 +129,7 @@ impl<'a> Library<'a> {
                         movie_of_series.entry(series).or_insert(item);
                     }
                 }
-                ItemKind::Show | ItemKind::Collection => {}
+                ItemKind::Show | ItemKind::Episode | ItemKind::Collection => {}
             }
         }
         Self { seasons, shows, show_of_series, movie_of_series }
@@ -155,6 +157,13 @@ impl<'a> Library<'a> {
                 season_entry(self.seasons_of(show).iter().find(|season| season.number == Some(1))?.label.as_ref()?)
             }
             ItemKind::Season => season_entry(item.label.as_ref()?),
+            // An episode's picture is a backdrop of its entry.
+            ItemKind::Episode => match item.label.as_ref()? {
+                Label::Shoko(id) => Some(Entry::ShokoEpisode(*id)),
+                Label::Tmdb(id) => id.parse().ok().map(Entry::TmdbEpisode),
+                Label::TmdbMovie(id) => Some(Entry::TmdbMovie(*id)),
+                Label::TmdbCollection(_) => None,
+            },
             ItemKind::Movie => match item.label.as_ref()? {
                 Label::TmdbMovie(id) => Some(Entry::TmdbMovie(*id)),
                 Label::Shoko(episode) => match facts.episode_poster.get(episode)? {
@@ -187,12 +196,13 @@ impl<'a> Library<'a> {
         let [anidb, shoko, tmdb] = match item.kind {
             ItemKind::Show => ["AnidbAnime", "ShokoSeries", "TmdbShow"],
             ItemKind::Season => ["AnidbSeason", "ShokoSeason", "TmdbSeason"],
+            ItemKind::Episode => ["AnidbEpisode", "ShokoEpisode", "TmdbEpisode"],
             ItemKind::Movie => ["AnidbMovie", "ShokoMovie", "TmdbMovie"],
             ItemKind::Collection => ["ShokoCollection", "ShokoCollection", "TmdbCollection"],
         };
         let show_id = match item.kind {
             ItemKind::Show => Some(item.id.as_str()),
-            ItemKind::Season => item.show_id.as_deref(),
+            ItemKind::Season | ItemKind::Episode => item.show_id.as_deref(),
             _ => None,
         };
         let label = match (&item.label, show_id) {
@@ -313,7 +323,7 @@ pub struct Keys {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
-    /// show, season, specials, movie, collection
+    /// show, season, specials, episode, movie, collection
     pub kind: &'static str,
     /// The anime, episode or TMDB entry it is chiefly about.
     pub main: Option<String>,
@@ -347,6 +357,8 @@ impl Library<'_> {
                 ("specials", first.and_then(|season| of_label(season.label.as_ref()?)), vec![])
             }
             ItemKind::Season => ("season", item.label.as_ref().and_then(of_label), vec![]),
+            // Shoko has an entry for each, so none needs a picture kept for it alone.
+            ItemKind::Episode => ("episode", None, vec![]),
             ItemKind::Movie => {
                 let main = item.label.as_ref().and_then(|label| match label {
                     Label::Shoko(episode) => keys.episodes.get(episode).map(|eid| format!("anidb-ep:{eid}")),

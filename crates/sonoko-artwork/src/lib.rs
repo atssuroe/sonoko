@@ -94,6 +94,12 @@ pub enum Title {
         number: i64,
         id: i64,
     },
+    /// On TMDB. MediUX has an episode's pictures with its season's.
+    Episode {
+        show: i64,
+        season: i64,
+        number: i64,
+    },
     Movie(i64),
     Collection(i64),
 }
@@ -103,6 +109,12 @@ pub enum Kind {
     Poster,
     Backdrop,
     Logo,
+    Thumb,
+    Banner,
+    ClearArt,
+    Disc,
+    /// An episode's.
+    Still,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +132,8 @@ pub struct Image {
     pub creator: Option<String>,
     /// The season a show's image is for.
     pub season: Option<i64>,
+    /// The episode a season's image is for.
+    pub episode: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -301,6 +315,7 @@ impl ArtworkClient {
                         height: image.height,
                         creator: None,
                         season: None,
+                        episode: None,
                     })
                 })
                 .collect()
@@ -308,11 +323,12 @@ impl ArtworkClient {
         let mut all = list(found.posters, Kind::Poster, "w342");
         all.extend(list(found.backdrops, Kind::Backdrop, "w780"));
         all.extend(list(found.logos, Kind::Logo, "w500"));
+        all.extend(list(found.stills, Kind::Still, "w300"));
         all
     }
 
     fn fanart(&self, found: &Value) -> Vec<Image> {
-        const LISTS: [(&str, Kind); 10] = [
+        const LISTS: [(&str, Kind); 21] = [
             ("tvposter", Kind::Poster),
             ("seasonposter", Kind::Poster),
             ("movieposter", Kind::Poster),
@@ -323,6 +339,17 @@ impl ArtworkClient {
             ("hdmovielogo", Kind::Logo),
             ("movielogo", Kind::Logo),
             ("hdclearlogo", Kind::Logo),
+            ("tvthumb", Kind::Thumb),
+            ("seasonthumb", Kind::Thumb),
+            ("moviethumb", Kind::Thumb),
+            ("tvbanner", Kind::Banner),
+            ("seasonbanner", Kind::Banner),
+            ("moviebanner", Kind::Banner),
+            ("hdclearart", Kind::ClearArt),
+            ("clearart", Kind::ClearArt),
+            ("hdmovieclearart", Kind::ClearArt),
+            ("movieart", Kind::ClearArt),
+            ("moviedisc", Kind::Disc),
         ];
         // Numbers come as text or as numbers.
         let number = |value: &Value| value.as_i64().or_else(|| value.as_str()?.parse().ok());
@@ -335,7 +362,7 @@ impl ArtworkClient {
                 let Some(id) = number(&image["id"]).map(|id| id.to_string()).filter(|_| usable(url.path())) else { continue };
                 // "all" is every season's: the show's.
                 let season = number(&image["season"]);
-                if list == "seasonposter" && season.is_none() {
+                if list.starts_with("season") && season.is_none() {
                     continue;
                 }
                 let mut preview = url.clone();
@@ -350,6 +377,7 @@ impl ArtworkClient {
                     height: number(&image["height"]).filter(|height| *height > 0),
                     creator: None,
                     season,
+                    episode: None,
                 });
             }
         }
@@ -383,6 +411,7 @@ impl ArtworkClient {
                         height: asset.height,
                         creator: asset.creator.map(|creator| creator.username),
                         season: None,
+                        episode: None,
                     })
                 })
                 .collect()
@@ -390,6 +419,11 @@ impl ArtworkClient {
         let mut all = list(found.data.posters, Kind::Poster);
         all.extend(list(found.data.backdrops, Kind::Backdrop));
         all.extend(list(found.data.logos, Kind::Logo));
+        all.extend(list(found.data.thumbs, Kind::Thumb));
+        for episode in found.data.episodes {
+            let cards = list(episode.titlecards, Kind::Still);
+            all.extend(cards.into_iter().map(|card| Image { episode: Some(episode.episode_number), ..card }));
+        }
         all
     }
 }
@@ -399,11 +433,14 @@ fn route(source: Source, title: &Title) -> Option<String> {
     Some(match (source, title) {
         (Source::Tmdb, Title::Show { tmdb, .. }) => format!("tv/{tmdb}/images"),
         (Source::Tmdb, Title::Season { show, number, .. }) => format!("tv/{show}/season/{number}/images"),
+        (Source::Tmdb, Title::Episode { show, season, number }) => format!("tv/{show}/season/{season}/episode/{number}/images"),
         (Source::Tmdb, Title::Movie(id)) => format!("movie/{id}/images"),
         (Source::Tmdb, Title::Collection(id)) => format!("collection/{id}/images"),
         (Source::Fanart, Title::Show { tvdb, .. }) => format!("tv/{}", (*tvdb)?),
         (Source::Fanart, Title::Movie(id)) => format!("movies/{id}"),
-        (Source::Fanart, Title::Season { .. } | Title::Collection(_)) => return None,
+        (Source::Fanart, Title::Season { .. } | Title::Episode { .. } | Title::Collection(_)) | (Source::Mediux, Title::Episode { .. }) => {
+            return None;
+        }
         (Source::Mediux, Title::Show { tmdb, .. }) => format!("shows/{tmdb}/assets"),
         (Source::Mediux, Title::Season { id, .. }) => format!("seasons/{id}/assets"),
         (Source::Mediux, Title::Movie(id)) => format!("movies/{id}/assets"),
@@ -436,6 +473,8 @@ struct TmdbImages {
     backdrops: Vec<TmdbImage>,
     #[serde(default)]
     logos: Vec<TmdbImage>,
+    #[serde(default)]
+    stills: Vec<TmdbImage>,
 }
 
 #[derive(Deserialize)]
@@ -462,6 +501,19 @@ struct MediuxAssets {
     backdrops: Vec<MediuxAsset>,
     #[serde(default)]
     logos: Vec<MediuxAsset>,
+    #[serde(default)]
+    thumbs: Vec<MediuxAsset>,
+    /// A season's episodes that have title cards.
+    #[serde(default)]
+    episodes: Vec<MediuxEpisode>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediuxEpisode {
+    episode_number: i64,
+    #[serde(default)]
+    titlecards: Vec<MediuxAsset>,
 }
 
 #[derive(Deserialize)]

@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Sites, Source, SourceError, Title};
 use sonoko_decision::artwork::{SeasonMatch, match_season};
-use sonoko_shoko::ShokoClient;
+use sonoko_shoko::{ShokoClient, ShokoError};
 
 use crate::artwork_change::{self as change, Place, Slot, Subject, shoko_problem};
 use crate::{ApiError, AppState};
@@ -106,7 +106,7 @@ impl SourcesState {
     }
 }
 
-async fn client(state: &AppState) -> Result<ArtworkClient, ApiError> {
+pub(crate) async fn client(state: &AppState) -> Result<ArtworkClient, ApiError> {
     let secret = |key: &'static str| crate::app::section_secret(state, "artwork", key);
     let access = Access {
         tmdb_token: secret("tmdbToken").await?,
@@ -128,9 +128,12 @@ struct Wanted {
 /// The season of each episode of the TMDB shows read so far: a franchise's anime are mostly of one.
 type Shows = HashMap<i64, HashMap<i64, i64>>;
 
-async fn wanted(state: &AppState, shoko: &ShokoClient, subject: &Subject) -> Result<Wanted, ApiError> {
+async fn wanted(state: &AppState, shoko: &ShokoClient, subject: &Subject, slot: Slot) -> Result<Wanted, ApiError> {
     let number = || subject.id.parse::<i64>().ok();
     let only = |titles: Vec<Title>| Ok(Wanted { titles, season: None });
+    if slot == Slot::Still && subject.kind != "tmdbMovie" {
+        return only(still_titles(shoko, &subject.kind, &subject.id).await.map_err(shoko_problem)?);
+    }
     match subject.kind.as_str() {
         "tmdbMovie" => return only(number().map(Title::Movie).into_iter().collect()),
         "tmdbCollection" => return only(number().map(Title::Collection).into_iter().collect()),
@@ -196,6 +199,27 @@ async fn wanted(state: &AppState, shoko: &ShokoClient, subject: &Subject) -> Res
     Ok(Wanted { titles, season: Some(info) })
 }
 
+/// What the sites know an episode by: itself on TMDB, its season on MediUX. A Shoko or a TMDB episode.
+pub(crate) async fn still_titles(shoko: &ShokoClient, kind: &str, id: &str) -> Result<Vec<Title>, ShokoError> {
+    let Ok(id) = id.parse::<i64>() else { return Ok(vec![]) };
+    let linked = match kind {
+        "shokoEpisode" => shoko.episode_tmdb_episodes(id).await?.into_iter().map(|episode| episode.id).collect(),
+        _ => vec![id],
+    };
+    let mut titles = Vec::new();
+    for id in linked {
+        // Asked for by itself, as the list goes by the order preferred in Shoko.
+        let Some(episode) = shoko.tmdb_episode(id).await? else { continue };
+        let (show, season, number) = (episode.show_id, episode.season_number, episode.episode_number);
+        titles.push(Title::Episode { show, season, number });
+        titles.extend(episode.season_id.parse().ok().map(|id| Title::Season { show, number: season, id }));
+    }
+    if titles.is_empty() && kind == "shokoEpisode" {
+        titles.extend(shoko.episode_tmdb_movies(id).await?.into_iter().map(|film| Title::Movie(film.id)));
+    }
+    Ok(titles)
+}
+
 /// The TMDB season most of an anime's regular episodes are linked to.
 async fn episodes_season(
     state: &AppState,
@@ -246,26 +270,53 @@ async fn others_in(
 }
 
 /// A site's images for some titles: a season's own first.
-async fn offered(
+pub(crate) async fn offered(
     state: &AppState,
     client: &ArtworkClient,
     source: Source,
     titles: &[Title],
     slot: Slot,
 ) -> Result<Vec<Image>, SourceError> {
-    let kind = match slot {
-        Slot::Primary => Kind::Poster,
-        Slot::Backdrop => Kind::Backdrop,
-        Slot::Logo => Kind::Logo,
+    let fits = |title: &Title, image: &Image| match slot {
+        Slot::Primary => image.kind == Kind::Poster,
+        Slot::Backdrop => image.kind == Kind::Backdrop,
+        Slot::Logo => image.kind == Kind::Logo,
+        // TMDB has no thumbs, but backdrops with the title on them, which is what a thumb is.
+        Slot::Thumb => image.kind == Kind::Thumb || source == Source::Tmdb && image.kind == Kind::Backdrop && image.language.is_some(),
+        Slot::Banner => image.kind == Kind::Banner,
+        Slot::Art => image.kind == Kind::ClearArt,
+        Slot::Disc => image.kind == Kind::Disc,
+        // A film among the episodes has no stills.
+        Slot::Still => image.kind == Kind::Still || matches!(title, Title::Movie(_)) && image.kind == Kind::Backdrop,
     };
+    // (Season, episode) of the ones asked for.
+    let episodes: Vec<(i64, i64)> = titles
+        .iter()
+        .filter_map(|title| match title {
+            Title::Episode { season, number, .. } => Some((*season, *number)),
+            _ => None,
+        })
+        .collect();
     let number = titles.iter().find_map(|title| match title {
         Title::Season { number, .. } => Some(*number),
         _ => None,
     });
     let mut all: Vec<Image> = Vec::new();
     for title in titles {
+        // TMDB's list for a season has none of its episodes'.
+        if slot == Slot::Still && source == Source::Tmdb && matches!(title, Title::Season { .. }) {
+            continue;
+        }
         for image in state.artwork_sources.images(client, source, title).await?.iter() {
-            if image.kind != kind || image.season.is_some() && image.season != number || all.iter().any(|known| known.id == image.id) {
+            let other_episode = |number: i64| match title {
+                Title::Season { number: season, .. } => !episodes.contains(&(*season, number)),
+                _ => true,
+            };
+            if !fits(title, image)
+                || image.episode.is_some_and(other_episode)
+                || image.season.is_some() && image.season != number
+                || all.iter().any(|known| known.id == image.id)
+            {
                 continue;
             }
             let mut image = image.clone();
@@ -292,7 +343,7 @@ pub async fn sources(
         return Ok(Json(json!({ "season": null, "matched": true, "sources": Source::ALL.map(off) })));
     }
     let subject = change::subject(&change::page(&state, franchise_id).await?, &place.item_id, place.slot)?;
-    let wanted = wanted(&state, &*change::shoko(&state)?, &subject).await?;
+    let wanted = wanted(&state, &*change::shoko(&state)?, &subject, place.slot).await?;
     let ask = async |source: Source| {
         if !client.access().has(source) {
             return off(source);
@@ -337,7 +388,7 @@ pub(crate) async fn take(state: &AppState, subject: &Subject, slot: Slot, remote
         return Err(ApiError::bad_request(format!("{} is off. Turn it on in Settings > General > Artwork", source.name())));
     }
     let problem = |error: SourceError| ApiError::new(StatusCode::BAD_GATEWAY, error.to_string());
-    let wanted = wanted(state, &*change::shoko(state)?, subject).await?;
+    let wanted = wanted(state, &*change::shoko(state)?, subject, slot).await?;
     let offered = offered(state, &client, source, &wanted.titles, slot).await.map_err(problem)?;
     let image = offered.into_iter().find(|image| image.id == remote.id);
     let image =

@@ -14,6 +14,11 @@ pub const KEY: &str = "secret-key";
 
 /// A state with its own config folder (for backups), and the jobs running.
 pub async fn state() -> AppState {
+    state_with(sonoko_api::SourcesState::default()).await
+}
+
+/// `sources`: a stand-in for the artwork sites. The jobs keep the state they start with, so it can't be put in later.
+pub async fn state_with(sources: sonoko_api::SourcesState) -> AppState {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("sonoko-api-settings-{}-{n}", std::process::id()));
@@ -27,7 +32,8 @@ pub async fn state() -> AppState {
         app_data: dir.display().to_string(),
         ..Default::default()
     };
-    let state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, dir.join("MediaCover"));
+    let mut state = AppState::new(store.clone(), Library::new(store), StatusBoard::new(), info, KEY, dir.join("MediaCover"));
+    state.artwork_sources = sources;
     sonoko_api::seed_defaults(&state.store).await.unwrap();
     sonoko_api::start_jobs(&state).await.unwrap();
     state

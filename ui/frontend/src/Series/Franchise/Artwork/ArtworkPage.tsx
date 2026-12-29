@@ -1,9 +1,16 @@
 // Sonoko: the Artwork page (`docs/artwork.md`). Shows the pictures Jellyfin has for a franchise, the Shoko or TMDB entry
 // each is kept on, and which items share one. Pressing a picture offers others for its place.
+import classNames from 'classnames';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import {
+  useCommand,
+  useCommandExecuting,
+  useExecuteCommand,
+} from 'Commands/useCommands';
 import Alert from 'Components/Alert';
 import Label from 'Components/Label';
+import Button from 'Components/Link/Button';
 import Link from 'Components/Link/Link';
 import LoadingIndicator from 'Components/Loading/LoadingIndicator';
 import NotFound from 'Components/NotFound';
@@ -18,10 +25,8 @@ import getErrorMessage from 'Utilities/Object/getErrorMessage';
 import getSeriesPath from 'Utilities/Series/getSeriesPath';
 import translate from 'Utilities/String/translate';
 import ArtworkChanges from './ArtworkChanges';
-import ArtworkChooserModal, {
-  ChoiceSlot,
-  isChoiceSlot,
-} from './ArtworkChooserModal';
+import ArtworkChooserModal from './ArtworkChooserModal';
+import ArtworkEpisodes from './ArtworkEpisodes';
 import ArtworkFacts from './ArtworkFacts';
 import ArtworkPicture from './ArtworkPicture';
 import useArtwork, {
@@ -30,14 +35,17 @@ import useArtwork, {
   ArtworkSeason,
   ArtworkSlot,
   ArtworkWarning,
+  stillState,
 } from './useArtwork';
 import { ArtworkResult } from './useArtworkChange';
 import styles from './ArtworkPage.module.css';
 
-const SLOTS: ArtworkSlot[] = ['primary', 'backdrop', 'logo'];
+const SLOTS: ArtworkSlot[] = ['primary', 'backdrop', 'logo', 'thumb', 'banner'];
 
-// Shokofin never offers these, so an empty one is nothing to point at.
-const RARE_SLOTS: ArtworkSlot[] = ['banner', 'art', 'thumb', 'disc'];
+// Few apps show these, so an empty one is nothing to point at. The picture window has them.
+const RARE_SLOTS: ArtworkSlot[] = ['art', 'disc'];
+
+const MISSING_ARTWORK = 'CheckMissingArtwork';
 
 function warningText({ kind, detail }: ArtworkWarning) {
   switch (kind) {
@@ -81,9 +89,14 @@ function SeasonRow({
   // Anime are merged only into another's numbered season. A TMDB season is no single anime, and Specials collects from
   // several: theirs are just listed.
   const isMerged = season.aid !== null && !!season.number;
+  const [isOpen, setIsOpen] = useState(false);
+  const handleToggle = useCallback(() => setIsOpen((open) => !open), []);
+  const lacking = season.stills.filter(
+    (episode) => stillState(episode) !== null
+  ).length;
 
   return (
-    <li className={styles.season}>
+    <li className={classNames(styles.season, isOpen && styles.open)}>
       <ArtworkPicture
         item={season}
         slot="primary"
@@ -117,7 +130,24 @@ function SeasonRow({
             })}
           </div>
         ) : null}
+        {season.stills.length ? (
+          <div className={styles.episodes}>
+            <Button aria-expanded={isOpen} onPress={handleToggle}>
+              {translate(
+                isOpen ? 'ArtworkHideEpisodes' : 'ArtworkShowEpisodes'
+              )}
+            </Button>
+            {lacking ? (
+              <Label kind={kinds.WARNING}>
+                {translate('ArtworkEpisodesLacking', { count: lacking })}
+              </Label>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+      {isOpen ? (
+        <ArtworkEpisodes episodes={season.stills} onPick={onPick} />
+      ) : null}
     </li>
   );
 }
@@ -169,7 +199,7 @@ function ArtworkContent({
 }) {
   const [picking, setPicking] = useState<{
     item: ArtworkItem;
-    slot: ChoiceSlot;
+    slot: ArtworkSlot;
   } | null>(null);
   const [failed, setFailed] = useState<ArtworkResult['failed']>([]);
   const { shows, movies, collections, anime, warnings } = artwork;
@@ -198,6 +228,17 @@ function ArtworkContent({
             : inLibrary(season)
         )
       );
+      show.seasons
+        .flatMap((season) => season.stills)
+        .forEach((episode) =>
+          found.set(
+            episode.id,
+            translate('ArtworkTheEpisode', {
+              number: episode.number ?? '?',
+              name: inLibrary(episode),
+            })
+          )
+        );
     });
     movies.forEach((movie) => found.set(movie.id, inLibrary(movie)));
     collections.forEach((collection) =>
@@ -214,7 +255,10 @@ function ArtworkContent({
     () =>
       new Map(
         [
-          ...shows.flatMap((show) => [show, ...show.seasons]),
+          ...shows.flatMap((show) => [
+            show,
+            ...show.seasons.flatMap((season) => [season, ...season.stills]),
+          ]),
           ...movies,
           ...collections,
         ].map((item) => [item.id, item])
@@ -228,9 +272,7 @@ function ArtworkContent({
   );
 
   const handlePick = useCallback((item: ArtworkItem, slot: ArtworkSlot) => {
-    if (isChoiceSlot(slot)) {
-      setPicking({ item, slot });
-    }
+    setPicking({ item, slot });
   }, []);
   const handlePickerClose = useCallback(() => setPicking(null), []);
   const handleDone = useCallback((result: ArtworkResult) => {
@@ -353,6 +395,20 @@ function ArtworkForSeries({
     refetch();
   }, [refetch]);
 
+  const executeCommand = useExecuteCommand();
+  const isFilling = useCommandExecuting(MISSING_ARTWORK, { seriesId });
+  const lastFill = useCommand(MISSING_ARTWORK, { seriesId });
+  const [hasFilled, setHasFilled] = useState(false);
+  const lacking = (data?.shows ?? [])
+    .flatMap((show) => show.seasons.flatMap((season) => season.stills))
+    .filter((episode) => stillState(episode) !== null).length;
+  const handleFillPress = useCallback(() => {
+    setHasFilled(true);
+    executeCommand({ name: MISSING_ARTWORK, fill: true, seriesId }, () => {
+      refetch();
+    });
+  }, [executeCommand, refetch, seriesId]);
+
   const meta = data
     ? [
         translate('ArtworkJellyfinVersion', { version: data.jellyfinVersion }),
@@ -384,6 +440,18 @@ function ArtworkForSeries({
           title={translate('ArtworkCheckTooltip')}
           onPress={handleRefreshPress}
         />
+        <ToolbarItem
+          id="fill"
+          priority={2}
+          groupId="left"
+          label={translate('ArtworkFillEpisodes')}
+          iconName={icons.ARTWORK}
+          spinningName={icons.REFRESH}
+          isSpinning={isFilling}
+          isDisabled={!lacking}
+          title={translate('ArtworkFillEpisodesTooltip')}
+          onPress={handleFillPress}
+        />
       </PageToolbar>
       <PageContentBody>
         <PageHeading
@@ -397,6 +465,14 @@ function ArtworkForSeries({
 
         {error ? (
           <Alert kind={kinds.DANGER}>{getErrorMessage(error)}</Alert>
+        ) : null}
+
+        {hasFilled && !isFilling && lastFill?.message ? (
+          <Alert
+            kind={lastFill.status === 'failed' ? kinds.DANGER : kinds.SUCCESS}
+          >
+            {lastFill.message}
+          </Alert>
         ) : null}
 
         {data ? <ArtworkContent seriesId={seriesId} artwork={data} /> : null}

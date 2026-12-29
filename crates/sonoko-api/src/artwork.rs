@@ -12,7 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use sonoko_decision::artwork::{Entry, Facts, ImageSettings, Item, ItemKind, Keys, Label, Library, Preferred, shared};
-use sonoko_jellyfin::{IMAGE_KINDS, JellyfinClient, JellyfinError, field};
+use sonoko_jellyfin::{EpisodeImage, IMAGE_KINDS, JellyfinClient, JellyfinError, episode_images, field};
 use sonoko_shoko::{ShokoClient, ShokoError};
 
 use crate::{ApiError, AppState};
@@ -34,13 +34,14 @@ pub(crate) fn item(raw: &Value) -> Option<Item> {
     let kind = match text(raw, "Type")? {
         "Series" => ItemKind::Show,
         "Season" => ItemKind::Season,
+        "Episode" => ItemKind::Episode,
         "Movie" => ItemKind::Movie,
         "BoxSet" => ItemKind::Collection,
         _ => return None,
     };
     let label = match kind {
         ItemKind::Show | ItemKind::Season => provider(raw, "Custom"),
-        ItemKind::Movie => provider(raw, "Shoko Episode"),
+        ItemKind::Movie | ItemKind::Episode => provider(raw, "Shoko Episode"),
         ItemKind::Collection => provider(raw, "ShokoSeries"),
     };
     Some(Item {
@@ -62,6 +63,10 @@ pub(crate) fn images(raw: &Value) -> Value {
         let query: String = url::form_urlencoded::Serializer::new(String::new()).append_pair("tag", tag).finish();
         json!({ "tag": tag, "url": format!("/MediaCover/jellyfin/{id}/{kind}/{index}?{query}") })
     };
+    if text(raw, "Type") == Some("Episode") {
+        let tag = field(raw, "ImageTags").and_then(|tags| text(tags, "Primary"));
+        return tag.map_or(json!({}), |tag| json!({ "still": [picture("Primary", 0, tag)] }));
+    }
     let mut found = serde_json::Map::new();
     for kind in IMAGE_KINDS.into_iter().filter(|kind| *kind != "Backdrop") {
         if let Some(tag) = field(raw, "ImageTags").and_then(|tags| text(tags, kind)) {
@@ -80,6 +85,17 @@ pub(crate) fn images(raw: &Value) -> Value {
         found.insert("backdrop".into(), Value::Array(backdrops));
     }
     Value::Object(found)
+}
+
+/// What is wrong with an episode's picture, if anything.
+pub(crate) fn picture_state(picture: EpisodeImage) -> Option<&'static str> {
+    match picture {
+        EpisodeImage::Still => None,
+        EpisodeImage::None => Some("none"),
+        EpisodeImage::ShowPoster => Some("showPoster"),
+        EpisodeImage::PosterShaped => Some("poster"),
+        EpisodeImage::Repeated => Some("repeated"),
+    }
 }
 
 /// Shokofin's "Use preferred" settings, from its configuration.
@@ -107,6 +123,8 @@ struct Found {
     /// The Shoko series each season's present episodes are from.
     season_series: HashMap<String, BTreeSet<i64>>,
     season_episodes: HashMap<String, usize>,
+    /// Each season's present episodes, and what each one's picture is.
+    episodes: HashMap<String, Vec<(Value, EpisodeImage)>>,
 }
 
 /// The groups holding a series, from the one directly holding it up to the top.
@@ -181,16 +199,17 @@ async fn find(
             continue;
         }
         let mut has_ours = sure.contains(show);
-        for episode in client.episode_labels(show).await.map_err(jellyfin_problem)? {
-            if text(&episode, "LocationType") == Some("Virtual") {
-                continue;
-            }
-            let Some(season) = text(&episode, "SeasonId") else { continue };
-            *found.season_episodes.entry(season.to_string()).or_default() += 1;
+        let mut listed = client.episode_labels(show).await.map_err(jellyfin_problem)?;
+        listed.retain(|episode| text(episode, "LocationType") != Some("Virtual"));
+        let pictures = episode_images(&listed.iter().collect::<Vec<_>>());
+        for (episode, picture) in listed.into_iter().zip(pictures) {
+            let Some(season) = text(&episode, "SeasonId").map(str::to_string) else { continue };
+            *found.season_episodes.entry(season.clone()).or_default() += 1;
             if let Some(id) = number(provider(&episode, "Shoko Series")) {
                 has_ours |= series.contains(&id);
-                found.season_series.entry(season.to_string()).or_default().insert(id);
+                found.season_series.entry(season.clone()).or_default().insert(id);
             }
+            found.episodes.entry(season).or_default().push((episode, picture));
         }
         if has_ours {
             found.shows.push(show.to_string());
@@ -367,7 +386,19 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
         }
         None => warn("noShoko", Value::Null),
     }
-    let found = find(&client, shoko, &items, &raw, &series, &groups).await?;
+    let mut found = find(&client, shoko, &items, &raw, &series, &groups).await?;
+    // The episodes of the shows found, taken for items like the rest.
+    let mut episodes: HashMap<String, Vec<(Item, EpisodeImage)>> = HashMap::new();
+    for (season, listed) in std::mem::take(&mut found.episodes) {
+        for (mut value, picture) in listed {
+            let show = text(&value, "SeriesId").and_then(|show| library_of.get(show)).cloned();
+            value["Type"] = json!("Episode");
+            let Some(item) = item(&value) else { continue };
+            library_of.extend(show.map(|library| (item.id.clone(), library)));
+            raw.insert(item.id.clone(), value);
+            episodes.entry(season.clone()).or_default().push((item, picture));
+        }
+    }
     let known: HashSet<&str> = found.shows.iter().chain(&found.movies).chain(&found.collections).map(String::as_str).collect();
     let wanted: Vec<&Item> = items
         .iter()
@@ -380,7 +411,10 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
         complete(shoko, &wanted, &items, &mut facts).await.map_err(shoko_problem)?;
     }
     let library = Library::new(&items);
-    let entries: BTreeMap<&str, Entry> = wanted.iter().filter_map(|item| Some((item.id.as_str(), library.entry(item, &facts)?))).collect();
+    let of_shows =
+        episodes.values().flatten().map(|(item, _)| item).filter(|item| item.show_id.as_deref().is_some_and(|show| known.contains(show)));
+    let entries: BTreeMap<&str, Entry> =
+        wanted.iter().copied().chain(of_shows).filter_map(|item| Some((item.id.as_str(), library.entry(item, &facts)?))).collect();
     let sharing = shared(entries.iter().map(|(id, entry)| (*id, entry)));
 
     // What a picture of an item's own is kept under.
@@ -426,11 +460,13 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
             "library": library_of.get(&item.id).filter(|name| !name.is_empty()),
             "url": client.web_url(&item.id),
             "images": images(value),
-            // The kinds that can be chosen: one the library doesn't fetch would go at the next refresh.
+            // The kinds that can be chosen. One of Shokofin's the library doesn't fetch would go at the next refresh.
             "slots": crate::artwork_change::Slot::ALL
                 .into_iter()
                 .filter(|slot| {
-                    library_named(&item.id).is_none_or(|library| library.fetches(text(value, "Type").unwrap_or_default(), slot.kind()))
+                    let of = text(value, "Type").unwrap_or_default();
+                    let fetched = || library_named(&item.id).is_none_or(|library| library.fetches(of, slot.kind()));
+                    slot.is_of(of) && (!slot.shared() || fetched())
                 })
                 .collect::<Vec<_>>(),
             "entry": entry,
@@ -467,7 +503,20 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
             }
             let mut row = resource(season);
             row["episodes"] = json!(found.season_episodes.get(&season.id).copied().unwrap_or(0));
-            row["otherFranchise"] = json!(!holds.is_empty() && ours.is_empty());
+            let other = !holds.is_empty() && ours.is_empty();
+            row["otherFranchise"] = json!(other);
+            let mut stills = Vec::new();
+            for (item, picture) in episodes.get(&season.id).into_iter().flatten().filter(|_| !other) {
+                let mut row = resource(item);
+                // Why a picture isn't the episode's own. A chosen one is written over it without this.
+                if let (Some(state), Some(shown)) =
+                    (picture_state(*picture), row["images"].pointer_mut("/still/0").and_then(Value::as_object_mut))
+                {
+                    shown.insert("state".into(), json!(state));
+                }
+                stills.push(row);
+            }
+            row["stills"] = json!(stills);
             // Every anime in the season besides the one whose pictures it has: merged into it.
             row["anime"] = json!(ours);
             rows.push(row);

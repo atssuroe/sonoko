@@ -19,16 +19,15 @@
   font-size: 13px;
 }
 
-/* Wide pictures scroll inside their row on a narrow screen, not the page. */
 .pictures {
   --artworkHeight: 180px;
 
   display: flex;
   align-items: flex-start;
-  overflow-x: auto;
+  flex-wrap: wrap;
   margin-top: 14px;
-  padding-bottom: 30px;
-  gap: 16px;
+  padding-bottom: 38px;
+  gap: 38px 16px;
 }
 
 .seasons {
@@ -68,4 +67,21 @@
   margin: 0;
   padding-left: 18px;
   color: var(--inkMuted);
+}
+
+/* An open season takes the whole row, for its episodes. */
+.open {
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+
+  .seasonInfo {
+    flex: 1 1 0;
+  }
+}
+
+.episodes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }

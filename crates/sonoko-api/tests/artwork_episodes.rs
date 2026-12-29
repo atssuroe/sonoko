@@ -1,0 +1,397 @@
+//! Episodes' pictures and the kinds Shokofin doesn't supply: seeing, choosing and filling them in, against a small Shoko,
+//! Jellyfin and TMDB.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use common::api;
+use serde_json::{Value, json};
+use sonoko_api::AppState;
+use sonoko_shoko::{ShokoAuth, ShokoSettings};
+use sonoko_store::{AnimeRow, TitleRow};
+
+const HELD: &str = "00000000-0000-0000-0000-0000000000e2";
+const OTHER: &str = "00000000-0000-0000-0000-0000000000e9";
+const UPLOADED: &str = "00000000-0000-0000-0000-0000000000dd";
+
+#[derive(Default)]
+struct World {
+    /// Jellyfin's pictures: (item, kind).
+    pictures: BTreeMap<(String, String), Vec<u8>>,
+    /// Shoko's preferred backdrop of each episode.
+    preferred: BTreeMap<String, String>,
+    writes: Vec<String>,
+    refuse: bool,
+}
+
+type Shared = Arc<Mutex<World>>;
+
+fn jpeg(name: &str) -> Vec<u8> {
+    [&[0xFF, 0xD8, 0xFF, 0xE0], name.as_bytes()].concat()
+}
+
+fn tag(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `a0` a show, `a01` its season, `e1`.. its episodes, which are Shoko's 1..
+fn item(world: &World, id: &str) -> Value {
+    let picture = |kind: &str| world.pictures.get(&(id.to_string(), kind.to_string()));
+    let tags: serde_json::Map<String, Value> =
+        ["Primary", "Thumb", "Banner"].iter().filter_map(|kind| Some((kind.to_string(), json!(tag(picture(kind)?))))).collect();
+    let mut value = json!({ "Id": id, "Name": format!("Item {id}"), "ImageTags": tags, "BackdropImageTags": [],
+                            "ProviderIds": { "Custom": "shoko://series/101", "Shoko Series": "101", "Shoko Group": "7" } });
+    match id {
+        "a0" => value["Type"] = json!("Series"),
+        "a01" => {
+            value["Type"] = json!("Season");
+            value["SeriesId"] = json!("a0");
+            value["IndexNumber"] = json!(1);
+        }
+        _ => {
+            let number: i64 = id[1..].parse().unwrap();
+            value["Type"] = json!("Episode");
+            value["SeriesId"] = json!("a0");
+            value["SeriesName"] = json!("Item a0");
+            value["SeasonId"] = json!("a01");
+            value["ParentIndexNumber"] = json!(1);
+            value["IndexNumber"] = json!(number);
+            value["LocationType"] = json!("FileSystem");
+            value["ProviderIds"] = json!({ "Shoko Series": "101", "Shoko Episode": number.to_string() });
+            value["SeriesPrimaryImageTag"] = json!(world.pictures.get(&("a0".into(), "Primary".into())).map(|bytes| tag(bytes)));
+            if let Some(bytes) = picture("Primary") {
+                value["PrimaryImageAspectRatio"] = json!(if bytes.ends_with(b"tall") { 0.66 } else { 1.77 });
+                value["ImageBlurHashes"] = json!({ "Primary": { tag(bytes): tag(bytes) } });
+            }
+        }
+    }
+    value
+}
+
+const EPISODES: [&str; 6] = ["e1", "e2", "e3", "e4", "e5", "e6"];
+
+async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+    let mut world = world.lock().unwrap();
+    let path = uri.path().to_string();
+    let query = uri.query().unwrap_or_default().replace("%2C", ",");
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let ok = |value: Value| axum::Json(value).into_response();
+    let picture = |bytes: Vec<u8>| ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response();
+    if method != Method::GET {
+        world.writes.push(format!("{method} {path}"));
+    }
+    if path.starts_with("/api/v3/Image/Management") && world.refuse {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match (method.as_str(), parts.as_slice()) {
+        // ── Shoko ──
+        ("GET", ["api", "v3", "Series", "101"]) => {
+            ok(json!({ "Name": "", "IDs": { "ID": 101, "ParentGroup": 7, "TopLevelGroup": 7, "AniDB": 1 } }))
+        }
+        ("GET", ["api", "v3", "Group", _]) => ok(json!({ "Name": "", "IDs": { "ID": 7, "MainSeries": 101, "TopLevelGroup": 7 } })),
+        ("GET", ["api", "v3", "Series", "101", "Images"]) => {
+            ok(json!({ "Backdrops": [{ "UID": HELD, "Source": "TMDB", "Available": true }] }))
+        }
+        ("GET", ["api", "v3", "Episode", id, "Images"]) => {
+            let uids: Vec<String> = match *id {
+                "1" | "2" => vec![HELD.into(), OTHER.into()],
+                id => world.preferred.get(id).cloned().into_iter().collect(),
+            };
+            let preferred = world.preferred.get(*id);
+            let images = uids.iter().map(|uid| {
+                json!({ "UID": uid, "Source": "TMDB", "ContentType": "image/jpeg", "Available": true, "Preferred": Some(uid) == preferred })
+            });
+            ok(json!({ "Posters": [], "Backdrops": images.collect::<Vec<_>>() }))
+        }
+        ("GET", ["api", "v3", "Episode", id]) => ok(json!({ "IDs": { "ID": 0, "AniDB": 9000 + id.parse::<i64>().unwrap() } })),
+        ("GET", ["api", "v3", "Episode", id, "TMDB", "Episode"]) => match *id {
+            "3" => ok(json!([{ "ID": 440013, "SeasonID": "44001", "ShowID": 4400, "SeasonNumber": 1, "EpisodeNumber": 3 }])),
+            _ => ok(json!([])),
+        },
+        ("GET", ["api", "v3", "Episode", _, "TMDB", "Movie"]) => ok(json!([])),
+        ("GET", ["api", "v3", "TMDB", "Episode", "440013"]) => {
+            assert!(query.contains("alternateOrderingID=default"), "{query}");
+            ok(json!({ "ID": 440013, "SeasonID": "44001", "ShowID": 4400, "SeasonNumber": 1, "EpisodeNumber": 3 }))
+        }
+        ("GET", ["api", "v3", "Image", uid]) => picture(jpeg(if *uid == HELD { "held" } else { "other" })),
+        ("POST", ["api", "v3", "Image", "Management", "Upload"]) => {
+            ok(json!({ "UID": UPLOADED, "Source": "User", "ResourceID": "y", "ContentType": "image/jpeg" }))
+        }
+        (verb, ["api", "v3", "Image", "Management", "CrossReference", "Entity", "Shoko", "Episode", id]) => {
+            if verb == "GET" {
+                assert!(query.contains("imageType=Backdrop"), "an episode's picture is a backdrop in Shoko: {query}");
+                let links = world
+                    .preferred
+                    .get(*id)
+                    .map(|uid| json!({ "ID": 1, "ImageID": uid, "IsEnabled": true, "IsDesired": true, "IsPreferred": true }));
+                let links: Vec<Value> = links.into_iter().collect();
+                return ok(json!({ "Total": links.len(), "List": links }));
+            }
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["ImageType"], "Backdrop");
+            world.preferred.insert(id.to_string(), body["ImageID"].as_str().unwrap().into());
+            ok(json!({}))
+        }
+        // ── The sites ──
+        ("GET", ["sites", "tmdb", rest @ ..]) => match rest.join("/").as_str() {
+            "tv/4400/season/1/episode/3/images" => {
+                ok(json!({ "stills": [{ "file_path": "/stillThree.jpg", "iso_639_1": null, "width": 1920, "height": 1080 }] }))
+            }
+            other => panic!("not expected of TMDB: {other}"),
+        },
+        ("GET", ["sites", "mediux", "seasons", "44001", "assets"]) => {
+            let card =
+                |id: &str| json!([{ "id": id, "extension": "jpg", "width": 1920, "height": 1080, "creator": { "username": "madeup" } }]);
+            ok(json!({ "data": { "posters": [], "episodes": [
+                { "id": 1, "episodeNumber": 2, "titlecards": card("00000000-0000-4000-8000-000000000002") },
+                { "id": 2, "episodeNumber": 3, "titlecards": card("00000000-0000-4000-8000-000000000003") }] } }))
+        }
+        ("GET", ["sites", "images", ..]) => picture(jpeg(parts.last().unwrap())),
+        // ── Jellyfin ──
+        ("GET", ["System", "Info"]) => ok(json!({ "ServerName": "Media", "Version": "12.4.0" })),
+        ("GET", ["Plugins", ..]) => {
+            ok(json!({ "DefaultLibraryStructure": "AniDB_Anime", "Image": { "Default": { "UsePreferred": true } } }))
+        }
+        ("GET", ["ScheduledTasks"]) => ok(json!([{ "Key": "RefreshLibrary", "State": "Idle" }])),
+        ("GET", ["Library", "VirtualFolders"]) => {
+            let options = json!({ "TypeOptions": [{ "MetadataFetchers": ["Shoko"] }] });
+            ok(json!([{ "Name": "Anime", "ItemId": "aaaa", "Locations": ["/config/data/Shokofin/VFS/aaaa"], "LibraryOptions": options }]))
+        }
+        ("GET", ["Items"]) => {
+            let ids: Vec<&str> = match query.split('&').find_map(|part| part.strip_prefix("Ids=")) {
+                Some(ids) => ids.split(',').collect(),
+                None if query.contains("IncludeItemTypes=Episode") => EPISODES.into(),
+                None if query.contains("BoxSet&") => vec![],
+                None => vec!["a0", "a01"],
+            };
+            let found: Vec<Value> = ids.iter().map(|id| item(&world, id)).collect();
+            ok(json!({ "TotalRecordCount": found.len(), "Items": found }))
+        }
+        ("GET", ["Shows", "a0", "Episodes"]) => ok(json!({ "Items": EPISODES.map(|id| item(&world, id)) })),
+        (verb, ["Items", id, "Images", kind, ..]) => {
+            let key = (id.to_string(), kind.to_string());
+            match verb {
+                "GET" => world.pictures.get(&key).cloned().map_or_else(|| StatusCode::NOT_FOUND.into_response(), picture),
+                "DELETE" => {
+                    world.pictures.remove(&key);
+                    StatusCode::NO_CONTENT.into_response()
+                }
+                _ => {
+                    world.pictures.insert(key, base64::engine::general_purpose::STANDARD.decode(&body).unwrap());
+                    StatusCode::NO_CONTENT.into_response()
+                }
+            }
+        }
+        other => panic!("not expected: {other:?}?{query}"),
+    }
+}
+
+struct Set {
+    state: AppState,
+    id: i64,
+    world: Shared,
+}
+
+impl Set {
+    /// Episode 1 has a still, 2 to 4 have nothing, 5 and 6 have the same backdrop.
+    async fn new() -> Self {
+        let mut world = World::default();
+        for (id, name) in [("a0", "show tall"), ("e1", "still one"), ("e5", "backdrop"), ("e6", "backdrop")] {
+            world.pictures.insert((id.into(), "Primary".into()), jpeg(name));
+        }
+        let world: Shared = Arc::new(Mutex::new(world));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let app = axum::Router::new().fallback(answer).with_state(world.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let site = |name: &str| format!("{address}/sites/{name}/").parse().unwrap();
+        let sources = sonoko_api::SourcesState::new(sonoko_artwork::Sites {
+            tmdb: site("tmdb"),
+            tmdb_images: site("images"),
+            fanart: site("fanart"),
+            mediux: site("mediux"),
+            mediux_images: site("images"),
+        });
+        let state = common::state_with(sources).await;
+        let mut tx = state.store.begin().await.unwrap();
+        let row = AnimeRow {
+            aid: 1,
+            kind: "tv_series".into(),
+            main_title: "Anime 1".into(),
+            eps_regular: Some(6),
+            start_date: Some("2011-01-01".into()),
+            end_date: None,
+            restricted: false,
+            description: None,
+            poster_url: None,
+            shoko_series_id: Some(101),
+            titles: vec![TitleRow { kind: "main".into(), lang: "x-jat".into(), title: "Anime 1".into() }],
+        };
+        sonoko_store::upsert_anime(&mut tx, &row).await.unwrap();
+        tx.commit().await.unwrap();
+        let id = api(&state, "POST", "/api/v3/series", Some(json!({ "aid": 1 }))).await.body["id"].as_i64().unwrap();
+        api(&state, "PUT", "/api/v3/settings/jellyfin", Some(json!({ "url": address, "apiKey": "jf-key" }))).await;
+        let settings = ShokoSettings { base_url: address.parse().unwrap(), auth: ShokoAuth::ApiKey("key".into()), device: "sonoko".into() };
+        state.shoko.connect(Some(settings), false).unwrap();
+        Self { state, id, world }
+    }
+
+    async fn call(&self, method: &str, route: &str, body: Option<Value>) -> common::Answer {
+        api(&self.state, method, &format!("/api/v3/{}", route.replace("{id}", &self.id.to_string())), body).await
+    }
+
+    /// Runs the check, and answers its message.
+    async fn check(&self, body: Value) -> String {
+        let mut command = json!({ "name": "CheckMissingArtwork" });
+        body.as_object().unwrap().iter().for_each(|(key, value)| command[key] = value.clone());
+        let id = self.call("POST", "command", Some(command)).await.body["id"].as_i64().unwrap();
+        let done = common::finished_command(&self.state, id).await;
+        done["message"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// The episodes the last check named, and why.
+    async fn lacking(&self) -> Vec<(String, String)> {
+        let report = self.call("GET", "artwork/missing", None).await.body;
+        let text = |value: &Value| value.as_str().unwrap().to_string();
+        report["episodes"].as_array().unwrap().iter().map(|row| (text(&row["id"]), text(&row["state"]))).collect()
+    }
+
+    fn picture(&self, id: &str, kind: &str) -> Option<Vec<u8>> {
+        self.world.lock().unwrap().pictures.get(&(id.to_string(), kind.to_string())).cloned()
+    }
+}
+
+fn pairs(rows: &[(&str, &str)]) -> Vec<(String, String)> {
+    rows.iter().map(|(id, state)| (id.to_string(), state.to_string())).collect()
+}
+
+#[tokio::test]
+async fn the_page_lists_episodes_and_what_their_pictures_are() {
+    let set = Set::new().await;
+    let page = set.call("GET", "series/{id}/artwork", None).await.body;
+    let season = &page["shows"][0]["seasons"][0];
+    assert_eq!(season["episodes"], 6);
+    let stills = season["stills"].as_array().unwrap();
+    let states: Vec<Option<&str>> = stills.iter().map(|row| row["images"]["still"][0]["state"].as_str()).collect();
+    assert_eq!(states, [None, None, None, None, Some("repeated"), Some("repeated")]);
+    assert_eq!(stills[1]["images"], json!({}));
+    assert_eq!(stills[0]["entry"], json!({ "kind": "shokoEpisode", "id": 1 }));
+    assert_eq!((stills[0]["slots"].clone(), stills[0]["number"].as_i64()), (json!(["still"]), Some(1)));
+    // What Shokofin doesn't supply can be chosen all the same.
+    assert_eq!(page["shows"][0]["slots"], json!(["primary", "backdrop", "logo", "thumb", "banner", "art"]));
+    assert_eq!(season["slots"], json!(["primary", "logo", "thumb", "banner"]));
+}
+
+#[tokio::test]
+async fn an_episodes_picture_is_chosen_and_undone() {
+    let set = Set::new().await;
+    let offered = set.call("GET", "series/{id}/artwork/candidates?itemId=e2&slot=still", None).await.body;
+    assert_eq!(offered.as_array().unwrap().len(), 2);
+    let made = set.call("PUT", "series/{id}/artwork/choice", Some(json!({ "itemId": "e2", "slot": "still", "uid": OTHER }))).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    assert_eq!(set.picture("e2", "Primary"), Some(jpeg("other")));
+    assert_eq!(set.world.lock().unwrap().preferred["2"], OTHER);
+    assert!(made.body["images"]["e2"]["still"][0]["url"].as_str().unwrap().starts_with("/MediaCover/jellyfin/e2/Primary/0"));
+    assert_eq!(set.picture("a0", "Primary"), Some(jpeg("show tall")), "nothing else changed");
+    let poster = set.call("PUT", "series/{id}/artwork/choice", Some(json!({ "itemId": "e2", "slot": "primary", "uid": OTHER }))).await;
+    assert_eq!(poster.status, StatusCode::BAD_REQUEST, "an episode has no poster");
+}
+
+#[tokio::test]
+async fn the_sites_offer_pictures_of_that_episode_alone() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "tmdbToken": "token", "mediux": true }))).await;
+    let found = set.call("GET", "series/{id}/artwork/sources?itemId=e3&slot=still", None).await.body;
+    let ids: Vec<Vec<&str>> = found["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|site| site["images"].as_array().unwrap().iter().map(|image| image["id"].as_str().unwrap()).collect())
+        .collect();
+    assert_eq!(ids, [vec!["stillThree.jpg"], vec![], vec!["00000000-0000-4000-8000-000000000003"]], "{found}");
+}
+
+#[tokio::test]
+async fn a_thumb_is_kept_by_sonoko_and_can_be_taken_off() {
+    let set = Set::new().await;
+    let made = set.call("PUT", "series/{id}/artwork/choice", Some(json!({ "itemId": "a0", "slot": "thumb", "uid": HELD }))).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    assert_eq!(set.picture("a0", "Thumb"), Some(jpeg("held")));
+    assert_eq!(set.picture("a01", "Thumb"), None, "each has its own");
+    assert_eq!(made.body["own"]["a0"]["thumb"]["state"], "kept");
+    assert!(set.world.lock().unwrap().writes.iter().all(|write| !write.contains("CrossReference")), "Shoko isn't told");
+    let off = set.call("DELETE", "series/{id}/artwork/choice?itemId=a0&slot=thumb", None).await;
+    assert_eq!(off.status, StatusCode::OK, "{}", off.body);
+    assert_eq!(set.picture("a0", "Thumb"), None);
+}
+
+#[tokio::test]
+async fn the_check_only_reports_until_told_to_fill() {
+    let set = Set::new().await;
+    assert_eq!(set.check(json!({})).await, "5 of 6 episodes have no picture of their own");
+    let all = pairs(&[("e2", "none"), ("e3", "none"), ("e4", "none"), ("e5", "repeated"), ("e6", "repeated")]);
+    assert_eq!(set.lacking().await, all);
+    assert_eq!(set.world.lock().unwrap().writes, Vec::<String>::new());
+    let report = set.call("GET", "artwork/missing", None).await.body;
+    assert_eq!(report["episodes"][0]["seriesId"], set.id);
+    assert_eq!(report["items"][0]["missing"], json!(["backdrop", "logo", "thumb", "banner"]));
+    assert_eq!(report["items"][1]["missing"], json!(["primary"]), "the season");
+
+    // Without TMDB, what Shoko has.
+    assert_eq!(set.check(json!({ "fill": true })).await, "Gave 1 episodes a picture. 4 of 6 episodes have no picture of their own");
+    assert_eq!(set.picture("e2", "Primary"), Some(jpeg("held")));
+    assert!(!set.world.lock().unwrap().preferred.contains_key("2"), "Shoko had it already");
+
+    // With it, TMDB's, which Shoko is given.
+    set.call("PUT", "settings/artwork", Some(json!({ "tmdbToken": "token" }))).await;
+    assert_eq!(
+        set.check(json!({ "fill": true, "seriesId": set.id })).await,
+        "Gave 1 episodes a picture. 3 of 6 episodes have no picture of their own"
+    );
+    assert_eq!(set.picture("e3", "Primary"), Some(jpeg("stillThree.jpg")));
+    assert_eq!(set.world.lock().unwrap().preferred["3"], UPLOADED);
+    assert_eq!(set.picture("e1", "Primary"), Some(jpeg("still one")), "one with a still is left alone");
+    assert_eq!(set.lacking().await, pairs(&[("e4", "none"), ("e5", "repeated"), ("e6", "repeated")]));
+    let report = set.call("GET", "artwork/missing", None).await.body;
+    assert_eq!(report["episodes"][0]["tried"], true);
+
+    // Another franchise's episodes are left.
+    let writes = set.world.lock().unwrap().writes.len();
+    set.world.lock().unwrap().pictures.remove(&("e2".into(), "Primary".into()));
+    set.check(json!({ "fill": true, "seriesId": set.id + 1 })).await;
+    assert_eq!(set.world.lock().unwrap().writes.len(), writes);
+}
+
+#[tokio::test]
+async fn a_picture_chosen_for_two_episodes_is_left_alone() {
+    let set = Set::new().await;
+    {
+        let mut world = set.world.lock().unwrap();
+        for id in ["5", "6"] {
+            world.preferred.insert(id.into(), HELD.into());
+            world.pictures.insert((format!("e{id}"), "Primary".into()), jpeg("held"));
+        }
+    }
+    set.check(json!({ "fill": true })).await;
+    let lacking: Vec<String> = set.lacking().await.into_iter().map(|(id, _)| id).collect();
+    assert_eq!(lacking, ["e3", "e4"], "Shoko's own choice for them is no mistake");
+}
+
+#[tokio::test]
+async fn a_key_that_isnt_an_administrators_stops_the_filling_and_says_so() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "tmdbToken": "token" }))).await;
+    set.world.lock().unwrap().refuse = true;
+    let said = set.check(json!({ "fill": true })).await;
+    let report = set.call("GET", "artwork/missing", None).await.body;
+    assert!(report["problem"].as_str().unwrap().contains("administrator"), "{said} {report}");
+    assert_eq!(report["filled"], 1);
+    assert_eq!(set.picture("e3", "Primary"), None);
+}

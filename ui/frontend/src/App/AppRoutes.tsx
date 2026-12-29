@@ -3,6 +3,7 @@ import { Navigate, Route } from 'react-router-dom';
 import Blocklist from 'Activity/Blocklist/Blocklist';
 import Duplicates from 'Activity/Duplicates/Duplicates';
 import History from 'Activity/History/History';
+import MissingArtwork from 'Activity/MissingArtwork/MissingArtwork';
 import Queue from 'Activity/Queue/Queue';
 import WrongAudio from 'Activity/WrongAudio/WrongAudio';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
@@ -68,7 +69,7 @@ export function appRouteElements() {
       <Route path="/calendar" element={<CalendarPage />} />
 
       {/*
-        Activity (M4). Duplicates and Wrong Audio are Sonoko's own pages.
+        Activity (M4). Duplicates, Wrong Audio and Missing Artwork are Sonoko's own pages.
       */}
 
       <Route path="/activity/queue" element={<Queue />} />
@@ -80,6 +81,8 @@ export function appRouteElements() {
       <Route path="/activity/duplicates" element={<Duplicates />} />
 
       <Route path="/activity/wrongaudio" element={<WrongAudio />} />
+
+      <Route path="/activity/artwork" element={<MissingArtwork />} />
 
       {/*
         Settings
