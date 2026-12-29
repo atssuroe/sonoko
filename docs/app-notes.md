@@ -665,5 +665,22 @@ Differences from the design:
 - Banners are not offered: Shokofin doesn't list them as supported.
 - A page read stays good for the choices made on it for 15 minutes. Reading one takes every item of the libraries.
 
+A picture of an item's own (`artwork_keep.rs`, phase 3) is a row of the same table with `own` set and its bytes in
+`data`. Differences from the design:
+
+- Its key is what the item is chiefly about, whatever the library's structure: `show:anidb:{aid}`, also `season:`,
+  `specials:`, `movie:` and `collection:`, not the franchise's anchor. A show whose leading anime changed is still found,
+  by the anime it holds, when the picture was chosen for (or has since been on) a show of several (`wide`). A poster
+  chosen for a sequel's own show stays off the show it joins, and returns if they part.
+- A change belongs to the franchise holding its anime now (`aid`), so joining franchises, which deletes one, loses nothing.
+- One job, `CheckArtwork`, every five minutes: it does something when Jellyfin's last scan ended after the last check, or
+  an hour has passed. There is no nightly run, no step after a group sync (the scan that follows does it) and no lane of
+  its own: pictures go one at a time. It never runs during a scan.
+- `artwork_put` has the image tag Jellyfin gave each picture. Another tag is a loss, the second within a day is left, and
+  tried again a day after the first.
+- Where Shokofin ignores the preferred image, choices are not made the item's own by themselves: the window offers it.
+- An uploaded picture of an item's own doesn't go to Shoko, so it needs no administrator's key.
+- Thumb, clear art and disc can't be chosen yet, nor art for anime Jellyfin doesn't have.
+
 Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.

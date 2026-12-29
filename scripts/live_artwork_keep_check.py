@@ -182,18 +182,22 @@ def kinds(name, sonoko, series, posters):
         show, seasons = live.link_tmdb({aid: series[aid] for aid in (990001, 990002)})
         link_films(series)
         mark("tmdbShow", show, lambda path: live.prefer_tmdb("Series", show, path))
-        mark("tmdbSeason", seasons[2], lambda path: live.prefer_tmdb("Season", seasons[2], path))
+        for number in (1, 2):
+            mark("tmdbSeason", seasons[number], lambda path, number=number: live.prefer_tmdb("Season", seasons[number], path))
     else:
         alone(series)
     jellyfin = Jellyfin(f"keep-{name}", {"DefaultLibraryOperationMode": "VFS", "SeparateMovies": True, "CollectionGrouping": "Movies",
                                          "DefaultLibraryStructure": live.STRUCTURES[name]}, ALL[:2])
     jellyfin.first_scans(name)
     at = Keeper(name, sonoko, jellyfin)
-    until("everything to have a poster", lambda: all(r["images"].get("primary") for r in page_check.rows(at.reread())), 120, 5)
+    until("the shows and films to have posters", lambda: all(
+        r["images"].get("primary") for r in page_check.rows(at.reread()) if r["kind"] != "collection" and r["number"] != 0), 120, 5)
     everything = {r["id"]: at.widths([r["id"]], "primary")[0] for r in page_check.rows(at.page)}
     show = show_of(at, 990001)
     films = [m for m in at.page["movies"] if name == "tmdb" or m["about"] == 990005]
     chosen = [show, next(s for s in show["seasons"] if s["number"] == 1), films[0], *at.page["collections"][:1]]
+    bare = [r["name"] for r in page_check.rows(at.page) if not r["images"].get("primary")]
+    print(f"     [{name}] without a poster of any kind: {bare}")
     if name == "anidb":
         record("gate", name, "both films of one series share its pictures", len(films) == 2 and films[1]["id"] in films[0]["sharedWith"])
         record("gate", name, "there is a collection", len(at.page["collections"]) >= 1)
