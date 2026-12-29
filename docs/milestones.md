@@ -548,6 +548,18 @@ settings that ignore choices (`artwork_keep.rs`, migration 0025).
 regrouping makes Jellyfin build a new show. What was not covered is in `docs/artwork.md` under "What phase 3 showed".
 Next is phase 4: TMDB, fanart.tv and MediUX.
 
+## Artwork phase 4: sources
+
+**Scope**: pictures from TMDB, fanart.tv and MediUX in the picture window (`sonoko-artwork`, `artwork_sources.rs`), the
+TMDB season an anime is (`match_season`, migration 0026) and setting it by hand, Settings > General > Artwork.
+
+**Gate**: candidates from all four sources for one matched anime; an uncertain match is never used automatically.
+
+**Partly passed**: Shoko and MediUX on real software (the `artwork` workflow's `sources` job,
+`scripts/live_artwork_sources_check.py`). TMDB and fanart.tv need keys and were only tested on made-up answers; run
+Settings > General > Artwork > Test with real ones to finish it. See `docs/artwork.md`, "What phase 4 showed". Next is
+phase 5: sets and rules.
+
 ## Release (v0.1.0)
 
 **Scope**

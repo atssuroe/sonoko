@@ -7,13 +7,16 @@
 }
 
 .season {
+  display: flex;
+  flex-direction: column;
   margin-bottom: 16px;
+  gap: 12px;
 }
 
 .seasonLabel {
   display: block;
-  margin-bottom: 12px;
   max-width: 420px;
+  width: 100%;
 
   > span {
     display: block;

@@ -147,7 +147,7 @@ MediUX’s own app, [AURA](https://github.com/mediux-team/AURA), is the best ref
 | Changed sets | `/feeds/media-sets`, one page per UTC day, 14 days kept |
 | Image addresses | `/config` |
 
-Send `If-None-Match`, obey `Retry-After`, and identify as Sonoko. Do not reuse AURA’s sign-in client ID. Ask MediUX before releasing this, because its terms for other apps were not checked.
+Send `If-None-Match`, obey `Retry-After`, and identify as Sonoko. Do not reuse AURA’s sign-in client ID. MediUX’s [API documentation](https://docs.mediux.io/api/) says reading public artwork needs no account, key or token.
 
 ### fanart.tv and TMDB
 
@@ -311,7 +311,7 @@ Elsewhere in Sonoko:
 
 ## Build plan
 
-Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day, and phases 2 and 3 on December 29.
+Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day, and phases 2 and 3 on December 29. Phase 4 followed the same day, with its gate partly passed.
 
 | Phase | Build | Gate |
 | --- | --- | --- |
@@ -380,6 +380,21 @@ An item can have a picture of its own, and Sonoko puts it back when Jellyfin los
 Also covered: seasons, collections, and one film of a two-film series, in AniDB Anime and TheMovieDb structures.
 
 **Not tested yet:** Lax mode, backdrops and logos of an item’s own (only the posters, live), a large library, and two real losses more than a day apart. Thumb, clear art and disc can’t be chosen yet.
+
+### What phase 4 showed
+
+The picture window offers pictures from Shoko, MediUX, TMDB and fanart.tv, and says which TMDB season it took the anime for. On December 29, 2026 a poster from the real MediUX went through Shoko to Jellyfin and stayed after a scan and after “Replace existing images”.
+
+**The gate is only partly passed.** It asks for all four sources, and TMDB and fanart.tv need keys the tests don’t have. Both were tested against made-up answers only.
+
+| Finding | What Sonoko does |
+| --- | --- |
+| MediUX documents reading as open to anyone, without a key or account | Turns it on with one checkbox, names itself, and waits when asked to |
+| MediUX’s IDs are TMDB’s: shows, seasons and films were all found by them | Asks by the IDs Shoko has |
+| Two anime linked to seasons 1 and 2 of one TMDB show were each matched to theirs, at 100% | Offers that season’s posters first |
+| Under 60% agreement the season is uncertain (tested with made-up links) | Warns, and lets you pick the season. Nothing is ever chosen by itself. |
+
+**Not done or tested:** real answers from TMDB and fanart.tv, MediUX backdrops and logos, collections, and picking a season on a real Shoko. TMDB’s terms ask for its logo beside the notice on System > Status, which still has to be added before a public release.
 
 ### Test matrix
 

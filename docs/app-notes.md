@@ -682,5 +682,21 @@ A picture of an item's own (`artwork_keep.rs`, phase 3) is a row of the same tab
 - An uploaded picture of an item's own doesn't go to Shoko, so it needs no administrator's key.
 - Thumb, clear art and disc can't be chosen yet, nor art for anime Jellyfin doesn't have.
 
+Other sites (`sonoko-artwork`, `artwork_sources.rs`, phase 4). Differences from the design:
+
+- MediUX documents its API as open for reading (<https://docs.mediux.io/api/>), so nothing had to be asked for. Sonoko
+  names itself, sends `If-None-Match`, asks one thing at a time and keeps to `Retry-After`. Its IDs are TMDB's: AURA
+  passes them as they are.
+- fanart.tv needs a project key, and Sonoko has none of its own: each user gives theirs.
+- Candidates come from two routes, `/artwork/candidates` (Shoko) and `/artwork/sources` (the others, side by side), so a
+  slow site holds nothing up. Answers are kept six hours in memory.
+- A chosen picture is uploaded to Shoko and its bytes are kept in the database like an upload's, rather than downloaded
+  again: a site may drop it.
+- A season set by hand is one of the show Shoko links the anime to (`anime_tmdb_season`). A wrong show is put right in
+  Shoko. Setting it is dropped when Shoko links another show.
+- A picture is only fetched if the site offers it for that item when it is chosen; the browser never sends an address.
+- Not made: sorting by language or size, stills and title cards, banners, and the approved TMDB logo its terms ask for
+  beside the notice on System > Status.
+
 Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.

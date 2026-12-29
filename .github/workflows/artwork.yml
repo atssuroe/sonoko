@@ -5,7 +5,7 @@ name: artwork
 
 on:
   push:
-    paths: ["scripts/live-shoko.sh", "scripts/live_artwork*.py", "crates/sonoko-jellyfin/**", "crates/sonoko-api/src/artwork*.rs", "crates/sonoko-decision/src/artwork.rs", "fixtures/shoko-live/**", ".github/workflows/artwork.yml"]
+    paths: ["scripts/live-shoko.sh", "scripts/live_artwork*.py", "crates/sonoko-jellyfin/**", "crates/sonoko-artwork/**", "crates/sonoko-api/src/artwork*.rs", "crates/sonoko-decision/src/artwork.rs", "fixtures/shoko-live/**", ".github/workflows/artwork.yml"]
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
