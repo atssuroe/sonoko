@@ -648,5 +648,22 @@ groups by the series on their episodes (merged anime). Which "Use preferred" set
 show of one season looks the same in the AniDB Anime and Shoko Group structures, and each anime can override the
 library's. When the two settings differ the answer is `unsure`.
 
-Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}`, with the same sign-in check as
+Choosing a picture (`artwork_change.rs`, phase 2) goes through Shoko's image links
+(`Image/Management/CrossReference`), which work alike for Shoko's and TMDB's entries, instead of the per-series
+`Default` routes the design names: a link also says how the image stood before, so undo leaves no trace of an upload.
+Differences from the design:
+
+- One table, `artwork_change`, instead of `artwork_choice` and `artwork_applied`: the newest change of a slot that isn't
+  undone *is* the choice. Uploads' bytes are in it, so backups carry them. The Jellyfin pictures a change replaced are
+  files in the config folder's `artwork/`, by hash; they aren't in backups. Changes that no longer stand go after 180
+  days with the history, and the files only they named go with them.
+- Undo is on the Artwork page (`POST /api/v3/artwork/changes/{id}/undo`), and History only shows the events. It refuses
+  when a newer choice stands, or when Shoko's preferred image was changed by something else.
+- A choice goes only to items whose library fetches that kind of image. Jellyfin's default for seasons is no backdrop;
+  one set there is dropped at the next refresh.
+- A new backdrop takes the first one's place: Jellyfin adds it last, then it is swapped with the first, which goes.
+- Banners are not offered: Shokofin doesn't list them as supported.
+- A page read stays good for the choices made on it for 15 minutes. Reading one takes every item of the libraries.
+
+Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.

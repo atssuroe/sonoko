@@ -523,7 +523,18 @@ and pictures), the rules for which entry supplies each picture (`sonoko_decision
 **Passed** in eleven Shokofin setups on real software (the `artwork` workflow's `page` jobs,
 `scripts/live_artwork_page_check.py`): every entry gets a poster of its own width, so the width Jellyfin reports tells
 where a picture came from, whatever Sonoko says. `crates/sonoko-api/tests/artwork.rs` checks that only reads are sent.
-What was not covered is in `docs/artwork.md` under "What phase 1 showed". Next is phase 2: picking pictures.
+What was not covered is in `docs/artwork.md` under "What phase 1 showed".
+
+## Artwork phase 2: pick
+
+**Scope**: choosing a poster, backdrop or logo on the Artwork page, from Shoko's images or an upload; setting it in Shoko
+and on every Jellyfin item that shares it; undo; history (`artwork_change.rs`, migration 0024).
+
+**Gate**: a season poster changes, survives a refresh, and undo restores the old one.
+
+**Passed** in Shokofin's three structures on real software (the `artwork` workflow's `pick` jobs,
+`scripts/live_artwork_pick_check.py`), for posters, backdrops and logos. What was not covered is in `docs/artwork.md`
+under "What phase 2 showed". Next is phase 3: overrides, and checks after scans.
 
 ## Release (v0.1.0)
 

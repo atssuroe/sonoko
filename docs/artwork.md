@@ -311,7 +311,7 @@ Elsewhere in Sonoko:
 
 ## Build plan
 
-Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day.
+Each phase is one Sonoko milestone with a gate. Phase 0 passed on December 28, 2026, on real Shoko 6.0.1, Jellyfin 12.4 and Shokofin 6.1.1. Phase 1 passed the same day, and phase 2 on December 29.
 
 | Phase | Build | Gate |
 | --- | --- | --- |
@@ -353,6 +353,18 @@ The Artwork page names the right entry for every picture in eleven setups, check
 
 **Not tested yet:** Strict and Lax modes with the other two structures, alternate episodes (unit tests only), a large library, and logos, banners and episode stills.
 
+### What phase 2 showed
+
+Posters, backdrops and logos chosen in Sonoko show at once in Jellyfin, stay after a scan and after “Replace existing images”, and undo brings back what was there. This passed on December 29, 2026 in all three structures, with one anime in two libraries.
+
+| Finding | What Sonoko does |
+| --- | --- |
+| Jellyfin keeps no backdrops for seasons unless its library says so. One set there vanished at the next refresh. | Offers and sets only the kinds each library keeps |
+| With nothing preferred before, an uploaded picture left in Shoko could still be picked by Shokofin after undo | Undo also removes the upload from the entry |
+| Shoko answers 403 to a key that isn’t an administrator’s | Says so, and names Settings: Shoko |
+
+**Not tested yet:** collections, Strict and Lax modes, a large library, and pictures Shoko has yet to download. Episode stills and banners can’t be chosen yet, nor a separate poster for each film of one Shoko series.
+
 ### Test matrix
 
 Phase 1 and later run against a small made-up library in each of these setups:
@@ -381,11 +393,8 @@ Not every combination is worth running. Cover each line at least once, and all t
 ### Decided
 
 - A show and its first season start with the same poster. A different picture for either is an override.
+- Choosing art for an anime changes it in every library showing that anime, because they share the Shoko entry.
 - Sonoko’s Shoko key must belong to a Shoko **administrator**. Say so wherever a user would look: beside the key on Settings: Shoko, at the top of Settings: Artwork, in the install guide, and in the artwork guide. If Shoko answers 401 or 403 when setting an image, the Artwork page names this as the reason.
-
-### Questions for you
-
-- [ ] Should choosing art for one library also change it in other libraries showing the same anime? This design says yes, because they share the Shoko entry.
 
 ## Sources
 
