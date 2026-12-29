@@ -712,5 +712,16 @@ Episodes' pictures and missing artwork (`artwork_missing.rs`):
 - TMDB has no thumbs, so its backdrops with a language (a title on them) are offered for one. MediUX has title cards only
   in a season's answer.
 
+Whole MediUX sets (`artwork_sets.rs`, migration 0027):
+
+- The list of sets comes from the pictures MediUX lists for each title, as each names its set; `/{title}/{id}/sets` only
+  adds names and downloads. A set itself is asked for when it is opened.
+- `plan` puts one picture on each Shoko entry: a season's before its show's. An item that would then show another's gets a
+  picture of its own (`own`). A show that is one anime, and a later season on TMDB, takes that season's poster.
+- The page sends only what was ticked. The `ApplyArtworkSet` job works the plan out again, and stops when the first
+  picture is refused, or when MediUX asks for a pause.
+- A set's changes share a `batch_id`. Those Shoko keeps have no `data`, unlike a single upload: a season's title cards
+  would fill the database. `UndoArtworkSet` undoes the ones still standing, newest first.
+
 Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.
