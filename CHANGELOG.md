@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-29
+
 ### Added
 
 - **Episode pictures on the Artwork page.** Show Episodes, under a season, lists each episode with the picture Jellyfin
