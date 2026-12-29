@@ -51,6 +51,10 @@ function warningText({ kind, detail }: ArtworkWarning) {
       return translate('ArtworkWarningNoLibrary');
     case 'noShoko':
       return translate('ArtworkWarningNoShoko');
+    case 'savesArtwork':
+      return translate('ArtworkWarningSavesArtwork', {
+        libraries: [detail].flat().join(', '),
+      });
     default:
       return translate('ArtworkWarningPreferredOff', {
         settings: [detail]
@@ -206,14 +210,14 @@ function ArtworkContent({
     return found;
   }, [shows, movies, collections, artwork.libraries]);
 
-  const slotsOf = useMemo(
+  const items = useMemo(
     () =>
       new Map(
         [
           ...shows.flatMap((show) => [show, ...show.seasons]),
           ...movies,
           ...collections,
-        ].map(({ id, slots }) => [id, slots])
+        ].map((item) => [item.id, item])
       ),
     [shows, movies, collections]
   );
@@ -321,7 +325,7 @@ function ArtworkContent({
         <ArtworkChooserModal
           seriesId={seriesId}
           item={picking.item}
-          slotsOf={slotsOf}
+          items={items}
           initialSlot={picking.slot}
           names={names}
           onDone={handleDone}

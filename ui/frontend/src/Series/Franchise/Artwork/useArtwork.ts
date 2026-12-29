@@ -22,6 +22,12 @@ export interface ArtworkEntry {
   id: number | string;
 }
 
+/** A picture of an item's own: there, lost until the next check, or lost twice in a day and left. */
+export interface ArtworkOwn {
+  change: number;
+  state: 'kept' | 'lost' | 'left';
+}
+
 export interface ArtworkItem {
   id: string;
   kind: 'show' | 'season' | 'movie' | 'collection';
@@ -36,6 +42,11 @@ export interface ArtworkItem {
   aid: number | null;
   sharedWith: string[];
   preferred: 'on' | 'off' | 'unsure';
+  own: Partial<Record<ArtworkSlot, ArtworkOwn>>;
+  /** What it is about, which a picture of its own is kept under. Items with the same share it. */
+  place: { kind: string; main: string | null };
+  /** Files beside the videos that Jellyfin uses before any chosen picture. */
+  inTheWay: Partial<Record<ArtworkSlot, string>> | null;
 }
 
 export interface ArtworkSeason extends ArtworkItem {
@@ -53,7 +64,13 @@ export interface ArtworkMovie extends ArtworkItem {
 }
 
 export interface ArtworkWarning {
-  kind: 'oldJellyfin' | 'noSettings' | 'noLibrary' | 'noShoko' | 'preferredOff';
+  kind:
+    | 'oldJellyfin'
+    | 'noSettings'
+    | 'noLibrary'
+    | 'noShoko'
+    | 'preferredOff'
+    | 'savesArtwork';
   detail: string | string[] | null;
 }
 
@@ -73,6 +90,7 @@ export interface ArtworkChange {
   items: { id: string; name: string | null; kind: string }[];
   state: 'pending' | 'applied' | 'undone';
   canUndo: boolean;
+  own: boolean;
 }
 
 export interface Artwork {

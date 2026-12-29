@@ -10,6 +10,7 @@ mod activity;
 mod app;
 mod artwork;
 mod artwork_change;
+mod artwork_keep;
 pub mod auth;
 mod calendar;
 mod catchup;
@@ -207,7 +208,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/series/{id}/jellyfin", get(jellyfin::franchise_view))
         .route("/api/v3/series/{id}/artwork", get(artwork::franchise))
         .route("/api/v3/series/{id}/artwork/candidates", get(artwork_change::candidates))
-        .route("/api/v3/series/{id}/artwork/choice", put(artwork_change::choose))
+        .route("/api/v3/series/{id}/artwork/choice", put(artwork_change::choose).delete(artwork_keep::share))
         .route(
             "/api/v3/series/{id}/artwork/upload",
             // Room for the form around the largest picture.

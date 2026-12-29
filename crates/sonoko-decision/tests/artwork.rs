@@ -1,6 +1,8 @@
 //! Which entry supplies each picture, in every Shokofin setup of `docs/artwork.md`'s test matrix.
 
-use sonoko_decision::artwork::{Entry, Facts, ImageSettings, Item, ItemKind, Label, Library, Preferred, shared};
+use sonoko_decision::artwork::{
+    Entry, Facts, ImageSettings, Item, ItemKind, Keep, Keys, Label, Library, Place, Preferred, keep, own_targets, shared,
+};
 
 fn item(id: &str, kind: ItemKind, label: &str, series: Option<i64>) -> Item {
     Item { id: id.into(), kind, number: None, show_id: None, label: Label::parse(label), series, group: None }
@@ -183,4 +185,81 @@ fn use_preferred_is_read_from_the_setting_that_applies() {
     assert_eq!(settings(true, &[("ShokoSeason", false)]).preferred(&["ShokoSeason"]), (Preferred::Off, vec!["ShokoSeason".into()]));
     assert_eq!(settings(true, &[("ShokoSeason", false)]).preferred(&both), (Preferred::Unsure, vec!["ShokoSeason".into()]));
     assert_eq!(settings(false, &[("TmdbShow", true)]).preferred(&["TmdbShow"]), (Preferred::On, vec![]));
+}
+
+/// Which items get which picture of their own, for Shoko series 1 to 9 that are anime 11 to 19.
+fn own<'a>(items: &[Item], targets: &[&'a str]) -> Vec<(String, &'a str)> {
+    let library = Library::new(items);
+    let keys = Keys {
+        anime: (1..10).map(|id| (id, id + 10)).collect(),
+        episodes: [(100, 1100), (101, 1101)].into(),
+        group_anime: [(7, vec![11, 12])].into(),
+    };
+    let facts = Facts { group_main: [(7, 1)].into(), ..Default::default() };
+    let places: Vec<(&str, Place)> = items.iter().map(|item| (item.id.as_str(), library.place(item, &facts, &keys))).collect();
+    let places: Vec<(&str, &Place)> = places.iter().map(|(id, place)| (*id, place)).collect();
+    own_targets(&places, targets).into_iter().map(|(id, target)| (id.to_string(), target)).collect()
+}
+
+#[test]
+fn an_own_picture_finds_its_item_after_a_regrouping() {
+    let target = ["show:anidb:11"];
+    let apart = [show("a", "1", 1), season("a1", "a", 1, "1", 1), show("b", "2", 2), season("b1", "b", 1, "2", 2)];
+    assert_eq!(own(&apart, &target), [("a".into(), "show:anidb:11")], "the show, not its season");
+    // Grouped, with anime 1 first and then with a predecessor before it.
+    let together = [show("c", "1", 1), season("c1", "c", 1, "1", 1), season("c2", "c", 2, "2", 2)];
+    assert_eq!(own(&together, &target), [("c".into(), "show:anidb:11")]);
+    let after = [show("d", "3", 3), season("d1", "d", 1, "3", 3), season("d2", "d", 2, "1", 1)];
+    assert_eq!(own(&after, &target), [("d".into(), "show:anidb:11")]);
+    // The show's own comes before one kept for an anime it only holds.
+    let both = ["show:anidb:11", "show:anidb:13"];
+    assert_eq!(own(&after, &both), [("d".into(), "show:anidb:13")]);
+    // Another library still has the anime as a show of its own: only that one.
+    let mixed: Vec<Item> = apart.into_iter().chain(after).collect();
+    assert_eq!(own(&mixed, &target), [("a".into(), "show:anidb:11")]);
+}
+
+#[test]
+fn an_own_picture_can_be_any_items() {
+    let items = [
+        show("s", "1", 1),
+        season("s1", "s", 1, "1", 1),
+        specials("s0", "s"),
+        show("t", "t6770", 4),
+        season("t1", "t", 1, "t6770", 4),
+        item("m1", ItemKind::Movie, "100", Some(5)),
+        item("m2", ItemKind::Movie, "101", Some(5)),
+        item("m3", ItemKind::Movie, "T5", Some(6)),
+        group_collection("c", 7),
+    ];
+    let targets = [
+        "season:anidb:11",
+        "specials:anidb:11",
+        "show:anidb:14",
+        "season:tmdb:season:6770",
+        "movie:anidb-ep:1101",
+        "movie:tmdb:movie:5",
+        "collection:anidb:12",
+    ];
+    let found = own(&items, &targets);
+    let expected = [
+        ("c", "collection:anidb:12"),
+        ("m2", "movie:anidb-ep:1101"),
+        ("m3", "movie:tmdb:movie:5"),
+        ("s0", "specials:anidb:11"),
+        ("s1", "season:anidb:11"),
+        ("t", "show:anidb:14"),
+        ("t1", "season:tmdb:season:6770"),
+    ];
+    assert_eq!(found, expected.map(|(id, target)| (id.to_string(), target)), "one film of a series apart from the other");
+}
+
+#[test]
+fn a_picture_lost_twice_in_a_day_is_left() {
+    assert_eq!(keep(None, Some("x")), Keep::Put);
+    assert_eq!(keep(Some((Some("x"), true)), Some("x")), Keep::Fine);
+    assert_eq!(keep(Some((Some("x"), false)), Some("y")), Keep::PutBack);
+    assert_eq!(keep(Some((Some("x"), false)), None), Keep::PutBack);
+    assert_eq!(keep(Some((Some("x"), true)), Some("y")), Keep::Leave);
+    assert_eq!(keep(Some((None, false)), None), Keep::PutBack, "a tag never read proves nothing");
 }

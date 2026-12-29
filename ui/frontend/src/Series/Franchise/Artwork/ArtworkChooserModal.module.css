@@ -6,6 +6,10 @@
   gap: 8px;
 }
 
+.share {
+  margin-left: 12px;
+}
+
 .compare {
   display: flex;
   margin: 16px 0;

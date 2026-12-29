@@ -24,7 +24,7 @@ use sonoko_shoko::{ShokoClient, ShokoError};
 use sonoko_store::ArtworkChange;
 
 use crate::artwork::{self, jellyfin_problem};
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, artwork_keep};
 
 /// The largest upload taken.
 pub const MAX_UPLOAD: usize = 20 * 1024 * 1024;
@@ -34,11 +34,15 @@ const PAGE_FOR: Duration = Duration::from_secs(15 * 60);
 const CHANGES_SHOWN: i64 = 20;
 const NOT_ADMIN: &str = "Shoko refused to set the image. The Shoko API key in Settings > Shoko must be an administrator's";
 
+/// When the pictures were last checked, and the end of Jellyfin's last scan then.
+type Checked = Option<(Instant, Option<String>)>;
+
 /// The pages as last read, and the lock choices are made under: one at a time, as each reads what it then changes.
 #[derive(Clone, Default)]
 pub struct ArtworkState {
     pages: Arc<Mutex<HashMap<i64, (Instant, Value)>>>,
-    changing: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) changing: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) checked: Arc<Mutex<Checked>>,
 }
 
 impl ArtworkState {
@@ -54,11 +58,13 @@ impl ArtworkState {
     }
 }
 
-async fn page(state: &AppState, franchise_id: i64) -> Result<Value, ApiError> {
-    match state.artwork.kept(franchise_id) {
-        Some(page) => Ok(page),
-        None => artwork::read(state, franchise_id).await,
-    }
+pub(crate) async fn page(state: &AppState, franchise_id: i64) -> Result<Value, ApiError> {
+    let mut page = match state.artwork.kept(franchise_id) {
+        Some(page) => page,
+        None => artwork::read(state, franchise_id).await?,
+    };
+    artwork_keep::mark(state, &mut page).await?;
+    Ok(page)
 }
 
 /// A kind of picture that can be chosen. The three Shokofin offers Jellyfin.
@@ -82,11 +88,19 @@ impl Slot {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Primary => "primary",
             Self::Backdrop => "backdrop",
             Self::Logo => "logo",
+        }
+    }
+
+    /// Its name for people.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Primary => "poster",
+            slot => slot.name(),
         }
     }
 
@@ -98,13 +112,13 @@ impl Slot {
         }
     }
 
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|slot| slot.name() == name)
     }
 }
 
 /// Every item on a page.
-fn rows(page: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn rows(page: &Value) -> impl Iterator<Item = &Value> {
     let list = |name: &str| page[name].as_array().into_iter().flatten();
     list("shows")
         .flat_map(|show| std::iter::once(show).chain(show["seasons"].as_array().into_iter().flatten()))
@@ -113,7 +127,7 @@ fn rows(page: &Value) -> impl Iterator<Item = &Value> {
 }
 
 /// An entry as the page writes it, in Shoko's terms.
-fn entity(kind: &str, id: &str) -> Option<ImageEntity> {
+pub(crate) fn entity(kind: &str, id: &str) -> Option<ImageEntity> {
     let (source, kind) = match kind {
         "shokoSeries" => ("Shoko", "Series"),
         "shokoEpisode" => ("Shoko", "Episode"),
@@ -126,12 +140,15 @@ fn entity(kind: &str, id: &str) -> Option<ImageEntity> {
     Some(ImageEntity { source, kind, id: id.to_string() })
 }
 
-/// What a choice for an item is about: the entry, and every item that has its pictures from it.
-struct Subject {
-    kind: String,
-    id: String,
+/// What a choice for an item is about: the entry, and every item that has its pictures from it and not one of its own.
+pub(crate) struct Subject {
+    pub(crate) kind: String,
+    pub(crate) id: String,
     entity: ImageEntity,
     items: Vec<Value>,
+    /// The item itself, and everything on the page that keeps this kind of picture.
+    pub(crate) row: Value,
+    pub(crate) places: Vec<Value>,
 }
 
 /// `slot`: what the choice is for, as an item only gets the kinds its library keeps.
@@ -147,8 +164,9 @@ fn subject(page: &Value, item_id: &str, slot: Slot) -> Result<Subject, ApiError>
     if !has_slot(row) {
         return Err(ApiError::bad_request("This Jellyfin library is set not to keep pictures of this kind for this item"));
     }
-    let items = rows(page).filter(|row| &row["entry"] == entry && has_slot(row)).cloned().collect();
-    Ok(Subject { kind: kind.to_string(), id, entity, items })
+    let places: Vec<Value> = rows(page).filter(|row| has_slot(row)).cloned().collect();
+    let items = places.iter().filter(|row| &row["entry"] == entry && row["own"][slot.name()].is_null()).cloned().collect();
+    Ok(Subject { kind: kind.to_string(), id, entity, items, row: row.clone(), places })
 }
 
 /// The entry's name that survives a new Shoko (migration 0024).
@@ -162,7 +180,7 @@ async fn target(shoko: &ShokoClient, subject: &Subject) -> Result<String, ApiErr
     })
 }
 
-fn shoko_problem(error: ShokoError) -> ApiError {
+pub(crate) fn shoko_problem(error: ShokoError) -> ApiError {
     match error {
         ShokoError::Unauthorized { status: 403 } | ShokoError::Status { status: 401 | 403, .. } => ApiError::bad_request(NOT_ADMIN),
         error => ApiError::bad_request(format!("Shoko: {error}")),
@@ -173,7 +191,7 @@ fn shoko(state: &AppState) -> Result<Arc<ShokoClient>, ApiError> {
     state.shoko.client().ok_or_else(|| ApiError::bad_request("Connect Shoko in Settings > Shoko first"))
 }
 
-async fn jellyfin(state: &AppState) -> Result<JellyfinClient, ApiError> {
+pub(crate) async fn jellyfin(state: &AppState) -> Result<JellyfinClient, ApiError> {
     crate::jellyfin::stored_client(state)
         .await
         .map_err(ApiError::bad_request)?
@@ -183,8 +201,20 @@ async fn jellyfin(state: &AppState) -> Result<JellyfinClient, ApiError> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
-    item_id: String,
-    slot: Slot,
+    pub(crate) item_id: String,
+    pub(crate) slot: Slot,
+    /// For this item alone, rather than for all that share its entry.
+    #[serde(default)]
+    own: bool,
+}
+
+/// An item with a picture of its own keeps it when the shared one changes, so changing that through it would do nothing
+/// to be seen.
+fn may_share(subject: &Subject, slot: Slot) -> Result<(), ApiError> {
+    match subject.row["own"][slot.name()].is_null() {
+        true => Ok(()),
+        false => Err(ApiError::bad_request("This item has a picture of its own. Go back to the shared picture first")),
+    }
 }
 
 /// `GET /api/v3/series/{id}/artwork/candidates?itemId=&slot=`: the images Shoko has for an item's slot, the preferred
@@ -244,7 +274,7 @@ fn is_uid(text: &str) -> bool {
 }
 
 /// The picture's type by its first bytes, for the ones Shoko and Jellyfin both take.
-fn sniff(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
         [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, ..] => Some("image/png"),
@@ -254,11 +284,11 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// A chosen picture.
-struct Picture {
-    uid: String,
-    source: String,
-    bytes: Vec<u8>,
-    content_type: String,
+pub(crate) struct Picture {
+    pub(crate) uid: String,
+    pub(crate) source: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) content_type: String,
     uploaded: bool,
 }
 
@@ -281,6 +311,9 @@ pub async fn choose(
     }
     let shoko = shoko(&state)?;
     let subject = subject(&page(&state, franchise_id).await?, &choice.place.item_id, choice.place.slot)?;
+    if !choice.place.own {
+        may_share(&subject, choice.place.slot)?;
+    }
     // Only an image the entry is offered: what the page showed.
     let images = shoko.entity_images(&subject.entity).await.map_err(shoko_problem)?.unwrap_or_default();
     let offered = choice.place.slot.of(images).into_iter().find(|image| image.uid == choice.uid);
@@ -293,6 +326,9 @@ pub async fn choose(
     let bytes = bytes.ok_or_else(|| ApiError::bad_request("Shoko could not download that image"))?;
     let content_type = sniff(&bytes).map(str::to_string).unwrap_or_else(|| offered.content_type.clone());
     let picture = Picture { uid: choice.uid, source: offered.source_name(), bytes, content_type, uploaded: false };
+    if choice.place.own {
+        return artwork_keep::apply(&state, franchise_id, subject, choice.place.slot, picture).await;
+    }
     apply(&state, &shoko, franchise_id, subject, choice.place.slot, picture).await
 }
 
@@ -314,8 +350,14 @@ pub async fn upload(
         return Err(ApiError::bad_request("The picture is over 20 MB"));
     }
     let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
-    let shoko = shoko(&state)?;
     let subject = subject(&page(&state, franchise_id).await?, &place.item_id, place.slot)?;
+    if place.own {
+        // Kept here alone: Shoko has no use for it.
+        let picture = Picture { uid: String::new(), source: "User".into(), bytes, content_type: content_type.into(), uploaded: true };
+        return artwork_keep::apply(&state, franchise_id, subject, place.slot, picture).await;
+    }
+    may_share(&subject, place.slot)?;
+    let shoko = shoko(&state)?;
     // Asked first: it needs an administrator too, so a refused key leaves no stray image in Shoko.
     shoko.image_links(&subject.entity, place.slot.kind()).await.map_err(shoko_problem)?;
     let stored = shoko.upload_image(bytes.clone(), content_type).await.map_err(shoko_problem)?;
@@ -326,22 +368,26 @@ pub async fn upload(
 
 /// An item a change went to, and the picture it had.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Went {
-    id: String,
-    name: Option<String>,
-    kind: String,
-    before: Option<Kept>,
+pub(crate) struct Went {
+    pub(crate) id: String,
+    pub(crate) name: Option<String>,
+    pub(crate) kind: String,
+    pub(crate) before: Option<Kept>,
+}
+
+pub(crate) fn went(change: &ArtworkChange) -> Vec<Went> {
+    serde_json::from_str(&change.items_json).unwrap_or_default()
 }
 
 /// A picture kept in the config folder's `artwork/`, by the hash of its bytes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Kept {
-    hash: String,
-    content_type: String,
+pub(crate) struct Kept {
+    pub(crate) hash: String,
+    pub(crate) content_type: String,
 }
 
-fn folder(state: &AppState) -> PathBuf {
+pub(crate) fn folder(state: &AppState) -> PathBuf {
     PathBuf::from(&state.info.app_data).join("artwork")
 }
 
@@ -360,7 +406,7 @@ async fn keep_picture(state: &AppState, bytes: &[u8], content_type: String) -> s
 }
 
 /// Sets an item's picture, in place of the one it had. A backdrop takes the first one's place and leaves the others.
-async fn put(client: &JellyfinClient, id: &str, slot: Slot, bytes: &[u8], content_type: &str) -> Result<(), JellyfinError> {
+pub(crate) async fn put(client: &JellyfinClient, id: &str, slot: Slot, bytes: &[u8], content_type: &str) -> Result<(), JellyfinError> {
     let kind = slot.kind();
     let count = if slot == Slot::Backdrop { backdrops(client, id).await? } else { 0 };
     client.set_image(id, kind, bytes, content_type).await?;
@@ -376,6 +422,25 @@ async fn backdrops(client: &JellyfinClient, id: &str) -> Result<usize, JellyfinE
     let found = client.items_by_id(&[id.to_string()]).await?;
     let tags = found.first().and_then(|item| field(item, "BackdropImageTags")).and_then(Value::as_array);
     Ok(tags.map_or(0, Vec::len))
+}
+
+/// The items a change is about to go to, with the pictures they have now, for undo.
+pub(crate) async fn remember(state: &AppState, client: &JellyfinClient, items: &[Value], slot: Slot) -> Result<Vec<Went>, ApiError> {
+    let mut went = Vec::new();
+    for row in items {
+        let id = row["id"].as_str().unwrap_or_default().to_string();
+        let before = match client.image(&id, slot.kind(), 0, None).await.map_err(jellyfin_problem)? {
+            Some(image) => Some(
+                keep_picture(state, &image.bytes, image.content_type)
+                    .await
+                    .map_err(|error| ApiError::internal(format!("Could not keep the current picture: {error}")))?,
+            ),
+            None => None,
+        };
+        let name = row["name"].as_str().map(str::to_string);
+        went.push(Went { id, name, kind: row["kind"].as_str().unwrap_or_default().to_string(), before });
+    }
+    Ok(went)
 }
 
 /// Makes an image Shoko holds an entry's preferred one of a slot. `ours`: the entry's own link to it, if it has one.
@@ -402,22 +467,10 @@ async fn apply(
     let ours = links.iter().find(|link| link.image_id == picture.uid);
 
     // Everything undo needs, before anything changes.
-    let mut went = Vec::new();
-    for row in &subject.items {
-        let id = row["id"].as_str().unwrap_or_default().to_string();
-        let before = match client.image(&id, slot.kind(), 0, None).await.map_err(jellyfin_problem)? {
-            Some(image) => Some(
-                keep_picture(state, &image.bytes, image.content_type)
-                    .await
-                    .map_err(|error| ApiError::internal(format!("Could not keep the current picture: {error}")))?,
-            ),
-            None => None,
-        };
-        let name = row["name"].as_str().map(str::to_string);
-        went.push(Went { id, name, kind: row["kind"].as_str().unwrap_or_default().to_string(), before });
-    }
+    let went = remember(state, &client, &subject.items, slot).await?;
     let change = ArtworkChange {
         franchise_id,
+        aid: subject.row["about"].as_i64(),
         target,
         slot: slot.name().into(),
         entry_kind: subject.kind.clone(),
@@ -461,6 +514,9 @@ pub async fn undo(State(state): State<AppState>, Path(id): Path<i64>) -> Result<
         return conflict("A newer picture was chosen since. Undo that one first");
     }
     let slot = Slot::parse(&change.slot).ok_or_else(|| ApiError::internal("unknown slot"))?;
+    if change.own {
+        return artwork_keep::end(&state, &change, false).await;
+    }
     let entity = entity(&change.entry_kind, &change.entry_id).ok_or_else(|| ApiError::internal("unknown kind of entry"))?;
     let shoko = shoko(&state)?;
     let client = jellyfin(&state).await?;
@@ -495,7 +551,11 @@ pub async fn undo(State(state): State<AppState>, Path(id): Path<i64>) -> Result<
         }
     }
 
-    let went: Vec<Went> = serde_json::from_str(&change.items_json).unwrap_or_default();
+    // One given a picture of its own since keeps it.
+    let own: Vec<i64> = state.store.own_artwork().await?.iter().filter(|own| own.slot == change.slot).map(|own| own.id).collect();
+    let puts = state.store.artwork_puts().await?;
+    let has_own = |item: &Went| puts.iter().any(|put| put.jellyfin_id == item.id && own.contains(&put.change_id));
+    let went: Vec<Went> = went(&change).into_iter().filter(|item| !has_own(item)).collect();
     let mut failed = Vec::new();
     for item in &went {
         if let Err(error) = put_back(&state, &client, item, slot).await {
@@ -522,23 +582,24 @@ async fn put_back(state: &AppState, client: &JellyfinClient, item: &Went, slot: 
     }
 }
 
-async fn record(state: &AppState, event: &str, id: i64, change: &ArtworkChange, went: &[Went], failed: &[Value]) -> Result<(), ApiError> {
+pub(crate) async fn record(
+    state: &AppState,
+    event: &str,
+    id: i64,
+    change: &ArtworkChange,
+    went: &[Went],
+    failed: &[Value],
+) -> Result<(), ApiError> {
     let names: Vec<&str> = went.iter().filter_map(|item| item.name.as_deref()).collect();
     let mut title = names.first().copied().unwrap_or(change.target.as_str()).to_string();
-    title = format!(
-        "{title}: {}",
-        match change.slot.as_str() {
-            "primary" => "poster",
-            slot => slot,
-        }
-    );
+    title = format!("{title}: {}", Slot::parse(&change.slot).map_or("picture", Slot::label));
     let data = json!({ "releaseTitle": title, "changeId": id, "slot": change.slot, "items": names.join(", "), "source": change.source,
                        "failed": failed.len() });
-    Ok(state.store.record_history(event, Some(change.franchise_id), None, &data.to_string()).await?)
+    Ok(state.store.record_history(event, Some(change.franchise_id).filter(|id| *id > 0), None, &data.to_string()).await?)
 }
 
 /// The changed items' pictures as Jellyfin now has them, also put on the kept page.
-async fn answer(
+pub(crate) async fn answer(
     state: &AppState,
     client: &JellyfinClient,
     franchise_id: i64,
@@ -546,30 +607,35 @@ async fn answer(
     failed: Vec<Value>,
 ) -> Result<Json<Value>, ApiError> {
     let ids: Vec<String> = went.iter().map(|item| item.id.clone()).collect();
-    let mut images = serde_json::Map::new();
+    let mut images = HashMap::new();
     // The change is made: not being able to show it is no failure of it.
     for item in client.items_by_id(&ids).await.unwrap_or_default() {
         if let Some(id) = field(&item, "Id").and_then(Value::as_str) {
             images.insert(id.to_string(), artwork::images(&item));
         }
     }
+    // Which pictures are items' own now, for the whole page.
+    let mut own: HashMap<String, Value> = HashMap::new();
     if let Some(mut page) = state.artwork.kept(franchise_id) {
-        update(&mut page, &images);
+        update(&mut page, "images", &images);
         state.artwork.keep(franchise_id, &page);
+        artwork_keep::mark(state, &mut page).await?;
+        own.extend(rows(&page).filter_map(|row| Some((row["id"].as_str()?.to_string(), row["own"].clone()))));
     }
-    Ok(Json(json!({ "images": images, "failed": failed, "changes": changes(state, franchise_id).await? })))
+    Ok(Json(json!({ "images": images, "own": own, "failed": failed, "changes": changes(state, franchise_id).await? })))
 }
 
-fn update(value: &mut Value, images: &serde_json::Map<String, Value>) {
+/// Writes a field of the page's items, by their IDs.
+pub(crate) fn update(value: &mut Value, name: &str, new: &HashMap<String, Value>) {
     match value {
-        Value::Array(list) => list.iter_mut().for_each(|value| update(value, images)),
+        Value::Array(list) => list.iter_mut().for_each(|value| update(value, name, new)),
         Value::Object(fields) => {
-            if let Some(new) = fields.get("id").and_then(Value::as_str).and_then(|id| images.get(id)) {
-                fields.insert("images".into(), new.clone());
+            if let Some(new) = fields.get("id").and_then(Value::as_str).and_then(|id| new.get(id)) {
+                fields.insert(name.into(), new.clone());
             }
-            for name in ["shows", "seasons", "movies", "collections"] {
-                if let Some(list) = fields.get_mut(name) {
-                    update(list, images);
+            for list in ["shows", "seasons", "movies", "collections"] {
+                if let Some(list) = fields.get_mut(list) {
+                    update(list, name, new);
                 }
             }
         }
@@ -583,7 +649,7 @@ pub async fn changes(state: &AppState, franchise_id: i64) -> Result<Value, ApiEr
     Ok(changes
         .into_iter()
         .map(|(change, standing)| {
-            let items: Vec<Went> = serde_json::from_str(&change.items_json).unwrap_or_default();
+            let items = went(&change);
             let id = change.entry_id.parse::<i64>().ok().filter(|_| change.entry_kind != "tmdbSeason");
             json!({
                 "id": change.id,
@@ -594,6 +660,7 @@ pub async fn changes(state: &AppState, franchise_id: i64) -> Result<Value, ApiEr
                 "items": items.iter().map(|item| json!({ "id": item.id, "name": item.name, "kind": item.kind })).collect::<Vec<_>>(),
                 "state": change.state,
                 "canUndo": standing,
+                "own": change.own,
             })
         })
         .collect())

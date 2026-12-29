@@ -4,7 +4,7 @@ import Icon from 'Components/Icon';
 import Label from 'Components/Label';
 import { icons, kinds } from 'Helpers/Props';
 import translate from 'Utilities/String/translate';
-import { ArtworkEntry, ArtworkItem } from './useArtwork';
+import { ArtworkEntry, ArtworkItem, ArtworkOwn } from './useArtwork';
 import styles from './ArtworkFacts.module.css';
 
 const ENTRIES: Record<ArtworkEntry['kind'], string> = {
@@ -16,6 +16,18 @@ const ENTRIES: Record<ArtworkEntry['kind'], string> = {
   tmdbCollection: 'ArtworkEntryTmdbCollection',
 };
 
+const OWN: Record<ArtworkOwn['state'], string> = {
+  kept: 'ArtworkOwnKept',
+  lost: 'ArtworkOwnLost',
+  left: 'ArtworkOwnLeft',
+};
+
+const SLOTS = [
+  ['primary', 'ArtworkPoster'],
+  ['backdrop', 'ArtworkBackdrop'],
+  ['logo', 'ArtworkLogo'],
+] as const;
+
 interface ArtworkFactsProps {
   item: ArtworkItem;
   /** Every item on the page by its ID, for the names of those sharing an entry. */
@@ -24,7 +36,7 @@ interface ArtworkFactsProps {
 }
 
 function ArtworkFacts({ item, names, titles }: ArtworkFactsProps) {
-  const { entry, sharedWith, preferred } = item;
+  const { entry, sharedWith, preferred, own, inTheWay } = item;
   const title = item.aid === null ? undefined : titles.get(item.aid);
 
   return (
@@ -46,6 +58,27 @@ function ArtworkFacts({ item, names, titles }: ArtworkFactsProps) {
           </span>
         </div>
       ) : null}
+
+      {SLOTS.map(([slot, label]) => {
+        const state = own[slot]?.state;
+
+        return state ? (
+          <Label
+            key={slot}
+            kind={state === 'kept' ? kinds.INFO : kinds.WARNING}
+          >
+            {translate(OWN[state], { label: translate(label).toLowerCase() })}
+          </Label>
+        ) : null;
+      })}
+
+      {SLOTS.map(([slot]) =>
+        inTheWay?.[slot] ? (
+          <div key={slot} className={styles.entry}>
+            {translate('ArtworkInTheWay', { file: inTheWay[slot] })}
+          </div>
+        ) : null
+      )}
 
       {preferred === 'off' ? (
         <Label kind={kinds.WARNING}>{translate('ArtworkPreferredOff')}</Label>

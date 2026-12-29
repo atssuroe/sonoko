@@ -46,6 +46,7 @@ fn title(kind: &str) -> String {
         "MoveWrongAudio" => "Move Wrong Audio".into(),
         "MoveDuplicates" => "Move Duplicates".into(),
         "SyncShokoGroups" => "Sync Shoko Groups".into(),
+        "CheckArtwork" => "Check Artwork".into(),
         other => other.into(),
     }
 }
@@ -95,6 +96,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     crate::research::register(state);
     crate::cleanup::register(state);
     crate::groups::register(state);
+    crate::artwork_keep::register(state);
     crate::notifications::register(state);
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -147,6 +149,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     jobs.schedule(crate::research::task());
     jobs.schedule(crate::cleanup::task());
     jobs.schedule(crate::groups::task());
+    jobs.schedule(crate::artwork_keep::task());
 
     let runner = jobs.start().await?;
     let mut updates = jobs.subscribe();
@@ -375,8 +378,15 @@ pub async fn cancel_command(State(state): State<AppState>, Path(id): Path<i64>) 
 
 /// The tasks that can be switched off. The rest keep downloads moving (the client poll, the hand-off), the library in
 /// step with Shoko, or the database tidy, so the API refuses to switch them off.
-const OPTIONAL_TASKS: [&str; 6] =
-    ["MissingEpisodeSearch", "RssSync", "DeletedEpisodeSearch", "Backup", "CheckLibraryFiles", "SyncShokoGroups"];
+const OPTIONAL_TASKS: [&str; 7] = [
+    "MissingEpisodeSearch",
+    "RssSync",
+    "DeletedEpisodeSearch",
+    "Backup",
+    "CheckLibraryFiles",
+    "SyncShokoGroups",
+    crate::artwork_keep::TASK,
+];
 
 fn task_resource(index: usize, def_title: &str, task: &TaskRow) -> Value {
     json!({

@@ -122,6 +122,15 @@ impl JellyfinClient {
         Ok(field(&version, "Version").and_then(Value::as_str).map(str::to_string))
     }
 
+    /// `GET /ScheduledTasks`: whether a library scan is running, and when the last one ended (Jellyfin's own text).
+    pub async fn last_scan(&self) -> Result<(bool, Option<String>), JellyfinError> {
+        let tasks = self.get("ScheduledTasks?isHidden=false").await?;
+        let scan = tasks.as_array().into_iter().flatten().find(|task| field(task, "Key").and_then(Value::as_str) == Some("RefreshLibrary"));
+        let running = scan.and_then(|task| field(task, "State")).and_then(Value::as_str).is_some_and(|state| state != "Idle");
+        let ended = scan.and_then(|task| field(task, "LastExecutionResult")).and_then(|result| field(result, "EndTimeUtc"));
+        Ok((running, ended.and_then(Value::as_str).map(str::to_string)))
+    }
+
     /// `GET /ScheduledTasks`: the library scan's progress (0 to 100) when one is running.
     pub async fn library_scan(&self) -> Result<Option<f64>, JellyfinError> {
         let tasks = self.get("ScheduledTasks?isHidden=false").await?;
@@ -191,11 +200,27 @@ pub struct JellyfinLibrary {
     pub name: String,
     /// Shokofin supplies its metadata (for any type of item), which is how Shokofin itself tells its libraries.
     pub shokofin: bool,
+    /// The folders it reads. Shokofin's virtual ones are inside a folder called `Shokofin`.
+    pub locations: Vec<String>,
+    /// "Save artwork into media folders".
+    pub saves_beside_media: bool,
     /// What the library says of the images it fetches: (type of item, kind of image, whether it fetches any).
     images: Vec<(String, String, bool)>,
 }
 
 impl JellyfinLibrary {
+    /// Whether Shokofin builds its folders, rather than the library reading the real ones.
+    pub fn is_virtual(&self) -> bool {
+        self.locations.iter().any(|folder| folder.replace('\\', "/").contains("/Shokofin/"))
+    }
+
+    /// Whether a file is in the library's folders, beside the videos.
+    pub fn holds_file(&self, path: &str) -> bool {
+        let slashes = |path: &str| path.replace('\\', "/");
+        let path = slashes(path);
+        self.locations.iter().any(|folder| path.starts_with(&format!("{}/", slashes(folder).trim_end_matches('/'))))
+    }
+
     /// Whether the library fetches a kind of image for a type of item (`Series`, `Season`, ...). One it doesn't fetch
     /// can be set, but goes when its images are replaced. Unless told otherwise Jellyfin fetches the posters, logos
     /// and backdrops of all but seasons, which have no backdrop (`TypeOptions.DefaultImageOptions`).
@@ -240,7 +265,17 @@ impl JellyfinClient {
                         (of.clone(), field(image, "Type").and_then(Value::as_str).unwrap_or_default().to_string(), any)
                     })
                 });
-                JellyfinLibrary { id: text(folder, "ItemId"), name: text(folder, "Name"), shokofin, images: images.collect() }
+                let options = field(folder, "LibraryOptions");
+                let locations = field(folder, "Locations").and_then(Value::as_array);
+                JellyfinLibrary {
+                    id: text(folder, "ItemId"),
+                    name: text(folder, "Name"),
+                    shokofin,
+                    locations: locations.into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+                    saves_beside_media: options.and_then(|options| field(options, "SaveLocalMetadata")).and_then(Value::as_bool)
+                        == Some(true),
+                    images: images.collect(),
+                }
             })
             .collect())
     }
@@ -289,6 +324,15 @@ impl JellyfinClient {
             found.extend(items(&self.get(&format!("Items?Ids={ids}&EnableUserData=false")).await?));
         }
         Ok(found)
+    }
+
+    /// `GET /Items/{id}/Images`: the files of an item's images on Jellyfin's machine, the first of each kind.
+    pub async fn image_files(&self, item_id: &str) -> Result<Vec<(String, String)>, JellyfinError> {
+        let images = self.get(&format!("Items/{}/Images", safe_id(item_id)?)).await?;
+        let text = |image: &Value, name: &str| field(image, name).and_then(Value::as_str).map(str::to_string);
+        let first = |image: &&Value| field(image, "ImageIndex").and_then(Value::as_i64).unwrap_or(0) == 0;
+        let images = images.as_array().into_iter().flatten().filter(first);
+        Ok(images.filter_map(|image| Some((text(image, "ImageType")?, text(image, "Path")?))).collect())
     }
 
     /// `POST /Items/{id}/Images/{kind}`: sets an item's image. It takes the place of the one it had, but a backdrop is

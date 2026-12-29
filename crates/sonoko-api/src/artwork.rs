@@ -11,7 +11,7 @@ use axum::extract::{Path, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
-use sonoko_decision::artwork::{Entry, Facts, ImageSettings, Item, ItemKind, Label, Library, Preferred, shared};
+use sonoko_decision::artwork::{Entry, Facts, ImageSettings, Item, ItemKind, Keys, Label, Library, Preferred, shared};
 use sonoko_jellyfin::{IMAGE_KINDS, JellyfinClient, JellyfinError, field};
 use sonoko_shoko::{ShokoClient, ShokoError};
 
@@ -30,7 +30,7 @@ fn number(value: Option<&str>) -> Option<i64> {
 }
 
 /// A Jellyfin item in the rules' terms. `None` for one that isn't of a kind with artwork here.
-fn item(raw: &Value) -> Option<Item> {
+pub(crate) fn item(raw: &Value) -> Option<Item> {
     let kind = match text(raw, "Type")? {
         "Series" => ItemKind::Show,
         "Season" => ItemKind::Season,
@@ -83,7 +83,7 @@ pub(crate) fn images(raw: &Value) -> Value {
 }
 
 /// Shokofin's "Use preferred" settings, from its configuration.
-fn image_settings(config: &Value) -> ImageSettings {
+pub(crate) fn image_settings(config: &Value) -> ImageSettings {
     let image = field(config, "Image");
     let on = |settings: &Value, name: &str| field(settings, name).and_then(Value::as_bool);
     ImageSettings {
@@ -110,7 +110,7 @@ struct Found {
 }
 
 /// The groups holding a series, from the one directly holding it up to the top.
-async fn groups_above(shoko: &ShokoClient, series: i64, facts: &mut Facts) -> Result<Vec<i64>, ShokoError> {
+pub(crate) async fn groups_above(shoko: &ShokoClient, series: i64, facts: &mut Facts) -> Result<Vec<i64>, ShokoError> {
     let mut above = Vec::new();
     let Some(found) = shoko.series(series).await? else { return Ok(above) };
     let mut next = Some(found.ids.parent_group).filter(|id| *id > 0);
@@ -276,6 +276,7 @@ async fn complete(shoko: &ShokoClient, wanted: &[&Item], items: &[Item], facts: 
 /// preferred image first.
 pub async fn franchise(State(state): State<AppState>, Path(franchise_id): Path<i64>) -> Result<Json<Value>, ApiError> {
     let mut page = read(&state, franchise_id).await?;
+    crate::artwork_keep::mark(&state, &mut page).await?;
     page["changes"] = crate::artwork_change::changes(&state, franchise_id).await?;
     Ok(Json(page))
 }
@@ -354,10 +355,14 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
 
     // The franchise's among them, and what their pictures come from.
     let mut groups: HashSet<i64> = HashSet::new();
+    let mut group_anime: HashMap<i64, Vec<i64>> = HashMap::new();
     match shoko {
         Some(shoko) => {
             for id in &series {
-                groups.extend(groups_above(shoko, *id, &mut facts).await.map_err(shoko_problem)?);
+                for group in groups_above(shoko, *id, &mut facts).await.map_err(shoko_problem)? {
+                    group_anime.entry(group).or_default().extend(by_series.get(id));
+                    groups.insert(group);
+                }
             }
         }
         None => warn("noShoko", Value::Null),
@@ -377,6 +382,32 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
     let library = Library::new(&items);
     let entries: BTreeMap<&str, Entry> = wanted.iter().filter_map(|item| Some((item.id.as_str(), library.entry(item, &facts)?))).collect();
     let sharing = shared(entries.iter().map(|(id, entry)| (*id, entry)));
+
+    // What a picture of an item's own is kept under.
+    let films: Vec<&Item> = wanted.iter().copied().filter(|item| item.kind == ItemKind::Movie).collect();
+    let keys = Keys { group_anime, ..crate::artwork_keep::keys(state, shoko, &films).await? };
+
+    // A picture beside the videos wins over any chosen. Only libraries on the real folders have them.
+    let library_named = |id: &str| library_of.get(id).and_then(|name| libraries.iter().find(|library| &library.name == name));
+    let mut in_the_way: HashMap<&str, serde_json::Map<String, Value>> = HashMap::new();
+    for item in &wanted {
+        let Some(library) = library_named(&item.id).filter(|library| !library.is_virtual() && !library.saves_beside_media) else {
+            continue;
+        };
+        for (kind, file) in client.image_files(&item.id).await.map_err(jellyfin_problem)? {
+            if library.holds_file(&file) {
+                in_the_way.entry(&item.id).or_default().insert(kind.to_ascii_lowercase(), json!(file));
+            }
+        }
+    }
+    let cleaned: Vec<&str> = libraries
+        .iter()
+        .filter(|library| library.is_virtual() && library.saves_beside_media)
+        .map(|library| library.name.as_str())
+        .collect();
+    if !cleaned.is_empty() {
+        warn("savesArtwork", json!(cleaned));
+    }
 
     let mut off: BTreeSet<String> = BTreeSet::new();
     let mut resource = |item: &Item| {
@@ -399,8 +430,7 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
             "slots": crate::artwork_change::Slot::ALL
                 .into_iter()
                 .filter(|slot| {
-                    let library = library_of.get(&item.id).and_then(|name| libraries.iter().find(|library| &library.name == name));
-                    library.is_none_or(|library| library.fetches(text(value, "Type").unwrap_or_default(), slot.kind()))
+                    library_named(&item.id).is_none_or(|library| library.fetches(text(value, "Type").unwrap_or_default(), slot.kind()))
                 })
                 .collect::<Vec<_>>(),
             "entry": entry,
@@ -411,6 +441,10 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
                 .map(|ids| ids.iter().filter(|id| **id != item.id).collect::<Vec<_>>())
                 .unwrap_or_default(),
             "preferred": preferred,
+            "place": library.place(item, &facts, &keys),
+            // The anime a choice for it is about.
+            "about": item.series.or(item.group.and_then(|group| facts.group_main.get(&group).copied())).and_then(|id| keys.anime.get(&id)),
+            "inTheWay": in_the_way.get(item.id.as_str()),
         })
     };
 

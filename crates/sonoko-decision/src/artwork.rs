@@ -267,6 +267,14 @@ pub struct ImageSettings {
 }
 
 impl ImageSettings {
+    /// Every setting in use that has it off.
+    pub fn off(&self) -> Vec<String> {
+        let mut off: Vec<String> = self.enabled.iter().filter(|(_, on)| !**on).map(|(name, _)| name.clone()).collect();
+        off.extend((!self.default_preferred).then(|| "Default".to_string()));
+        off.sort();
+        off
+    }
+
     /// Whether it is on for the settings that may apply, and the names of those where it is off.
     pub fn preferred(&self, candidates: &[&'static str]) -> (Preferred, Vec<String>) {
         let mut off = Vec::new();
@@ -286,5 +294,119 @@ impl ImageSettings {
             _ => Preferred::Unsure,
         };
         (state, off)
+    }
+}
+
+/// AniDB's numbers for Shoko's, which change with a new Shoko.
+#[derive(Debug, Clone, Default)]
+pub struct Keys {
+    /// The anime of each Shoko series.
+    pub anime: HashMap<i64, i64>,
+    /// The AniDB episode of each Shoko episode.
+    pub episodes: HashMap<i64, i64>,
+    /// The anime in each Shoko group, and in the groups inside it.
+    pub group_anime: HashMap<i64, Vec<i64>>,
+}
+
+/// What an item is, in words that outlive it. A regrouping gives Jellyfin new items with new IDs; a picture of an item's
+/// own finds its item again by this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// show, season, specials, movie, collection
+    pub kind: &'static str,
+    /// The anime, episode or TMDB entry it is chiefly about.
+    pub main: Option<String>,
+    /// Every anime in a show or a collection.
+    pub holds: Vec<String>,
+}
+
+impl Place {
+    /// What a picture of its own is kept under.
+    pub fn target(&self) -> Option<String> {
+        self.main.as_ref().map(|main| format!("{}:{main}", self.kind))
+    }
+}
+
+impl Library<'_> {
+    pub fn place(&self, item: &Item, facts: &Facts, keys: &Keys) -> Place {
+        let anime = |series: i64| keys.anime.get(&series).map(|aid| format!("anidb:{aid}"));
+        let of_label = |label: &Label| match label {
+            Label::Shoko(series) => anime(*series),
+            Label::Tmdb(season) => Some(format!("tmdb:season:{season}")),
+            Label::TmdbMovie(id) => Some(format!("tmdb:movie:{id}")),
+            Label::TmdbCollection(id) => Some(format!("tmdb:collection:{id}")),
+        };
+        // A show or collection is about an anime in every structure, so a changed structure loses nothing.
+        let of_item = |item: &Item| item.series.and_then(anime).or_else(|| of_label(item.label.as_ref()?));
+        let (kind, main, mut holds) = match item.kind {
+            ItemKind::Show => ("show", of_item(item), self.seasons_of(&item.id).iter().filter_map(|season| of_item(season)).collect()),
+            ItemKind::Season if item.number == Some(0) => {
+                let seasons = item.show_id.as_deref().map(|show| self.seasons_of(show)).unwrap_or_default();
+                let first = seasons.iter().find(|season| season.number == Some(1));
+                ("specials", first.and_then(|season| of_label(season.label.as_ref()?)), vec![])
+            }
+            ItemKind::Season => ("season", item.label.as_ref().and_then(of_label), vec![]),
+            ItemKind::Movie => {
+                let main = item.label.as_ref().and_then(|label| match label {
+                    Label::Shoko(episode) => keys.episodes.get(episode).map(|eid| format!("anidb-ep:{eid}")),
+                    label => of_label(label),
+                });
+                ("movie", main, vec![])
+            }
+            ItemKind::Collection => {
+                let group = item.group.and_then(|group| facts.group_main.get(&group)).and_then(|series| anime(*series));
+                let held = item.group.and_then(|group| keys.group_anime.get(&group));
+                (
+                    "collection",
+                    item.label.as_ref().and_then(of_label).or(group),
+                    held.into_iter().flatten().map(|aid| format!("anidb:{aid}")).collect(),
+                )
+            }
+        };
+        let mut seen = HashSet::new();
+        holds.retain(|key: &String| seen.insert(key.clone()));
+        Place { kind, main, holds }
+    }
+}
+
+/// Which of the targets (newest first) each item has its own picture from. An item takes the one kept for what it is chiefly
+/// about. Failing that, one kept for an anime it holds that has no such item of its own any more: the show of a sequel
+/// that a regrouping put in one with its predecessor.
+pub fn own_targets<'a, 'b>(places: &[(&'a str, &Place)], targets: &[&'b str]) -> BTreeMap<&'a str, &'b str> {
+    let whole: HashSet<String> = places.iter().filter_map(|(_, place)| place.target()).collect();
+    let mut found = BTreeMap::new();
+    for (id, place) in places {
+        let main = place.target();
+        let exact = targets.iter().find(|target| main.as_deref() == Some(**target));
+        let held: HashSet<String> = place.holds.iter().map(|key| format!("{}:{key}", place.kind)).collect();
+        if let Some(target) = exact.or_else(|| targets.iter().find(|target| held.contains(**target) && !whole.contains(**target))) {
+            found.insert(*id, *target);
+        }
+    }
+    found
+}
+
+/// What to do about a picture of an item's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    /// It is there.
+    Fine,
+    /// A new item, made by a regrouping or a new library.
+    Put,
+    /// Something replaced it, for the first time in a day.
+    PutBack,
+    /// Something replaced it again within the day: another tool may be at it, so leave it.
+    Leave,
+}
+
+/// `put`: the image tag Sonoko left the item with, and whether it was lost within the last day; none for an item it never
+/// put the picture on.
+pub fn keep(put: Option<(Option<&str>, bool)>, now: Option<&str>) -> Keep {
+    match put {
+        None => Keep::Put,
+        Some((tag, _)) if tag.is_some() && tag == now => Keep::Fine,
+        Some((_, false)) => Keep::PutBack,
+        Some((_, true)) => Keep::Leave,
     }
 }

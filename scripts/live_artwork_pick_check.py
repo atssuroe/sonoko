@@ -39,11 +39,11 @@ class Chooser:
     def rows(self, kind, **wanted):
         return [r for r in rows(self.page) if r["kind"] == kind and all(r[k] == v for k, v in wanted.items())]
 
-    def upload(self, item, slot, path):
+    def upload(self, item, slot, path, **more):
         boundary = uuid.uuid4().hex
         head = f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'
         data = head.encode() + open(path, "rb").read() + f"\r\n--{boundary}--\r\n".encode()
-        query = urllib.parse.urlencode({"itemId": item["id"], "slot": slot})
+        query = urllib.parse.urlencode({"itemId": item["id"], "slot": slot, **more})
         headers = {"content-type": f"multipart/form-data; boundary={boundary}", **self.sonoko.auth}
         return call("POST", f"{SONOKO}/api/v3/series/{self.sonoko.id}/artwork/upload?{query}", headers, data=data)
 

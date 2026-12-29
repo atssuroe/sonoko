@@ -21,14 +21,17 @@ export interface ArtworkCandidate {
 
 export interface ArtworkResult {
   images: Record<string, ArtworkItem['images']>;
+  own: Record<string, ArtworkItem['own']>;
   failed: { id: string; name: string | null; error: string }[];
   changes: ArtworkChange[];
 }
 
-export type ArtworkPick = { itemId: string; slot: ArtworkSlot } & (
-  | { uid: string }
-  | { file: File }
-);
+export type ArtworkPick = {
+  itemId: string;
+  slot: ArtworkSlot;
+  /** For this item alone, not for all that share its entry. */
+  own: boolean;
+} & ({ uid: string } | { file: File });
 
 const headers = () => ({
   'X-Api-Key': window.Sonoko.apiKey,
@@ -52,9 +55,12 @@ function useShowResult(seriesId: number) {
   const queryClient = useQueryClient();
 
   return useCallback(
-    ({ images, changes }: ArtworkResult) => {
-      const withImages = <T extends ArtworkItem>(item: T): T =>
-        images[item.id] ? { ...item, images: images[item.id] } : item;
+    ({ images, own, changes }: ArtworkResult) => {
+      const withImages = <T extends ArtworkItem>(item: T): T => ({
+        ...item,
+        images: images[item.id] ?? item.images,
+        own: own[item.id] ?? item.own,
+      });
 
       queryClient.setQueriesData<Artwork>(
         { queryKey: [`/series/${seriesId}/artwork`], exact: false },
@@ -83,6 +89,7 @@ async function upload(
   seriesId: number,
   itemId: string,
   slot: ArtworkSlot,
+  own: boolean,
   file: File
 ) {
   const formData = new FormData();
@@ -90,7 +97,7 @@ async function upload(
 
   const path = `/series/${seriesId}/artwork/upload`;
   const response = await fetch(
-    getQueryPath(path) + getQueryString({ itemId, slot }),
+    getQueryPath(path) + getQueryString({ itemId, slot, own }),
     { method: 'POST', headers: headers(), body: formData }
   );
   const body = await response.json().catch(() => undefined);
@@ -106,15 +113,36 @@ export function useChooseArtwork(seriesId: number) {
   const showResult = useShowResult(seriesId);
 
   return useMutation<ArtworkResult, ApiError, ArtworkPick>({
-    mutationFn: ({ itemId, slot, ...pick }) =>
+    mutationFn: ({ itemId, slot, own, ...pick }) =>
       'file' in pick
-        ? upload(seriesId, itemId, slot, pick.file)
+        ? upload(seriesId, itemId, slot, own, pick.file)
         : fetchJson<ArtworkResult, unknown>({
             path: getQueryPath(`/series/${seriesId}/artwork/choice`),
             method: 'PUT',
             headers: headers(),
-            body: { itemId, slot, uid: pick.uid },
+            body: { itemId, slot, own, uid: pick.uid },
           }),
+    onSuccess: showResult,
+  });
+}
+
+/** Gives an item the picture it shares again. */
+export function useShareArtwork(seriesId: number) {
+  const showResult = useShowResult(seriesId);
+
+  return useMutation<
+    ArtworkResult,
+    ApiError,
+    { itemId: string; slot: ArtworkSlot }
+  >({
+    mutationFn: (place) =>
+      fetchJson<ArtworkResult, unknown>({
+        path:
+          getQueryPath(`/series/${seriesId}/artwork/choice`) +
+          getQueryString({ ...place }),
+        method: 'DELETE',
+        headers: headers(),
+      }),
     onSuccess: showResult,
   });
 }

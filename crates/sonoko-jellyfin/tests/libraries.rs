@@ -26,3 +26,18 @@ async fn a_library_tells_which_images_it_fetches() {
     assert!(!anime.fetches("Series", "Logo"), "turned off");
     assert!(plain.fetches("Season", "Logo") && !plain.fetches("Season", "Backdrop"), "Jellyfin's own defaults");
 }
+
+#[tokio::test]
+async fn it_tells_shokofins_folders_from_real_ones() {
+    let server = MockServer::start().await;
+    let answer = ResponseTemplate::new(200).set_body_json(json!([
+        { "Name": "Built", "ItemId": "aa", "Locations": ["C:\\ProgramData\\Jellyfin\\Shokofin\\VFS\\aa"], "LibraryOptions": { "SaveLocalMetadata": true } },
+        { "Name": "Real", "ItemId": "bb", "Locations": ["/anime/"], "LibraryOptions": {} },
+    ]));
+    Mock::given(method("GET")).and(path("/Library/VirtualFolders")).respond_with(answer).mount(&server).await;
+    let libraries = JellyfinClient::new(&server.uri(), "key").unwrap().libraries().await.unwrap();
+    assert!(libraries[0].is_virtual() && libraries[0].saves_beside_media);
+    assert!(!libraries[1].is_virtual() && !libraries[1].saves_beside_media);
+    assert!(libraries[1].holds_file("/anime/Show/poster.jpg"));
+    assert!(!libraries[1].holds_file("/anime 2/poster.jpg") && !libraries[1].holds_file("/config/metadata/library/x/poster.jpg"));
+}

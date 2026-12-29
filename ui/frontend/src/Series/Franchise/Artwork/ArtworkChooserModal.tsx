@@ -1,5 +1,6 @@
 // Sonoko: the pictures an item can have. Choosing one makes it the preferred image in Shoko, so everything that takes
-// its pictures from the same entry changes with it; the window says what before anything is changed.
+// its pictures from the same entry changes with it; the window says what before anything is changed. An item can have a
+// picture of its own instead, which Sonoko keeps.
 import classNames from 'classnames';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Alert from 'Components/Alert';
@@ -20,6 +21,7 @@ import {
   ArtworkResult,
   useArtworkCandidates,
   useChooseArtwork,
+  useShareArtwork,
 } from './useArtworkChange';
 import styles from './ArtworkChooserModal.module.css';
 
@@ -91,6 +93,33 @@ function SlotButton({
       onPress={handlePress}
     >
       {translate(SLOT_LABELS[slot])}
+    </Button>
+  );
+}
+
+interface ScopeButtonProps {
+  isOwn: boolean;
+  isSelected: boolean;
+  isDisabled: boolean;
+  onSelect: (isOwn: boolean) => void;
+}
+
+function ScopeButton({
+  isOwn,
+  isSelected,
+  isDisabled,
+  onSelect,
+}: ScopeButtonProps) {
+  const handlePress = useCallback(() => onSelect(isOwn), [onSelect, isOwn]);
+
+  return (
+    <Button
+      kind={isSelected ? kinds.PRIMARY : kinds.DEFAULT}
+      aria-pressed={isSelected}
+      isDisabled={isDisabled}
+      onPress={handlePress}
+    >
+      {translate(isOwn ? 'ArtworkOnlyThis' : 'ArtworkSameForAll')}
     </Button>
   );
 }
@@ -194,8 +223,8 @@ interface ArtworkChooserModalProps {
   item: ArtworkItem;
   initialSlot: ChoiceSlot;
   names: Map<string, string>;
-  /** What each item of the page can have, by its ID. */
-  slotsOf: Map<string, ArtworkSlot[]>;
+  /** Every item of the page, by its ID. */
+  items: Map<string, ArtworkItem>;
   onDone: (result: ArtworkResult) => void;
   onModalClose: () => void;
 }
@@ -205,7 +234,7 @@ function ArtworkChooserModal({
   item,
   initialSlot,
   names,
-  slotsOf,
+  items,
   onDone,
   onModalClose,
 }: ArtworkChooserModalProps) {
@@ -213,7 +242,23 @@ function ArtworkChooserModal({
   const [candidate, setCandidate] = useState<ArtworkCandidate | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const { mutate, isPending, error, reset } = useChooseArtwork(seriesId);
+  const {
+    mutate,
+    isPending: isChoosing,
+    error: chooseError,
+    reset,
+  } = useChooseArtwork(seriesId);
+  const {
+    mutate: share,
+    isPending: isSharing,
+    error: shareError,
+  } = useShareArtwork(seriesId);
+  const isPending = isChoosing || isSharing;
+  const error = chooseError ?? shareError;
+  const hasOwn = !!item.own[slot];
+  const [wantsOwn, setWantsOwn] = useState(false);
+  // One that has its own is only given another, or goes back to the shared one.
+  const isOwn = hasOwn || wantsOwn;
 
   const uploadUrl = upload?.url;
 
@@ -273,7 +318,7 @@ function ArtworkChooserModal({
   );
 
   const handleApplyPress = useCallback(() => {
-    const place = { itemId: item.id, slot };
+    const place = { itemId: item.id, slot, own: isOwn };
     const options = { onSuccess: onDone };
 
     if (upload) {
@@ -281,13 +326,32 @@ function ArtworkChooserModal({
     } else if (candidate) {
       mutate({ ...place, uid: candidate.uid }, options);
     }
-  }, [item.id, slot, upload, candidate, mutate, onDone]);
+  }, [item.id, slot, isOwn, upload, candidate, mutate, onDone]);
+
+  const handleSharePress = useCallback(() => {
+    share({ itemId: item.id, slot }, { onSuccess: onDone });
+  }, [item.id, slot, share, onDone]);
 
   const label = translate(SLOT_LABELS[slot]);
   // A season usually keeps no backdrop, so one chosen for its show leaves it alone.
-  const alsoChanged = item.sharedWith.filter((id) =>
-    slotsOf.get(id)?.includes(slot)
+  const canHave = (other?: ArtworkItem) => !!other?.slots.includes(slot);
+  const sharing = item.sharedWith.filter((id) => {
+    const other = items.get(id);
+
+    return canHave(other) && !other?.own[slot];
+  });
+  // The same show or film in another library.
+  const twins = [...items.values()].filter(
+    (other) =>
+      other.id !== item.id &&
+      canHave(other) &&
+      other.place.kind === item.place.kind &&
+      other.place.main === item.place.main
   );
+  const alsoChanged = isOwn ? twins.map(({ id }) => id) : sharing;
+  const inTheWay = item.inTheWay?.[slot];
+  const canHaveOwn =
+    !!item.place.main && (sharing.length > 0 || item.preferred !== 'on');
   const current = item.images[slot]?.[0];
   const chosenUrl =
     upload?.url ??
@@ -323,15 +387,53 @@ function ArtworkChooserModal({
             )}
           </div>
 
+          {hasOwn ? (
+            <Alert kind={kinds.INFO}>
+              {translate('ArtworkHasOwn')}
+              <SpinnerButton
+                className={styles.share}
+                isSpinning={isSharing}
+                isDisabled={isPending}
+                onPress={handleSharePress}
+              >
+                {translate('ArtworkUseShared')}
+              </SpinnerButton>
+            </Alert>
+          ) : null}
+
+          {canHaveOwn && !hasOwn ? (
+            <div className={styles.slots} role="group">
+              {[false, true].map((own) => (
+                <ScopeButton
+                  key={String(own)}
+                  isOwn={own}
+                  isSelected={own === isOwn}
+                  isDisabled={isPending}
+                  onSelect={setWantsOwn}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {isOwn && !hasOwn ? (
+            <Alert kind={kinds.INFO}>{translate('ArtworkOwnHelp')}</Alert>
+          ) : null}
+
+          {inTheWay ? (
+            <Alert kind={kinds.WARNING}>
+              {translate('ArtworkInTheWay', { file: inTheWay })}
+            </Alert>
+          ) : null}
+
           {alsoChanged.length ? (
             <Alert kind={kinds.INFO}>
-              {translate('ArtworkAlsoChanges', {
+              {translate(isOwn ? 'ArtworkAlsoOwn' : 'ArtworkAlsoChanges', {
                 items: alsoChanged.map((id) => names.get(id) ?? id).join(', '),
               })}
             </Alert>
           ) : null}
 
-          {item.preferred === 'off' ? (
+          {item.preferred === 'off' && !isOwn ? (
             <Alert kind={kinds.WARNING}>{translate('ArtworkWontLast')}</Alert>
           ) : null}
 
@@ -400,8 +502,8 @@ function ArtworkChooserModal({
           </Button>
           <SpinnerButton
             kind={kinds.PRIMARY}
-            isSpinning={isPending}
-            isDisabled={!candidate && !upload}
+            isSpinning={isChoosing}
+            isDisabled={isPending || (!candidate && !upload)}
             onPress={handleApplyPress}
           >
             {translate('ArtworkUse')}

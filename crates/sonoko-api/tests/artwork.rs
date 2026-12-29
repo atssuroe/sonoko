@@ -65,7 +65,7 @@ impl World {
         answer(&jellyfin, CONFIG, config).await;
         let fetchers = |name: &str| json!({ "TypeOptions": [{ "Type": "Series", "MetadataFetchers": [name] }] });
         let folders = json!([
-            { "Name": "Anime", "ItemId": "aaaa", "LibraryOptions": fetchers("Shoko") },
+            { "Name": "Anime", "ItemId": "aaaa", "Locations": ["/config/data/Shokofin/VFS/aaaa"], "LibraryOptions": fetchers("Shoko") },
             { "Name": "Television", "ItemId": "bbbb", "LibraryOptions": fetchers("TheMovieDb") },
         ]);
         answer(&jellyfin, "/Library/VirtualFolders", folders).await;

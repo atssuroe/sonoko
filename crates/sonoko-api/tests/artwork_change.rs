@@ -44,6 +44,11 @@ struct World {
     /// An item Jellyfin fails to change.
     broken: Option<String>,
     writes: Vec<String>,
+    /// Jellyfin's scans: how many ended, and whether one runs.
+    scans: usize,
+    scanning: bool,
+    /// The library reads the real folders, where this file is.
+    beside: Option<String>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -149,9 +154,16 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, headers: 
         ("GET", ["Plugins", ..]) => {
             ok(json!({ "DefaultLibraryStructure": "AniDB_Anime", "Image": { "Default": { "UsePreferred": true } } }))
         }
+        ("GET", ["ScheduledTasks"]) => ok(json!([{ "Key": "RefreshLibrary", "State": if world.scanning { "Running" } else { "Idle" },
+            "LastExecutionResult": { "EndTimeUtc": format!("2026-12-29T00:00:{:02}Z", world.scans) } }])),
+        ("GET", ["Items", id, "Images"]) => {
+            let path = world.beside.clone().expect("only asked of real folders");
+            ok(if *id == "a0" { json!([{ "ImageType": "Primary", "Path": path }]) } else { json!([]) })
+        }
         ("GET", ["Library", "VirtualFolders"]) => {
+            let folder = if world.beside.is_some() { "/anime" } else { "/config/data/Shokofin/VFS/aaaa" };
             let options = json!({ "TypeOptions": [{ "MetadataFetchers": ["Shoko"] }] });
-            ok(json!([{ "Name": "Anime", "ItemId": "aaaa", "LibraryOptions": options }]))
+            ok(json!([{ "Name": "Anime", "ItemId": "aaaa", "Locations": [folder], "LibraryOptions": options }]))
         }
         ("GET", ["Items"]) => {
             let ids: Vec<String> = world.posters.iter().map(|(id, _)| id.clone()).collect();
@@ -428,4 +440,144 @@ async fn bad_requests_change_nothing() {
     assert_eq!(set.choose("a0", "primary", UPLOADED).await.status, StatusCode::BAD_REQUEST, "not offered for this entry");
     assert_eq!(set.call("POST", "artwork/changes/99/undo", None).await.status, StatusCode::NOT_FOUND);
     assert_eq!(set.writes(), 0);
+}
+
+impl Set {
+    async fn own(&self, item: &str, uid: &str) -> common::Answer {
+        self.call("PUT", "series/{id}/artwork/choice", Some(json!({ "itemId": item, "slot": "primary", "uid": uid, "own": true }))).await
+    }
+
+    fn poster(&self, id: &str) -> Option<Vec<u8>> {
+        self.world.lock().unwrap().posters.iter().find(|(known, _)| known == id).unwrap().1.clone()
+    }
+
+    fn lose(&self, id: &str) {
+        self.world.lock().unwrap().posters.iter_mut().find(|(known, _)| known == id).unwrap().1 = Some(jpeg("something else"));
+    }
+
+    /// Runs the check by hand, and answers its summary.
+    async fn check(&self) -> String {
+        let started = self.call("POST", "command", Some(json!({ "name": "CheckArtwork" }))).await;
+        let done = common::finished_command(&self.state, started.body["id"].as_i64().unwrap()).await;
+        assert_eq!(done["status"], "completed", "{done}");
+        done["message"].as_str().unwrap().to_string()
+    }
+
+    async fn health(&self) -> Vec<String> {
+        let health = self.call("GET", "health", None).await.body;
+        let ours = health.as_array().unwrap().iter().filter(|finding| finding["source"] == "Artwork");
+        ours.map(|finding| finding["message"].as_str().unwrap().to_string()).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_show_has_a_picture_of_its_own() {
+    let set = Set::new(vec![link(1, OLD, true)]).await;
+    let made = set.own("a0", NEW).await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    assert_eq!(set.posters(), [Some(jpeg("new")), Some(jpeg("season")), Some(jpeg("new")), None], "the show in both libraries, no season");
+    assert!(set.world.lock().unwrap().writes.iter().all(|write| write.starts_with("POST /Items/")), "Shoko isn't told");
+    assert_eq!(made.body["own"]["b0"]["primary"]["state"], "kept");
+    assert_eq!(made.body["own"]["a01"], json!({}));
+
+    // The shared picture changes around it, and not through it.
+    assert_eq!(set.choose("a0", "primary", REMOTE).await.status, StatusCode::BAD_REQUEST);
+    let shared = set.choose("a01", "primary", REMOTE).await;
+    assert_eq!(set.posters(), [Some(jpeg("new")), Some(jpeg("remote")), Some(jpeg("new")), Some(jpeg("remote"))]);
+
+    // Undo gives it the picture the seasons have now, not the one it had then.
+    let undone = set.call("POST", &format!("artwork/changes/{}/undo", made.body["changes"][0]["id"]), None).await;
+    assert_eq!(undone.status, StatusCode::OK, "{}", undone.body);
+    assert_eq!(set.poster("a0"), Some(jpeg("remote")));
+    assert_eq!(undone.body["own"]["a0"], json!({}));
+    set.call("POST", &format!("artwork/changes/{}/undo", shared.body["changes"][0]["id"]), None).await;
+    assert_eq!(set.poster("a01"), Some(jpeg("season")));
+}
+
+#[tokio::test]
+async fn undoing_the_shared_picture_leaves_an_own_one() {
+    let set = Set::new(vec![]).await;
+    let shared = set.choose("a0", "primary", NEW).await;
+    set.own("a0", OLD).await;
+    let undone = set.call("POST", &format!("artwork/changes/{}/undo", shared.body["changes"][0]["id"]), None).await;
+    assert_eq!(undone.status, StatusCode::OK, "{}", undone.body);
+    assert_eq!((set.poster("a0"), set.poster("a01")), (Some(jpeg("old")), Some(jpeg("season"))));
+}
+
+#[tokio::test]
+async fn own_pictures_step_back_one_by_one_or_all_at_once() {
+    let set = Set::new(vec![]).await;
+    set.own("a0", OLD).await;
+    let second = set.own("a0", NEW).await.body["changes"][0]["id"].clone();
+    set.call("POST", &format!("artwork/changes/{second}/undo"), None).await;
+    assert_eq!(set.poster("a0"), Some(jpeg("old")), "the one before stands again");
+    assert_eq!(set.check().await, "All chosen artwork is in place");
+    set.own("a0", NEW).await;
+    let shared = set.call("DELETE", "series/{id}/artwork/choice?itemId=a0&slot=primary", None).await;
+    assert_eq!(shared.status, StatusCode::OK, "{}", shared.body);
+    assert_eq!(set.poster("a0"), Some(jpeg("season")));
+    set.lose("a0");
+    assert_eq!(set.check().await, "No artwork was chosen, so there is nothing to keep");
+}
+
+#[tokio::test]
+async fn a_lost_picture_is_put_back_once_a_day_and_new_items_get_it() {
+    let set = Set::new(vec![]).await;
+    set.own("a0", NEW).await;
+    let writes = set.writes();
+    assert_eq!(set.check().await, "All chosen artwork is in place");
+    assert_eq!(set.writes(), writes);
+
+    set.lose("a0");
+    set.world.lock().unwrap().scanning = true;
+    assert!(set.check().await.contains("is scanning"));
+    assert_eq!(set.writes(), writes);
+    set.world.lock().unwrap().scanning = false;
+    assert_eq!(set.check().await, "Put back the poster of Item a0");
+    assert_eq!(set.poster("a0"), Some(jpeg("new")));
+    assert_eq!(set.health().await, Vec::<String>::new());
+
+    // Lost again at once: something else is at it.
+    set.lose("a0");
+    set.check().await;
+    assert_eq!(set.poster("a0"), Some(jpeg("something else")));
+    assert!(set.health().await[0].contains("twice within a day"), "{:?}", set.health().await);
+    let page = set.call("GET", "series/{id}/artwork", None).await.body;
+    assert_eq!(page["shows"][0]["own"]["primary"]["state"], "left");
+
+    // A regrouping: new items in place of the old.
+    {
+        let mut world = set.world.lock().unwrap();
+        world.posters[0] = ("c0".into(), Some(jpeg("season")));
+        world.posters[1] = ("c01".into(), Some(jpeg("season")));
+    }
+    assert_eq!(set.check().await, "Put back the poster of Item c0");
+    assert_eq!((set.poster("c0"), set.poster("c01")), (Some(jpeg("new")), Some(jpeg("season"))));
+    assert_eq!(set.health().await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_file_beside_the_videos_is_named() {
+    let set = Set::new(vec![]).await;
+    set.world.lock().unwrap().beside = Some("/anime/Show/poster.jpg".into());
+    let page = set.call("GET", "series/{id}/artwork", None).await.body;
+    assert_eq!(page["shows"][0]["inTheWay"], json!({ "primary": "/anime/Show/poster.jpg" }));
+    set.own("a0", NEW).await;
+    set.lose("a0");
+    let writes = set.writes();
+    set.check().await;
+    assert_eq!(set.writes(), writes, "it would only be lost again");
+    assert!(set.health().await[0].starts_with("/anime/Show/poster.jpg is in the way"), "{:?}", set.health().await);
+}
+
+#[tokio::test]
+async fn a_choice_follows_its_anime_when_its_franchise_goes() {
+    let set = Set::new(vec![]).await;
+    let made = set.own("a0", NEW).await.body["changes"][0]["id"].as_i64().unwrap();
+    sqlx::query("DELETE FROM franchise").execute(set.state.store.pool()).await.unwrap();
+    let kept = set.state.store.own_artwork().await.unwrap();
+    assert_eq!((kept[0].id, kept[0].aid, kept[0].franchise_id), (made, Some(1), 0));
+    set.lose("a0");
+    set.check().await;
+    assert_eq!(set.poster("a0"), Some(jpeg("new")));
 }

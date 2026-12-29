@@ -1,4 +1,4 @@
-//! Pictures chosen on the Artwork page (see migration 0024).
+//! Pictures chosen on the Artwork page (see migrations 0024 and 0025).
 
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
@@ -10,7 +10,11 @@ use crate::{Result, Store, now};
 pub struct ArtworkChange {
     pub id: i64,
     pub at: String,
+    /// The franchise holding `aid`, else the one it was made in. 0 when both are gone.
     pub franchise_id: i64,
+    pub aid: Option<i64>,
+    /// Some items' own picture, which only Sonoko keeps.
+    pub own: bool,
     pub target: String,
     pub slot: String,
     pub entry_kind: String,
@@ -25,25 +29,45 @@ pub struct ArtworkChange {
     pub state: String,
 }
 
-const COLUMNS: &str = "id, at, franchise_id, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state";
+/// The franchise a change belongs to now.
+const FRANCHISE: &str =
+    "COALESCE((SELECT entry.franchise_id FROM franchise_entry AS entry WHERE entry.aid = artwork_change.aid), franchise_id, 0)";
+const COLUMNS: &str =
+    "aid, own, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state";
+
+/// What [`change`] reads.
+fn columns() -> String {
+    format!("id, at, {FRANCHISE}, {COLUMNS}")
+}
+
+/// An item with a picture of its own, as Sonoko last left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkPut {
+    pub change_id: i64,
+    pub jellyfin_id: String,
+    pub tag: Option<String>,
+    pub lost_at: Option<String>,
+}
 
 fn change(row: &SqliteRow) -> ArtworkChange {
     ArtworkChange {
         id: row.get(0),
         at: row.get(1),
         franchise_id: row.get(2),
-        target: row.get(3),
-        slot: row.get(4),
-        entry_kind: row.get(5),
-        entry_id: row.get(6),
-        uid: row.get(7),
-        source: row.get(8),
-        content_type: row.get(9),
+        aid: row.get(3),
+        own: row.get(4),
+        target: row.get(5),
+        slot: row.get(6),
+        entry_kind: row.get(7),
+        entry_id: row.get(8),
+        uid: row.get(9),
+        source: row.get(10),
+        content_type: row.get(11),
         data: None,
-        previous_uid: row.get(10),
-        previous_link_json: row.get(11),
-        items_json: row.get(12),
-        state: row.get(13),
+        previous_uid: row.get(12),
+        previous_link_json: row.get(13),
+        items_json: row.get(14),
+        state: row.get(15),
     }
 }
 
@@ -51,12 +75,14 @@ impl Store {
     /// Records a change about to be made, as pending. Answers its ID.
     pub async fn add_artwork_change(&self, change: &ArtworkChange) -> Result<i64> {
         Ok(sqlx::query(
-            "INSERT INTO artwork_change (at, franchise_id, target, slot, entry_kind, entry_id, uid, source, content_type, data,
+            "INSERT INTO artwork_change (at, franchise_id, aid, own, target, slot, entry_kind, entry_id, uid, source, content_type, data,
                                          previous_uid, previous_link_json, items_json, state)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
         )
         .bind(now())
         .bind(change.franchise_id)
+        .bind(change.aid)
+        .bind(change.own)
         .bind(&change.target)
         .bind(&change.slot)
         .bind(&change.entry_kind)
@@ -85,7 +111,7 @@ impl Store {
     }
 
     pub async fn artwork_change(&self, id: i64) -> Result<Option<ArtworkChange>> {
-        let sql = format!("SELECT {COLUMNS} FROM artwork_change WHERE id = ?");
+        let sql = format!("SELECT {} FROM artwork_change WHERE id = ?", columns());
         Ok(sqlx::query(&sql).bind(id).fetch_optional(self.pool()).await?.as_ref().map(change))
     }
 
@@ -98,15 +124,104 @@ impl Store {
             .await?)
     }
 
+    /// The pictures of items' own that stand, newest first.
+    pub async fn own_artwork(&self) -> Result<Vec<ArtworkChange>> {
+        let sql = format!(
+            "SELECT {} FROM artwork_change WHERE own = 1 AND state <> 'undone' AND id = (SELECT MAX(id) FROM artwork_change AS other
+                 WHERE other.target = artwork_change.target AND other.slot = artwork_change.slot AND other.state <> 'undone')
+             ORDER BY id DESC",
+            columns()
+        );
+        Ok(sqlx::query(&sql).fetch_all(self.pool()).await?.iter().map(change).collect())
+    }
+
+    /// The choice that stood for the same slot before this one, if it still would.
+    pub async fn artwork_change_before(&self, change_made: &ArtworkChange) -> Result<Option<ArtworkChange>> {
+        let sql = format!(
+            "SELECT {} FROM artwork_change WHERE target = ? AND slot = ? AND id < ? AND state <> 'undone' ORDER BY id DESC LIMIT 1",
+            columns()
+        );
+        let query = sqlx::query(&sql).bind(&change_made.target).bind(&change_made.slot).bind(change_made.id);
+        Ok(query.fetch_optional(self.pool()).await?.as_ref().map(change))
+    }
+
+    /// Whether any choice that Shoko keeps stands.
+    pub async fn has_shared_artwork(&self) -> Result<bool> {
+        Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM artwork_change WHERE own = 0 AND state <> 'undone')")
+            .fetch_one(self.pool())
+            .await?)
+    }
+
+    /// A change's picture, when Sonoko has it.
+    pub async fn artwork_data(&self, id: i64) -> Result<Option<Vec<u8>>> {
+        Ok(sqlx::query_scalar("SELECT data FROM artwork_change WHERE id = ?").bind(id).fetch_optional(self.pool()).await?.flatten())
+    }
+
+    /// Ends every choice standing for a slot of a target.
+    pub async fn end_artwork_changes(&self, target: &str, slot: &str) -> Result<()> {
+        sqlx::query("UPDATE artwork_change SET state = 'undone' WHERE target = ? AND slot = ?")
+            .bind(target)
+            .bind(slot)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn artwork_puts(&self) -> Result<Vec<ArtworkPut>> {
+        let rows = sqlx::query("SELECT change_id, jellyfin_id, tag, lost_at FROM artwork_put").fetch_all(self.pool()).await?;
+        Ok(rows
+            .iter()
+            .map(|row| ArtworkPut { change_id: row.get(0), jellyfin_id: row.get(1), tag: row.get(2), lost_at: row.get(3) })
+            .collect())
+    }
+
+    pub async fn set_artwork_put(&self, put: &ArtworkPut) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO artwork_put (change_id, jellyfin_id, tag, lost_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT (change_id, jellyfin_id) DO UPDATE SET tag = excluded.tag, lost_at = excluded.lost_at",
+        )
+        .bind(put.change_id)
+        .bind(&put.jellyfin_id)
+        .bind(&put.tag)
+        .bind(&put.lost_at)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn delete_artwork_put(&self, change_id: i64, jellyfin_id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM artwork_put WHERE change_id = ? AND jellyfin_id = ?")
+            .bind(change_id)
+            .bind(jellyfin_id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// The anime of each Shoko series Sonoko knows, by the series' ID.
+    pub async fn anime_by_shoko_series(&self) -> Result<std::collections::HashMap<i64, i64>> {
+        let sql = "SELECT shoko_series_id, aid FROM anidb_anime WHERE shoko_series_id IS NOT NULL";
+        Ok(sqlx::query(sql).fetch_all(self.pool()).await?.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
+    /// The AniDB episode of a Shoko episode.
+    pub async fn episode_by_shoko_episode(&self, shoko_episode_id: i64) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar("SELECT eid FROM anidb_episode WHERE shoko_episode_id = ?")
+            .bind(shoko_episode_id)
+            .fetch_optional(self.pool())
+            .await?)
+    }
+
     /// A franchise's changes, newest first, each with whether it is the one standing for its slot.
     pub async fn artwork_changes(&self, franchise_id: i64, limit: i64) -> Result<Vec<(ArtworkChange, bool)>> {
         let sql = format!(
-            "SELECT {COLUMNS}, state <> 'undone' AND id = (SELECT MAX(id) FROM artwork_change AS other
+            "SELECT {}, state <> 'undone' AND id = (SELECT MAX(id) FROM artwork_change AS other
                  WHERE other.target = artwork_change.target AND other.slot = artwork_change.slot AND other.state <> 'undone')
-             FROM artwork_change WHERE franchise_id = ? ORDER BY id DESC LIMIT ?"
+             FROM artwork_change WHERE {FRANCHISE} = ? ORDER BY id DESC LIMIT ?",
+            columns()
         );
         let rows = sqlx::query(&sql).bind(franchise_id).bind(limit).fetch_all(self.pool()).await?;
-        Ok(rows.iter().map(|row| (change(row), row.get(14))).collect())
+        Ok(rows.iter().map(|row| (change(row), row.get(16))).collect())
     }
 
     /// Drops changes older than `before` that no longer stand. Answers how many, and the item lists of all that stay (which
