@@ -85,7 +85,13 @@ function SeasonRow({
         slot="primary"
         showLabel={false}
         // Another franchise's pictures are changed on its own page, which knows everything that shares them.
-        onPick={season.entry && !season.otherFranchise ? onPick : undefined}
+        onPick={
+          season.entry &&
+          !season.otherFranchise &&
+          season.slots.includes('primary')
+            ? onPick
+            : undefined
+        }
       />
       <div className={styles.seasonInfo}>
         <div className={styles.seasonTitle}>
@@ -139,7 +145,9 @@ function ItemSection({
             key={slot}
             item={item}
             slot={slot}
-            onPick={item.entry && isChoiceSlot(slot) ? onPick : undefined}
+            onPick={
+              item.entry && item.slots.includes(slot) ? onPick : undefined
+            }
           />
         ))}
       </div>
@@ -197,6 +205,18 @@ function ArtworkContent({
 
     return found;
   }, [shows, movies, collections, artwork.libraries]);
+
+  const slotsOf = useMemo(
+    () =>
+      new Map(
+        [
+          ...shows.flatMap((show) => [show, ...show.seasons]),
+          ...movies,
+          ...collections,
+        ].map(({ id, slots }) => [id, slots])
+      ),
+    [shows, movies, collections]
+  );
 
   const titles = useMemo(
     () => new Map(anime.map(({ aid, title }) => [aid, title])),
@@ -301,6 +321,7 @@ function ArtworkContent({
         <ArtworkChooserModal
           seriesId={seriesId}
           item={picking.item}
+          slotsOf={slotsOf}
           initialSlot={picking.slot}
           names={names}
           onDone={handleDone}

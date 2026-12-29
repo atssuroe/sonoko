@@ -66,7 +66,9 @@ class Chooser:
 
     def full(self, what, item, slot, path, width, sure_before=True):
         """The whole life of a choice: made, scanned over, refreshed over, undone, refreshed over again."""
-        items = [item["id"], *item["sharedWith"]]
+        # Those whose library keeps this kind: by default no season keeps a backdrop.
+        slots = {r["id"]: r["slots"] for r in rows(self.page)}
+        items = [i for i in (item["id"], *item["sharedWith"]) if slot in slots[i]]
         before = self.widths(items, slot)
         made = self.upload(item, slot, path)
         now = self.widths(items, slot)

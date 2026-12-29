@@ -194,6 +194,8 @@ interface ArtworkChooserModalProps {
   item: ArtworkItem;
   initialSlot: ChoiceSlot;
   names: Map<string, string>;
+  /** What each item of the page can have, by its ID. */
+  slotsOf: Map<string, ArtworkSlot[]>;
   onDone: (result: ArtworkResult) => void;
   onModalClose: () => void;
 }
@@ -203,6 +205,7 @@ function ArtworkChooserModal({
   item,
   initialSlot,
   names,
+  slotsOf,
   onDone,
   onModalClose,
 }: ArtworkChooserModalProps) {
@@ -281,6 +284,10 @@ function ArtworkChooserModal({
   }, [item.id, slot, upload, candidate, mutate, onDone]);
 
   const label = translate(SLOT_LABELS[slot]);
+  // A season usually keeps no backdrop, so one chosen for its show leaves it alone.
+  const alsoChanged = item.sharedWith.filter((id) =>
+    slotsOf.get(id)?.includes(slot)
+  );
   const current = item.images[slot]?.[0];
   const chosenUrl =
     upload?.url ??
@@ -303,23 +310,23 @@ function ArtworkChooserModal({
 
         <ModalBody>
           <div className={styles.slots} role="group">
-            {CHOICE_SLOTS.map((name) => (
-              <SlotButton
-                key={name}
-                slot={name}
-                isSelected={name === slot}
-                isDisabled={isPending}
-                onSelect={handleSlotPress}
-              />
-            ))}
+            {CHOICE_SLOTS.filter((name) => item.slots.includes(name)).map(
+              (name) => (
+                <SlotButton
+                  key={name}
+                  slot={name}
+                  isSelected={name === slot}
+                  isDisabled={isPending}
+                  onSelect={handleSlotPress}
+                />
+              )
+            )}
           </div>
 
-          {item.sharedWith.length ? (
+          {alsoChanged.length ? (
             <Alert kind={kinds.INFO}>
               {translate('ArtworkAlsoChanges', {
-                items: item.sharedWith
-                  .map((id) => names.get(id) ?? id)
-                  .join(', '),
+                items: alsoChanged.map((id) => names.get(id) ?? id).join(', '),
               })}
             </Alert>
           ) : null}
@@ -355,7 +362,9 @@ function ArtworkChooserModal({
 
           {isWrongShape(slot, size?.width, size?.height) ? (
             <Alert kind={kinds.WARNING}>
-              {translate('ArtworkWrongShape', { label })}
+              {translate('ArtworkWrongShape', {
+                label: label.toLowerCase(),
+              })}
             </Alert>
           ) : null}
 
@@ -395,7 +404,7 @@ function ArtworkChooserModal({
             isDisabled={!candidate && !upload}
             onPress={handleApplyPress}
           >
-            {translate('ArtworkUse', { label: label.toLowerCase() })}
+            {translate('ArtworkUse')}
           </SpinnerButton>
         </ModalFooter>
       </ModalContent>

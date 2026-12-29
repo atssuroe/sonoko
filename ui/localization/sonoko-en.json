@@ -88,7 +88,7 @@
   "ArtworkUndo": "Undo",
   "ArtworkUndone": "Undone",
   "ArtworkUpload": "Upload Picture",
-  "ArtworkUse": "Use This {label}",
+  "ArtworkUse": "Use This Picture",
   "ArtworkWarningNoLibrary": "No Jellyfin library uses Shokofin (named Shoko in a library's metadata downloaders).",
   "ArtworkWarningNoSettings": "Shokofin's settings could not be read, so Sonoko can't tell whether Shoko's preferred images are used: {error}",
   "ArtworkWarningNoShoko": "Shoko isn't connected, so where some pictures come from is unknown. Check Settings > Shoko.",

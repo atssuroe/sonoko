@@ -395,6 +395,14 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
             "library": library_of.get(&item.id).filter(|name| !name.is_empty()),
             "url": client.web_url(&item.id),
             "images": images(value),
+            // The kinds that can be chosen: one the library doesn't fetch would go at the next refresh.
+            "slots": crate::artwork_change::Slot::ALL
+                .into_iter()
+                .filter(|slot| {
+                    let library = library_of.get(&item.id).and_then(|name| libraries.iter().find(|library| &library.name == name));
+                    library.is_none_or(|library| library.fetches(text(value, "Type").unwrap_or_default(), slot.kind()))
+                })
+                .collect::<Vec<_>>(),
             "entry": entry,
             // The anime an entry is, when it is one of the franchise's.
             "aid": match entry { Some(Entry::ShokoSeries(id)) => by_series.get(id), _ => None },

@@ -71,8 +71,10 @@ pub enum Slot {
 }
 
 impl Slot {
+    pub const ALL: [Self; 3] = [Self::Primary, Self::Backdrop, Self::Logo];
+
     /// Its name in Shoko's and in Jellyfin's routes, which agree.
-    fn kind(self) -> &'static str {
+    pub fn kind(self) -> &'static str {
         match self {
             Self::Primary => "Primary",
             Self::Backdrop => "Backdrop",
@@ -97,7 +99,7 @@ impl Slot {
     }
 
     fn parse(name: &str) -> Option<Self> {
-        [Self::Primary, Self::Backdrop, Self::Logo].into_iter().find(|slot| slot.name() == name)
+        Self::ALL.into_iter().find(|slot| slot.name() == name)
     }
 }
 
@@ -132,7 +134,8 @@ struct Subject {
     items: Vec<Value>,
 }
 
-fn subject(page: &Value, item_id: &str) -> Result<Subject, ApiError> {
+/// `slot`: what the choice is for, as an item only gets the kinds its library keeps.
+fn subject(page: &Value, item_id: &str, slot: Slot) -> Result<Subject, ApiError> {
     let row = rows(page).find(|row| row["id"] == item_id).ok_or_else(ApiError::not_found)?;
     let entry = &row["entry"];
     let id = entry["id"].as_str().map(str::to_string).or_else(|| entry["id"].as_i64().map(|id| id.to_string()));
@@ -140,7 +143,11 @@ fn subject(page: &Value, item_id: &str) -> Result<Subject, ApiError> {
         return Err(ApiError::bad_request("Sonoko can't tell where this item's pictures come from, so it can't change them"));
     };
     let entity = entity(kind, &id).ok_or_else(|| ApiError::internal("unknown kind of entry"))?;
-    let items = rows(page).filter(|row| &row["entry"] == entry).cloned().collect();
+    let has_slot = |row: &Value| row["slots"].as_array().is_some_and(|slots| slots.iter().any(|name| name == slot.name()));
+    if !has_slot(row) {
+        return Err(ApiError::bad_request("This Jellyfin library is set not to keep pictures of this kind for this item"));
+    }
+    let items = rows(page).filter(|row| &row["entry"] == entry && has_slot(row)).cloned().collect();
     Ok(Subject { kind: kind.to_string(), id, entity, items })
 }
 
@@ -187,7 +194,7 @@ pub async fn candidates(
     Path(franchise_id): Path<i64>,
     Query(place): Query<Place>,
 ) -> Result<Json<Value>, ApiError> {
-    let subject = subject(&page(&state, franchise_id).await?, &place.item_id)?;
+    let subject = subject(&page(&state, franchise_id).await?, &place.item_id, place.slot)?;
     let shoko = shoko(&state)?;
     let images = shoko.entity_images(&subject.entity).await.map_err(shoko_problem)?.unwrap_or_default();
     let preferred = shoko.image_links(&subject.entity, place.slot.kind()).await.map_err(shoko_problem)?;
@@ -273,7 +280,7 @@ pub async fn choose(
         return Err(ApiError::bad_request("That isn't an image's ID"));
     }
     let shoko = shoko(&state)?;
-    let subject = subject(&page(&state, franchise_id).await?, &choice.place.item_id)?;
+    let subject = subject(&page(&state, franchise_id).await?, &choice.place.item_id, choice.place.slot)?;
     // Only an image the entry is offered: what the page showed.
     let images = shoko.entity_images(&subject.entity).await.map_err(shoko_problem)?.unwrap_or_default();
     let offered = choice.place.slot.of(images).into_iter().find(|image| image.uid == choice.uid);
@@ -308,7 +315,7 @@ pub async fn upload(
     }
     let content_type = sniff(&bytes).ok_or_else(|| ApiError::bad_request("Only JPEG, PNG and WebP pictures can be used"))?;
     let shoko = shoko(&state)?;
-    let subject = subject(&page(&state, franchise_id).await?, &place.item_id)?;
+    let subject = subject(&page(&state, franchise_id).await?, &place.item_id, place.slot)?;
     // Asked first: it needs an administrator too, so a refused key leaves no stray image in Shoko.
     shoko.image_links(&subject.entity, place.slot.kind()).await.map_err(shoko_problem)?;
     let stored = shoko.upload_image(bytes.clone(), content_type).await.map_err(shoko_problem)?;

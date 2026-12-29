@@ -191,6 +191,18 @@ pub struct JellyfinLibrary {
     pub name: String,
     /// Shokofin supplies its metadata (for any type of item), which is how Shokofin itself tells its libraries.
     pub shokofin: bool,
+    /// What the library says of the images it fetches: (type of item, kind of image, whether it fetches any).
+    images: Vec<(String, String, bool)>,
+}
+
+impl JellyfinLibrary {
+    /// Whether the library fetches a kind of image for a type of item (`Series`, `Season`, ...). One it doesn't fetch
+    /// can be set, but goes when its images are replaced. Unless told otherwise Jellyfin fetches the posters, logos
+    /// and backdrops of all but seasons, which have no backdrop (`TypeOptions.DefaultImageOptions`).
+    pub fn fetches(&self, item_type: &str, kind: &str) -> bool {
+        let told = self.images.iter().find(|(item, image, _)| item == item_type && image == kind);
+        told.map_or(!(item_type == "Season" && kind == "Backdrop"), |(_, _, any)| *any)
+    }
 }
 
 /// An image Jellyfin keeps for an item.
@@ -221,7 +233,14 @@ impl JellyfinClient {
                     let fetchers = field(options, "MetadataFetchers").and_then(Value::as_array);
                     fetchers.into_iter().flatten().any(|fetcher| fetcher.as_str() == Some("Shoko"))
                 });
-                JellyfinLibrary { id: text(folder, "ItemId"), name: text(folder, "Name"), shokofin }
+                let images = types.into_iter().flatten().flat_map(|options| {
+                    let of = text(options, "Type");
+                    field(options, "ImageOptions").and_then(Value::as_array).into_iter().flatten().map(move |image| {
+                        let any = field(image, "Limit").and_then(Value::as_i64).is_none_or(|limit| limit > 0);
+                        (of.clone(), field(image, "Type").and_then(Value::as_str).unwrap_or_default().to_string(), any)
+                    })
+                });
+                JellyfinLibrary { id: text(folder, "ItemId"), name: text(folder, "Name"), shokofin, images: images.collect() }
             })
             .collect())
     }

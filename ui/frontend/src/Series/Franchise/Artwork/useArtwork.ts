@@ -30,6 +30,8 @@ export interface ArtworkItem {
   library: string | null;
   url: string;
   images: Partial<Record<ArtworkSlot, { tag: string; url: string }[]>>;
+  /** The kinds that can be chosen: those its library keeps. */
+  slots: ArtworkSlot[];
   entry: ArtworkEntry | null;
   aid: number | null;
   sharedWith: string[];

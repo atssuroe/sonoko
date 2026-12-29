@@ -364,6 +364,9 @@ async fn a_backdrop_takes_the_first_ones_place() {
     let made = set.choose("a0", "backdrop", NEW).await;
     assert_eq!(made.status, StatusCode::OK, "{}", made.body);
     assert_eq!(set.world.lock().unwrap().backdrops, [jpeg("new"), jpeg("second one")]);
+    let went: Vec<&str> = made.body["changes"][0]["items"].as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap()).collect();
+    assert_eq!(went, ["a0", "b0"], "not the seasons: Jellyfin keeps no backdrop for them");
+    assert_eq!(set.choose("a01", "backdrop", NEW).await.status, StatusCode::BAD_REQUEST);
     set.call("POST", &format!("artwork/changes/{}/undo", made.body["changes"][0]["id"]), None).await;
     assert_eq!(set.world.lock().unwrap().backdrops, [jpeg("first"), jpeg("second one")]);
 }
