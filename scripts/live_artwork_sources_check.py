@@ -154,7 +154,8 @@ def fill(name, sonoko, at):
     said = at.command("FillArtwork", slots=list(slots), seriesId=sonoko.id)
     record("gate", name, "a second run finds nothing more to do", said.startswith("Filled in 0") and look() == after, said)
     batch = next((c for c in at.reread()["changes"] if c.get("fill")), None)
-    record("gate", name, "what was brought in is one line under Changes", batch is not None)
+    # Shoko may have had them all, from TMDB.
+    record("note", name, "MediUX supplied some", batch is not None)
     if batch:
         at.command("UndoArtworkSet", batchId=batch["batch"])
         now = look()

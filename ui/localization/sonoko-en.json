@@ -65,7 +65,7 @@
   "ArtworkFillBackdrops": "Fill Backdrops",
   "ArtworkFillBanners": "Fill Banners",
   "ArtworkFillDaily": "{label} Daily",
-  "ArtworkFillDailyInfo": "Each day, Sonoko can also look for the pictures below where Jellyfin has none, in Shoko and on the sites turned on above. It never replaces a picture, and takes nothing for an anime whose TMDB season it isn't sure of. What it brings in for a franchise can be undone in one go on its Artwork page.",
+  "ArtworkFillDailyInfo": "Each day, Sonoko can also look for the pictures below where Jellyfin has none, in Shoko and on the sites turned on above. It never replaces a picture, and takes nothing for an anime whose TMDB season it isn't sure of. What it brings in from the sites for a franchise can be undone in one go on its Artwork page. Pictures Shoko already had are only passed on to Jellyfin.",
   "ArtworkFilled": "Missing artwork, filled in by Sonoko",
   "ArtworkFillEpisodes": "Fill Episode Pictures",
   "ArtworkFillEpisodesDaily": "Fill Episode Pictures Daily",

@@ -639,7 +639,7 @@ async fn missing_artwork_is_filled_from_what_is_at_hand() {
     let set = Set::new().await;
     assert!(set.run("FillArtwork", json!({})).await["message"].as_str().unwrap().starts_with("No kind of artwork"), "off until chosen");
     let done = set.run("FillArtwork", json!({ "slots": ["primary", "backdrop", "thumb"] })).await;
-    assert_eq!(done["message"], "Filled in 2 missing pictures. Nothing fitting was found for 1", "{done}");
+    assert_eq!(done["message"], "Filled in 2 missing pictures, 2 with what Shoko already had. Nothing fitting was found for 1", "{done}");
     assert_eq!(set.picture("a0", "Backdrop"), Some(jpeg("held")), "Shoko had one");
     assert_eq!(set.picture("a01", "Primary"), Some(jpeg("show tall")), "the season shows what its show does: they share an entry");
     assert_eq!(set.picture("a0", "Primary"), Some(jpeg("show tall")), "which didn't change");

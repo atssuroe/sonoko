@@ -106,6 +106,7 @@ async fn run(state: &AppState, context: &JobContext) -> JobResult {
         language: settings["fillLanguage"].as_str().unwrap_or("en").to_string(),
         off: HashMap::new(),
         given: HashSet::new(),
+        at_hand: 0,
     };
     let (mut done, mut vain, mut failed) = (0, 0, 0);
     let mut stopped = None;
@@ -157,6 +158,10 @@ async fn run(state: &AppState, context: &JobContext) -> JobResult {
     state.store.set_setting(TRIED, &json!(tried).to_string()).await.map_err(store)?;
 
     let mut said = format!("Filled in {}", pictures(done));
+    if filler.at_hand > 0 {
+        // These have no line under Changes, as nothing was chosen.
+        said = format!("{said}, {} with what Shoko already had", filler.at_hand);
+    }
     if vain > 0 {
         said = format!("{said}. Nothing fitting was found for {vain}");
     }
@@ -184,6 +189,8 @@ struct Filler<'a> {
     /// The sites that failed, which aren't asked again in this run, and why.
     off: HashMap<&'static str, String>,
     given: HashSet<(String, Slot)>,
+    /// How many needed nothing new: Shoko, or an item with the same entry, had one.
+    at_hand: usize,
 }
 
 impl Filler<'_> {
@@ -236,6 +243,7 @@ impl Filler<'_> {
                 let kind = change::sniff(&bytes).unwrap_or("image/jpeg");
                 change::put(&client, id, slot, &bytes, kind).await.map_err(artwork::jellyfin_problem)?;
                 self.given.insert((id.into(), slot));
+                self.at_hand += 1;
                 return Ok(true);
             }
         }
