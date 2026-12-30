@@ -3,15 +3,19 @@
 //! - TMDB (<https://developer.themoviedb.org>): needs an account's API Read Access Token.
 //! - fanart.tv (<https://api.fanart.tv>): needs a personal key, a project key or both. Shows go by TVDB ID.
 //! - MediUX (<https://docs.mediux.io/api/>): needs no key for reading. Its show, season, film and collection IDs are TMDB's.
+//! - TheTVDB (<https://thetvdb.github.io/v4-api/>): needs a project's v4 key, and for some keys a subscriber's PIN. Shows
+//!   only, by TVDB ID: it numbers seasons its own way.
 //!
-//! Keys go in headers, never in an address. Only addresses the sites themselves gave are fetched.
+//! Keys go in headers (TheTVDB's in the body of its sign-in), never in an address. Only addresses the sites themselves gave are fetched.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::{Response, StatusCode, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use thiserror::Error;
 use url::Url;
 
@@ -27,16 +31,18 @@ pub enum Source {
     Tmdb,
     Fanart,
     Mediux,
+    Tvdb,
 }
 
 impl Source {
-    pub const ALL: [Self; 3] = [Self::Tmdb, Self::Fanart, Self::Mediux];
+    pub const ALL: [Self; 4] = [Self::Tmdb, Self::Fanart, Self::Mediux, Self::Tvdb];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Tmdb => "tmdb",
             Self::Fanart => "fanart",
             Self::Mediux => "mediux",
+            Self::Tvdb => "tvdb",
         }
     }
 
@@ -46,6 +52,7 @@ impl Source {
             Self::Tmdb => "TMDB",
             Self::Fanart => "fanart.tv",
             Self::Mediux => "MediUX",
+            Self::Tvdb => "TheTVDB",
         }
     }
 
@@ -222,6 +229,7 @@ pub struct Sites {
     pub fanart: Url,
     pub mediux: Url,
     pub mediux_images: Url,
+    pub tvdb: Url,
 }
 
 impl Default for Sites {
@@ -233,6 +241,7 @@ impl Default for Sites {
             fanart: url("https://webservice.fanart.tv/v3.2/"),
             mediux: url("https://api.mediux.io/"),
             mediux_images: url("https://img.mediux.io/"),
+            tvdb: url("https://api4.thetvdb.com/v4/"),
         }
     }
 }
@@ -244,6 +253,9 @@ pub struct Access {
     pub fanart_key: Option<String>,
     pub fanart_personal_key: Option<String>,
     pub mediux: bool,
+    pub tvdb_key: Option<String>,
+    /// A subscriber's, for a key that asks for one.
+    pub tvdb_pin: Option<String>,
 }
 
 impl Access {
@@ -252,25 +264,40 @@ impl Access {
             Source::Tmdb => self.tmdb_token.is_some(),
             Source::Fanart => self.fanart_key.is_some() || self.fanart_personal_key.is_some(),
             Source::Mediux => self.mediux,
+            Source::Tvdb => self.tvdb_key.is_some(),
         }
     }
+}
+
+/// A sign-in at TheTVDB, good for a month. Kept over clients, which are made for each use.
+#[derive(Clone, Default)]
+pub struct TvdbSession(Arc<tokio::sync::Mutex<Option<SignedIn>>>);
+
+struct SignedIn {
+    /// Whose it is: other keys need another.
+    key: Option<String>,
+    pin: Option<String>,
+    token: String,
+    /// The kinds of its shows' pictures, by TheTVDB's numbers for them.
+    kinds: Arc<HashMap<i64, Kind>>,
 }
 
 pub struct ArtworkClient {
     http: reqwest::Client,
     sites: Sites,
     access: Access,
+    tvdb: TvdbSession,
 }
 
 impl ArtworkClient {
-    pub fn new(sites: Sites, access: Access) -> Self {
+    pub fn new(sites: Sites, access: Access, tvdb: TvdbSession) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .user_agent(USER_AGENT)
             .build()
             .expect("the client builds");
-        Self { http, sites, access }
+        Self { http, sites, access, tvdb }
     }
 
     pub fn access(&self) -> &Access {
@@ -284,6 +311,7 @@ impl ArtworkClient {
             Source::Tmdb => self.answer(source, &route, etag, |found| self.tmdb(found)).await,
             Source::Fanart => self.answer(source, &route, etag, |found: Value| self.fanart(&found)).await,
             Source::Mediux => self.answer(source, &route, etag, |found| self.mediux(found)).await,
+            Source::Tvdb => self.tvdb_images(&route).await,
         }
     }
 
@@ -328,6 +356,103 @@ impl ArtworkClient {
         Ok(Answer::Found { found: read(decode(source, response).await?), etag })
     }
 
+    /// A show's TVDB ID, by TMDB.
+    pub async fn tvdb_id(&self, tmdb: i64, etag: Option<&str>) -> Result<Answer<Option<i64>>, SourceError> {
+        let read = |found: Value| found["tvdb_id"].as_i64().filter(|id| *id > 0);
+        self.answer(Source::Tmdb, &format!("tv/{tmdb}/external_ids"), etag, read).await
+    }
+
+    /// TheTVDB's token and the kinds of its pictures, signing in when there is none for these keys. `stale`: a token it
+    /// no longer takes.
+    async fn tvdb_token(&self, stale: Option<&str>) -> Result<(String, Arc<HashMap<i64, Kind>>), SourceError> {
+        let site = Source::Tvdb;
+        let mut session = self.tvdb.0.lock().await;
+        if let Some(known) = session
+            .as_ref()
+            .filter(|known| known.key == self.access.tvdb_key && known.pin == self.access.tvdb_pin && Some(known.token.as_str()) != stale)
+        {
+            return Ok((known.token.clone(), known.kinds.clone()));
+        }
+        let mut body = json!({ "apikey": self.access.tvdb_key });
+        if let Some(pin) = &self.access.tvdb_pin {
+            body["pin"] = json!(pin);
+        }
+        let address = self.sites.tvdb.join("login").expect("the route parses");
+        let response = checked(site, self.send(site, self.http.post(address).json(&body)).await?)?;
+        let found: Value = decode(site, response).await?;
+        let token = found["data"]["token"].as_str().unwrap_or_default().to_string();
+        let address = self.sites.tvdb.join("artwork/types").expect("the route parses");
+        let response = checked(site, self.send(site, self.http.get(address).bearer_auth(&token)).await?)?;
+        let types: Value = decode(site, response).await?;
+        let kinds = types["data"].as_array().into_iter().flatten().filter_map(|kind| {
+            if !kind["recordType"].as_str()?.eq_ignore_ascii_case("series") {
+                return None;
+            }
+            let of = match kind["name"].as_str()?.to_ascii_lowercase().as_str() {
+                "poster" => Kind::Poster,
+                "background" => Kind::Backdrop,
+                "clearlogo" => Kind::Logo,
+                "banner" => Kind::Banner,
+                "clearart" => Kind::ClearArt,
+                _ => return None,
+            };
+            Some((kind["id"].as_i64()?, of))
+        });
+        let kinds = Arc::new(kinds.collect::<HashMap<i64, Kind>>());
+        let (key, pin) = (self.access.tvdb_key.clone(), self.access.tvdb_pin.clone());
+        *session = Some(SignedIn { key, pin, token: token.clone(), kinds: kinds.clone() });
+        Ok((token, kinds))
+    }
+
+    async fn tvdb_images(&self, route: &str) -> Result<Answer, SourceError> {
+        let site = Source::Tvdb;
+        let address = self.sites.tvdb.join(route).expect("routes are made of numbers");
+        let (mut token, mut kinds) = self.tvdb_token(None).await?;
+        let mut response = self.send(site, self.http.get(address.clone()).bearer_auth(&token)).await;
+        if matches!(response, Err(SourceError::Unauthorized { .. })) {
+            // Its month is over.
+            (token, kinds) = self.tvdb_token(Some(&token)).await?;
+            response = self.send(site, self.http.get(address).bearer_auth(&token)).await;
+        }
+        let response = response?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(Answer::Found { found: vec![], etag: None });
+        }
+        let found: Value = decode(site, checked(site, response)?).await?;
+        let mut all: Vec<(f64, Image)> = Vec::new();
+        for picture in found["data"]["artworks"].as_array().into_iter().flatten() {
+            let Some(kind) = picture["type"].as_i64().and_then(|kind| kinds.get(&kind)).copied() else { continue };
+            // An address of a folder stands for no picture.
+            let address = |name: &str| {
+                picture[name].as_str().and_then(|url| Url::parse(url).ok()).filter(|url| self.is_tvdb(url) && usable(url.path()))
+            };
+            let (Some(id), Some(url)) = (picture["id"].as_i64(), address("image")) else { continue };
+            let words = picture["includesText"] != false;
+            let image = Image {
+                id: id.to_string(),
+                kind,
+                preview: address("thumbnail").unwrap_or_else(|| url.clone()),
+                url,
+                language: picture["language"].as_str().filter(|code| words && !code.is_empty()).map(two_letters),
+                width: picture["width"].as_i64().filter(|width| *width > 0),
+                height: picture["height"].as_i64().filter(|height| *height > 0),
+                creator: None,
+                season: None,
+                episode: None,
+                set: None,
+            };
+            all.push((picture["score"].as_f64().unwrap_or_default(), image));
+        }
+        // The best liked first, as the other sites have it.
+        all.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        Ok(Answer::Found { found: all.into_iter().map(|(_, image)| image).collect(), etag: None })
+    }
+
+    fn is_tvdb(&self, url: &Url) -> bool {
+        let host = url.host_str().unwrap_or_default();
+        host == "thetvdb.com" || host.ends_with(".thetvdb.com") || url.origin() == self.sites.tvdb.origin()
+    }
+
     /// Whether a site answers, with these keys.
     pub async fn test(&self, source: Source) -> Result<(), SourceError> {
         // fanart.tv has nothing but titles: this is a film it has long had.
@@ -335,6 +460,10 @@ impl ArtworkClient {
             Source::Tmdb => "authentication",
             Source::Fanart => "movies/550",
             Source::Mediux => "config",
+            Source::Tvdb => {
+                *self.tvdb.0.lock().await = None;
+                return self.tvdb_token(None).await.map(|_| ());
+            }
         };
         let response = self.send(source, self.request(source, route)).await?;
         match response.status() {
@@ -367,6 +496,7 @@ impl ArtworkClient {
             Source::Tmdb => &self.sites.tmdb,
             Source::Fanart => &self.sites.fanart,
             Source::Mediux => &self.sites.mediux,
+            Source::Tvdb => &self.sites.tvdb,
         };
         let mut request = self.http.get(site.join(route).expect("routes are made of numbers")).header(header::ACCEPT, "application/json");
         match source {
@@ -380,7 +510,8 @@ impl ArtworkClient {
                     request = request.header("client-key", key);
                 }
             }
-            Source::Mediux => {}
+            // TheTVDB's token is given where it is asked.
+            Source::Mediux | Source::Tvdb => {}
         }
         request
     }
@@ -596,11 +727,30 @@ fn route(source: Source, title: &Title) -> Option<String> {
         (Source::Fanart, Title::Season { .. } | Title::Episode { .. } | Title::Collection(_)) | (Source::Mediux, Title::Episode { .. }) => {
             return None;
         }
+        (Source::Tvdb, Title::Show { tvdb, .. }) => format!("series/{}/artworks", (*tvdb)?),
+        (Source::Tvdb, _) => return None,
         (Source::Mediux, Title::Show { tmdb, .. }) => format!("shows/{tmdb}/assets"),
         (Source::Mediux, Title::Season { id, .. }) => format!("seasons/{id}/assets"),
         (Source::Mediux, Title::Movie(id)) => format!("movies/{id}/assets"),
         (Source::Mediux, Title::Collection(id)) => format!("collections/{id}/assets"),
     })
+}
+
+/// Two letters for a language, as the other sites give it, for those anime artwork comes in.
+fn two_letters(code: &str) -> String {
+    match code {
+        "eng" => "en",
+        "jpn" => "ja",
+        code => code,
+    }
+    .to_string()
+}
+
+fn checked(source: Source, response: Response) -> Result<Response, SourceError> {
+    match response.status() {
+        status if status.is_success() => Ok(response),
+        status => Err(SourceError::Status { site: source.name(), status: status.as_u16() }),
+    }
 }
 
 async fn decode<T: DeserializeOwned>(source: Source, response: Response) -> Result<T, SourceError> {

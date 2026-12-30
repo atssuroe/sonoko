@@ -1,6 +1,6 @@
 # Artwork sites
 
-Made-up answers in the shapes of three sites (2026-12-29). No answer was recorded, and the IDs name nothing real.
+Made-up answers in the shapes of four sites (2026-12-29). No answer was recorded, and the IDs name nothing real.
 
 | File | Request | Shape from |
 | --- | --- | --- |
@@ -13,5 +13,6 @@ Made-up answers in the shapes of three sites (2026-12-29). No answer was recorde
 | `mediux-show-set.json` | `GET /show-set/{id}` | <https://docs.mediux.io/api/reference/sets/retrieve-show-set/> |
 | `mediux-collection-set.json` | `GET /collection-set/{id}` (a film's is the same with `movie`) | <https://docs.mediux.io/api/reference/sets/retrieve-collection-set/> |
 | `mediux-boxset.json` | `GET /boxsets/{id}` (its sets come whole, without their maker) | <https://docs.mediux.io/api/reference/boxsets-and-loadouts/retrieve-boxset/> |
+| `tvdb-login.json`, `tvdb-artwork-types.json`, `tvdb-series-artworks.json` | `POST /v4/login`, `GET /v4/artwork/types`, `GET /v4/series/{tvdb}/artworks` | <https://thetvdb.github.io/v4-api/>; type names from Jellyfin's TVDB plugin (`TvdbSdkExtensions.cs`), type numbers from memory and never relied on |
 
 `scripts/live_artwork_sources_check.py` asks the real MediUX, which needs no key.

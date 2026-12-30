@@ -32,6 +32,8 @@ struct Link {
 /// Shoko and Jellyfin in one: their routes don't meet.
 #[derive(Default)]
 struct World {
+    /// Whether Shoko has no TVDB ID for the show.
+    no_tvdb: bool,
     links: Vec<Link>,
     next_link: i64,
     /// Images Shoko holds, by ID.
@@ -159,7 +161,9 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, headers: 
             }).collect(),
         ),
         ("GET", ["api", "v3", "Series", "101", "TMDB", "Movie"]) => ok(json!([])),
-        ("GET", ["api", "v3", "TMDB", "Show", "4400"]) => ok(json!({ "ID": 4400, "TvdbID": 990400, "Title": "Amber Field" })),
+        ("GET", ["api", "v3", "TMDB", "Show", "4400"]) => {
+            ok(json!({ "ID": 4400, "TvdbID": (!world.no_tvdb).then_some(990400), "Title": "Amber Field" }))
+        }
         ("GET", ["api", "v3", "TMDB", "Show", "4400", "Season"]) => list(
             [1, 2].map(|number| json!({ "ID": format!("4400{number}"), "ShowID": 4400, "SeasonNumber": number, "Title": format!("Season {number}") })).into(),
         ),
@@ -167,7 +171,7 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, headers: 
             world.seasons.iter().enumerate().map(|(at, season)| json!({ "ID": season * 100 + at as i64, "SeasonNumber": season })).collect(),
         ),
         // ── The artwork sites ──
-        ("GET", ["sites", rest @ ..]) => {
+        ("GET" | "POST", ["sites", rest @ ..]) => {
             world.asked.push(rest.join("/"));
             let fixture = |name: &str| std::fs::read(format!("{}/../../fixtures/artwork-sites/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
             match rest {
@@ -176,6 +180,10 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, headers: 
                     ok(json!({ "posters": [{ "file_path": "/seasonTwo.jpg", "iso_639_1": "en", "width": 1000, "height": 1500 }] }))
                 }
                 ["tmdb", "tv", "4400", "images"] => fixture("tmdb-images.json").into_response(),
+                ["tmdb", "tv", "4400", "external_ids"] => ok(json!({ "tvdb_id": 990400 })),
+                ["tvdb", "login"] => fixture("tvdb-login.json").into_response(),
+                ["tvdb", "artwork", "types"] => fixture("tvdb-artwork-types.json").into_response(),
+                ["tvdb", "series", "990400", "artworks"] => fixture("tvdb-series-artworks.json").into_response(),
                 ["fanart", "tv", "990400"] => fixture("fanart-tv.json").into_response(),
                 ["mediux", "shows", "4400", "assets"] => fixture("mediux-show-assets.json").into_response(),
                 ["mediux", "seasons", ..] => (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "60")]).into_response(),
@@ -284,6 +292,7 @@ impl Set {
             fanart: site("fanart"),
             mediux: site("mediux"),
             mediux_images: site("images"),
+            tvdb: site("tvdb"),
         });
         let mut tx = state.store.begin().await.unwrap();
         let row = AnimeRow {
@@ -720,4 +729,24 @@ async fn an_uncertain_season_is_said_and_can_be_set() {
     set.world.lock().unwrap().seasons = vec![];
     let none = set.sources().await;
     assert_eq!((none["matched"].as_bool(), none["season"].clone()), (Some(false), Value::Null));
+}
+
+#[tokio::test]
+async fn tvdb_offers_banners_by_the_id_shoko_or_tmdb_has() {
+    for no_tvdb in [false, true] {
+        let set = Set::new(vec![]).await;
+        set.world.lock().unwrap().no_tvdb = no_tvdb;
+        let saved = set.call("PUT", "settings/artwork", Some(json!({ "tvdbKey": "tvdb-secret", "tvdbPin": "1234" }))).await;
+        assert_eq!((saved.body["tvdbKey"].as_str(), saved.body["tvdbPin"].as_str()), (Some("********"), Some("********")));
+        let banners = async || set.call("GET", "series/{id}/artwork/sources?itemId=a0&slot=banner", None).await.body["sources"][3].clone();
+        let found = banners().await;
+        assert_eq!(found["name"], "TheTVDB");
+        assert_eq!(ids(&found), if no_tvdb { vec![] } else { vec!["7002", "7001"] });
+        if no_tvdb {
+            // TMDB can say, once it has a token.
+            set.sites_on().await;
+            assert_eq!(set.call("POST", "artwork/sources/test", None).await.status, StatusCode::OK);
+            assert_eq!(ids(&banners().await), ["7002", "7001"]);
+        }
+    }
 }

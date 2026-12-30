@@ -22,6 +22,8 @@ interface ArtworkSettingsModel {
   tmdbToken: string;
   fanartKey: string;
   fanartPersonalKey: string;
+  tvdbKey: string;
+  tvdbPin: string;
   mediux: boolean;
   fillEpisodes: boolean;
   fillPosters: boolean;
@@ -55,6 +57,18 @@ const KEYS = [
     label: 'ArtworkFanartKey',
     help: 'ArtworkFanartKeyHelpText',
     link: 'https://fanart.tv/get-an-api-key/',
+  },
+  {
+    name: 'tvdbKey',
+    label: 'ArtworkTvdbKey',
+    help: 'ArtworkTvdbKeyHelpText',
+    link: 'https://www.thetvdb.com/dashboard/account/apikey',
+  },
+  {
+    name: 'tvdbPin',
+    label: 'ArtworkTvdbPin',
+    help: 'ArtworkTvdbPinHelpText',
+    link: 'https://www.thetvdb.com/subscribe',
   },
 ] as const;
 
@@ -230,6 +244,11 @@ function ArtworkSettings() {
       <p className={styles.credit}>
         {translate('ArtworkTmdbCredit')}{' '}
         <Link to="https://www.themoviedb.org">themoviedb.org</Link>
+      </p>
+
+      <p className={styles.credit}>
+        {translate('ArtworkTvdbCredit')}{' '}
+        <Link to="https://www.thetvdb.com">thetvdb.com</Link>
       </p>
     </FieldSet>
   );

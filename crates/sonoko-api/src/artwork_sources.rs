@@ -1,4 +1,4 @@
-//! Pictures from other sites for the Artwork page (`docs/artwork.md`, phase 4): TMDB, fanart.tv and MediUX.
+//! Pictures from other sites for the Artwork page (`docs/artwork.md`, phase 4): TMDB, fanart.tv, MediUX and TheTVDB.
 //!
 //! They know shows, seasons and films by TMDB's (or TVDB's) IDs, which Shoko supplies. An anime is the TMDB season most of
 //! its episodes are linked to; where fewer than 60% agree the match is uncertain, which the page says, and it can be set
@@ -18,7 +18,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Set, SetInfo, SetKind, Sites, Source, SourceError, Title};
+use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Set, SetInfo, SetKind, Sites, Source, SourceError, Title, TvdbSession};
 use sonoko_decision::artwork::{SeasonMatch, match_season};
 use sonoko_shoko::{ShokoClient, ShokoError};
 
@@ -47,10 +47,13 @@ struct Site {
 #[derive(Clone, Default)]
 pub struct SourcesState {
     sites: Sites,
-    kept: Arc<[Site; 3]>,
+    kept: Arc<[Site; 4]>,
     /// MediUX's sets of each title, and the sets looked at.
     set_lists: Arc<Kept<(SetKind, i64), Vec<SetInfo>>>,
     sets: Arc<Kept<(SetKind, i64), Option<Set>>>,
+    tvdb: TvdbSession,
+    /// The TVDB ID TMDB has for a show Shoko knows none of.
+    tvdb_ids: Arc<Kept<i64, Option<i64>>>,
 }
 
 impl SourcesState {
@@ -65,6 +68,7 @@ impl SourcesState {
 
     /// Forgets what was answered, for changed keys.
     fn forget(&self) {
+        self.tvdb_ids.lock().unwrap_or_else(PoisonError::into_inner).clear();
         for site in self.kept.iter() {
             site.known.lock().unwrap_or_else(PoisonError::into_inner).clear();
             *site.paused_until.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -121,6 +125,11 @@ impl SourcesState {
         self.ask(source, &self.site(source).known, title, async |etag| client.images(source, title, etag).await).await
     }
 
+    async fn tvdb_id(&self, client: &ArtworkClient, tmdb: i64) -> Result<Option<i64>, SourceError> {
+        let ask = async |etag: Option<&str>| client.tvdb_id(tmdb, etag).await;
+        self.ask(Source::Tmdb, &self.tvdb_ids, &tmdb, ask).await.map(|id| *id)
+    }
+
     pub(crate) async fn set_list(&self, client: &ArtworkClient, kind: SetKind, tmdb: i64) -> Result<Arc<Vec<SetInfo>>, SourceError> {
         self.ask(Source::Mediux, &self.set_lists, &(kind, tmdb), async |etag| client.sets(kind, tmdb, etag).await).await
     }
@@ -149,8 +158,10 @@ pub(crate) async fn client(state: &AppState) -> Result<ArtworkClient, ApiError> 
         fanart_key: secret("fanartKey").await?,
         fanart_personal_key: secret("fanartPersonalKey").await?,
         mediux: crate::app::stored_section(state, "artwork").await?["mediux"] == true,
+        tvdb_key: secret("tvdbKey").await?,
+        tvdb_pin: secret("tvdbPin").await?,
     };
-    Ok(ArtworkClient::new(state.artwork_sources.sites.clone(), access))
+    Ok(ArtworkClient::new(state.artwork_sources.sites.clone(), access, state.artwork_sources.tvdb.clone()))
 }
 
 /// What the sites are asked for, for an item, and how sure the season is.
@@ -343,7 +354,13 @@ pub(crate) async fn offered(
         if slot == Slot::Still && source == Source::Tmdb && matches!(title, Title::Season { .. }) {
             continue;
         }
-        for image in state.artwork_sources.images(client, source, title).await?.iter() {
+        let mut asked = title.clone();
+        if let (Title::Show { tmdb, tvdb: tvdb @ None }, Source::Fanart | Source::Tvdb) = (&mut asked, source)
+            && client.access().has(Source::Tmdb)
+        {
+            *tvdb = state.artwork_sources.tvdb_id(client, *tmdb).await?;
+        }
+        for image in state.artwork_sources.images(client, source, &asked).await?.iter() {
             let other_episode = |number: i64| match title {
                 Title::Season { number: season, .. } => !episodes.contains(&(*season, number)),
                 _ => true,
@@ -405,8 +422,8 @@ pub async fn sources(
         json!({ "source": source.key(), "name": source.name(), "state": status, "message": message, "images": images.collect::<Vec<_>>() })
     };
     // A slow site doesn't hold the others up.
-    let (tmdb, fanart, mediux) = tokio::join!(ask(Source::Tmdb), ask(Source::Fanart), ask(Source::Mediux));
-    Ok(Json(json!({ "season": wanted.season, "matched": !wanted.titles.is_empty(), "sources": [tmdb, fanart, mediux] })))
+    let (tmdb, fanart, mediux, tvdb) = tokio::join!(ask(Source::Tmdb), ask(Source::Fanart), ask(Source::Mediux), ask(Source::Tvdb));
+    Ok(Json(json!({ "season": wanted.season, "matched": !wanted.titles.is_empty(), "sources": [tmdb, fanart, mediux, tvdb] })))
 }
 
 /// A picture on another site.
@@ -485,7 +502,7 @@ pub async fn preview(State(state): State<AppState>, Path((source, id)): Path<(St
     else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let client = ArtworkClient::new(state.artwork_sources.sites.clone(), Access::default());
+    let client = ArtworkClient::new(state.artwork_sources.sites.clone(), Access::default(), TvdbSession::default());
     let mut found = client.fetch(source, &image.preview).await;
     if matches!(found, Err(SourceError::Status { status: 404, .. })) {
         // A small picture has no smaller copy.

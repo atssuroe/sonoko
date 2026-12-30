@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Pictures from TheTVDB**, for shows that only have a banner there. Turn it on with a v4 API key in Settings > General >
+  Artwork; a user-supported key also needs a subscriber PIN. It offers banners, posters, backdrops, logos and clear art
+  for shows, and filling in missing artwork uses it too. The show's TVDB ID comes from Shoko, or from TMDB when Shoko has
+  none. It has not been tried with a real key yet: use **Test** after saving yours.
+
 ## [0.1.30] - 2026-12-29
 
 ### Added

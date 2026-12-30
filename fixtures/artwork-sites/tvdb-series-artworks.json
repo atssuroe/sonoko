@@ -1,0 +1,154 @@
+{
+  "status": "success",
+  "data": {
+    "id": 990400,
+    "name": "Amber Field",
+    "slug": "amber-field",
+    "artworks": [
+      {
+        "id": 7001,
+        "image": "https://artworks.thetvdb.com/banners/graphical/990400-g.jpg",
+        "thumbnail": "https://artworks.thetvdb.com/banners/graphical/990400-g_t.jpg",
+        "language": "jpn",
+        "type": 1,
+        "score": 100001,
+        "width": 758,
+        "height": 140,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7002,
+        "image": "https://artworks.thetvdb.com/banners/graphical/990400-g2.jpg",
+        "thumbnail": "https://artworks.thetvdb.com/banners/graphical/990400-g2_t.jpg",
+        "language": "eng",
+        "type": 1,
+        "score": 100010,
+        "width": 758,
+        "height": 140,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7003,
+        "image": "https://artworks.thetvdb.com/banners/posters/990400-1.jpg",
+        "thumbnail": "https://artworks.thetvdb.com/banners/posters/990400-1_t.jpg",
+        "language": "eng",
+        "type": 2,
+        "score": 100003,
+        "width": 680,
+        "height": 1000,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7004,
+        "image": "https://artworks.thetvdb.com/banners/fanart/original/990400-1.jpg",
+        "thumbnail": "",
+        "language": "eng",
+        "type": 3,
+        "score": 100002,
+        "width": 1920,
+        "height": 1080,
+        "includesText": false,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7005,
+        "image": "https://artworks.thetvdb.com/banners/v4/series/990400/clearlogo/one.png",
+        "thumbnail": "https://artworks.thetvdb.com/banners/v4/series/990400/clearlogo/one_t.png",
+        "language": null,
+        "type": 23,
+        "score": 100000,
+        "width": 800,
+        "height": 310,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7006,
+        "image": "https://artworks.thetvdb.com/banners/v4/series/990400/icons/one.jpg",
+        "thumbnail": "https://artworks.thetvdb.com/banners/v4/series/990400/icons/one_t.jpg",
+        "language": "eng",
+        "type": 5,
+        "score": 1,
+        "width": 1024,
+        "height": 1024,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7007,
+        "image": "https://artworks.thetvdb.com/banners/seasonswide/990400-1.jpg",
+        "thumbnail": "https://artworks.thetvdb.com/banners/seasonswide/990400-1_t.jpg",
+        "language": "eng",
+        "type": 6,
+        "score": 1,
+        "width": 758,
+        "height": 140,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7008,
+        "image": "https://artworks.thetvdb.com/banners/",
+        "thumbnail": "https://artworks.thetvdb.com/banners/",
+        "language": "eng",
+        "type": 1,
+        "score": 100020,
+        "width": 0,
+        "height": 0,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      },
+      {
+        "id": 7009,
+        "image": "https://elsewhere.example/banner.jpg",
+        "thumbnail": "https://elsewhere.example/banner_t.jpg",
+        "language": "eng",
+        "type": 1,
+        "score": 100030,
+        "width": 758,
+        "height": 140,
+        "includesText": true,
+        "seriesId": 990400,
+        "status": {
+          "id": 0,
+          "name": null
+        }
+      }
+    ]
+  }
+}
