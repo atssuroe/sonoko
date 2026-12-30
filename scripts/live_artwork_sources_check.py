@@ -137,9 +137,14 @@ def sets(name, sonoko, at):
 def fill(name, sonoko, at):
     """Missing posters, backdrops, logos and thumbs filled in from Shoko and MediUX, and what was brought in undone."""
     slots = ("primary", "backdrop", "logo", "thumb")
-    # One poster is taken away, so there is one to fill that Shoko has.
+    # Some are taken away, so there are always several to fill that Shoko has: whether Jellyfin has its backdrop and logo by
+    # now depends on when Shoko got them.
     show = at.reread()["shows"][0]
-    call("DELETE", f"{live.JELLYFIN}/Items/{show['id']}/Images/Primary", at.jellyfin.auth)
+    for kind in ("Primary", "Backdrop", "Logo"):
+        for _ in range(20):  # It can have several backdrops.
+            if at.widths([show["id"]], kind.lower())[0] is None:
+                break
+            call("DELETE", f"{live.JELLYFIN}/Items/{show['id']}/Images/{kind}", at.jellyfin.auth)
     look = lambda: {(r["id"], s): at.widths([r["id"]], s)[0] for r in page_check.rows(at.page) for s in slots if s in r["slots"]}  # noqa: E731
     at.reread()
     before = look()
