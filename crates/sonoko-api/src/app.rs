@@ -136,6 +136,8 @@ fn default_section(section: &str) -> Option<Value> {
             "tmdbToken": "",
             "fanartKey": "",
             "fanartPersonalKey": "",
+            "tvdbKey": "",
+            "tvdbPin": "",
             "mediux": false,
             // Whether the daily check gives episodes the pictures it finds for them.
             "fillEpisodes": false,
@@ -162,6 +164,8 @@ const SECRET_FIELDS: &[(&str, &str)] = &[
     ("artwork", "tmdbToken"),
     ("artwork", "fanartKey"),
     ("artwork", "fanartPersonalKey"),
+    ("artwork", "tvdbKey"),
+    ("artwork", "tvdbPin"),
 ];
 
 fn is_secret(section: &str, key: &str) -> bool {

@@ -53,7 +53,7 @@ def run(name, sonoko, series):
         print(f"     [{name}] {aid}: { {k: v for k, v in season.items() if k != 'seasons'} }")
         at.gate(f"{aid} is taken for TMDB season {number}, for certain", (season.get("number"), season.get("certain")), (number, True))
         record("note", name, f"MediUX has posters for {aid}", bool(found["sources"][2]["images"]), str(len(found["sources"][2]["images"])))
-        at.gate("the sites without a key are off", [s["state"] for s in found["sources"]], ["off", "off", "ok"])
+        at.gate("the sites without a key are off", [s["state"] for s in found["sources"]], ["off", "off", "ok", "off"])
 
     # A picture of a film, which MediUX is likely to have.
     offers = [(film, at.sources(film)["sources"][2]["images"]) for film in at.page["movies"]]

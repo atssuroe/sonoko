@@ -288,8 +288,8 @@ impl Filler<'_> {
     async fn offered(&mut self, subject: &change::Subject, slot: Slot, shape: Shape) -> Result<Option<(u8, Found)>, ApiError> {
         let order = match slot {
             // fanart.tv is made of these.
-            Slot::Thumb | Slot::Banner | Slot::Logo => [Source::Fanart, Source::Mediux, Source::Tmdb],
-            _ => [Source::Tmdb, Source::Fanart, Source::Mediux],
+            Slot::Thumb | Slot::Banner | Slot::Logo => [Source::Fanart, Source::Mediux, Source::Tvdb, Source::Tmdb],
+            _ => [Source::Tmdb, Source::Fanart, Source::Mediux, Source::Tvdb],
         };
         let open: Vec<Source> =
             order.into_iter().filter(|site| self.sites.access().has(*site) && !self.off.contains_key(site.key())).collect();

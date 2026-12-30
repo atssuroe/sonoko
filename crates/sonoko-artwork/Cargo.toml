@@ -1,6 +1,6 @@
 [package]
 name = "sonoko-artwork"
-description = "Adapter for the artwork sites: TMDB, fanart.tv and MediUX"
+description = "Adapter for the artwork sites: TMDB, fanart.tv, MediUX and TheTVDB"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]

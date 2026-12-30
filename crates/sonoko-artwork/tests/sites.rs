@@ -1,9 +1,9 @@
-//! The three sites' answers, from `fixtures/artwork-sites`.
+//! The sites' answers, from `fixtures/artwork-sites`.
 
 use std::time::Duration;
 
-use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Of, SetKind, Sites, Source, SourceError, Title};
-use wiremock::matchers::{header, header_exists, method, path};
+use sonoko_artwork::{Access, Answer, ArtworkClient, Image, Kind, Of, SetKind, Sites, Source, SourceError, Title, TvdbSession};
+use wiremock::matchers::{body_json, header, header_exists, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const SHOW: Title = Title::Show { tmdb: 4400, tvdb: Some(990400) };
@@ -21,14 +21,17 @@ fn client(server: &MockServer) -> ArtworkClient {
         fanart: site("fanart"),
         mediux: site("mediux"),
         mediux_images: site("mediux-images"),
+        tvdb: site("tvdb"),
     };
     let access = Access {
         tmdb_token: Some("token".into()),
         fanart_key: Some("project".into()),
         fanart_personal_key: Some("personal".into()),
         mediux: true,
+        tvdb_key: Some("tvdb".into()),
+        tvdb_pin: Some("1234".into()),
     };
-    ArtworkClient::new(sites, access)
+    ArtworkClient::new(sites, access, TvdbSession::default())
 }
 
 async fn images(client: &ArtworkClient, source: Source, title: &Title) -> Vec<Image> {
@@ -117,7 +120,7 @@ async fn one_fanart_key_of_either_kind_is_enough() {
     assert!(!Access::default().has(Source::Fanart));
     for access in [personal, project] {
         assert!(access.has(Source::Fanart));
-        ArtworkClient::new(sites.clone(), access).test(Source::Fanart).await.unwrap();
+        ArtworkClient::new(sites.clone(), access, TvdbSession::default()).test(Source::Fanart).await.unwrap();
     }
     let sent = server.received_requests().await.unwrap();
     let keys: Vec<_> = sent.iter().map(|sent| (sent.headers.get("client-key").is_some(), sent.headers.get("api-key").is_some())).collect();
@@ -174,4 +177,68 @@ async fn a_mediux_set_says_what_each_picture_is_of() {
     assert!(boxset.pictures.iter().all(|(_, image)| image.creator.as_deref() == Some("madeup")), "named once, for all");
     let Answer::Found { found, .. } = client.set(SetKind::Movie, 1, None).await.unwrap() else { panic!() };
     assert_eq!(found, None, "one that is gone");
+}
+
+#[tokio::test]
+async fn tvdb_signs_in_once_and_again_when_its_token_is_over() {
+    let server = MockServer::start().await;
+    let keys = serde_json::json!({ "apikey": "tvdb", "pin": "1234" });
+    let login = Mock::given(method("POST")).and(path("/tvdb/login")).and(body_json(keys));
+    login.respond_with(fixture("tvdb-login.json")).expect(2).mount(&server).await;
+    let types = Mock::given(path("/tvdb/artwork/types")).and(header("authorization", "Bearer month"));
+    types.respond_with(fixture("tvdb-artwork-types.json")).mount(&server).await;
+    let show = || Mock::given(method("GET")).and(path("/tvdb/series/990400/artworks")).and(header("authorization", "Bearer month"));
+    show().respond_with(fixture("tvdb-series-artworks.json")).up_to_n_times(2).mount(&server).await;
+    show().respond_with(ResponseTemplate::new(401)).up_to_n_times(1).mount(&server).await;
+    show().respond_with(fixture("tvdb-series-artworks.json")).mount(&server).await;
+
+    let client = client(&server);
+    let found = images(&client, Source::Tvdb, &SHOW).await;
+    let ids: Vec<(&str, Kind, Option<&str>)> =
+        found.iter().map(|image| (image.id.as_str(), image.kind, image.language.as_deref())).collect();
+    // The best liked first; no icon, season's banner, folder or other site's picture.
+    let expected = [
+        ("7002", Kind::Banner, Some("en")),
+        ("7003", Kind::Poster, Some("en")),
+        ("7004", Kind::Backdrop, None),
+        ("7001", Kind::Banner, Some("ja")),
+        ("7005", Kind::Logo, None),
+    ];
+    assert_eq!(ids, expected);
+    assert_eq!(found[0].preview.path(), "/banners/graphical/990400-g2_t.jpg");
+    assert_eq!(found[2].preview, found[2].url, "it has no smaller one");
+    assert_eq!((found[0].width, found[0].height), (Some(758), Some(140)));
+    // Films, seasons and shows without a TVDB ID aren't asked for.
+    for title in [Title::Movie(1), Title::Season { show: 4400, number: 1, id: 1 }, Title::Show { tmdb: 4400, tvdb: None }] {
+        assert_eq!(images(&client, Source::Tvdb, &title).await, []);
+    }
+    for _ in 0..2 {
+        assert_eq!(images(&client, Source::Tvdb, &SHOW).await.len(), 5);
+    }
+    let urls: Vec<String> = server.received_requests().await.unwrap().iter().map(|sent| sent.url.to_string()).collect();
+    assert!(urls.iter().all(|url| !url.contains("1234") && !url.contains('?')), "keys stay out of addresses: {urls:?}");
+}
+
+#[tokio::test]
+async fn tvdb_refusing_the_key_is_said_without_it() {
+    let server = MockServer::start().await;
+    Mock::given(path("/tvdb/login")).respond_with(ResponseTemplate::new(401)).expect(2).mount(&server).await;
+    let client = client(&server);
+    for refused in [client.test(Source::Tvdb).await.unwrap_err(), client.images(Source::Tvdb, &SHOW, None).await.unwrap_err()] {
+        assert!(matches!(refused, SourceError::Unauthorized { .. }));
+        assert!(refused.to_string().contains("TheTVDB") && !refused.to_string().contains("1234"));
+    }
+}
+
+#[tokio::test]
+async fn tmdb_knows_a_shows_tvdb_id() {
+    let server = MockServer::start().await;
+    let route = Mock::given(path("/tmdb/tv/4400/external_ids")).and(header("authorization", "Bearer token"));
+    route.respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": 4400, "tvdb_id": 990400 }))).mount(&server).await;
+    let known = ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": 4401, "tvdb_id": null }));
+    Mock::given(path("/tmdb/tv/4401/external_ids")).respond_with(known).mount(&server).await;
+    let client = client(&server);
+    for (show, tvdb) in [(4400, Some(990400)), (4401, None)] {
+        assert!(matches!(client.tvdb_id(show, None).await.unwrap(), Answer::Found { found, .. } if found == tvdb));
+    }
 }

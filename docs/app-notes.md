@@ -689,6 +689,10 @@ Other sites (`sonoko-artwork`, `artwork_sources.rs`, phase 4). Differences from 
   passes them as they are.
 - fanart.tv takes a personal key alone, so that is what Sonoko asks for. A project key is optional, and Sonoko has none
   of its own.
+- TheTVDB (v4) signs in with a key and, for a user-supported one, a PIN; the token is good for a month and is kept in
+  memory, for the keys it was made with. Its picture types are read from `/artwork/types` by name. It is asked for whole
+  shows only: it numbers seasons its own way, and films have no TVDB ID in Shoko. A show without one in Shoko gets it from
+  TMDB (`/tv/{id}/external_ids`), for fanart.tv too, when TMDB's token is set.
 - Candidates come from two routes, `/artwork/candidates` (Shoko) and `/artwork/sources` (the others, side by side), so a
   slow site holds nothing up. Answers are kept six hours in memory.
 - A chosen picture is uploaded to Shoko and its bytes are kept in the database like an upload's, rather than downloaded
@@ -735,7 +739,8 @@ Filling the other kinds (`FillArtwork`, `artwork_fill.rs`; the rules are `sonoko
 - A place that shares its entry takes Shoko's picture, or else what an item with the same entry already shows, straight
   into Jellyfin. Only when neither has one is a new picture brought in, as that would change the others.
 - Language goes before site, and sites keep their own order, so the same answers give the same pick. fanart.tv is asked
-  first for logos, thumbs and banners, TMDB for posters and backdrops.
+  first for logos, thumbs and banners, TMDB for posters and backdrops. TheTVDB comes after the
+  community sites.
 - Brought-in pictures are an `artwork_batch` with `set_kind` `fill`. A followed set may replace them. Places looked for in
   vain are kept in the setting row `artworkFillTried`, and the daily run leaves them for 30 days.
 

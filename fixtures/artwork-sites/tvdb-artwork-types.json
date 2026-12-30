@@ -1,0 +1,12 @@
+{
+  "status": "success",
+  "data": [
+    { "id": 1, "name": "Banner", "recordType": "series", "slug": "banners", "imageFormat": "JPG", "width": 758, "height": 140, "thumbWidth": 758, "thumbHeight": 140 },
+    { "id": 2, "name": "Poster", "recordType": "series", "slug": "posters", "imageFormat": "JPG", "width": 680, "height": 1000, "thumbWidth": 340, "thumbHeight": 500 },
+    { "id": 3, "name": "Background", "recordType": "series", "slug": "backgrounds", "imageFormat": "JPG", "width": 1920, "height": 1080, "thumbWidth": 640, "thumbHeight": 360 },
+    { "id": 5, "name": "Icon", "recordType": "series", "slug": "icons", "imageFormat": "JPG", "width": 1024, "height": 1024, "thumbWidth": 512, "thumbHeight": 512 },
+    { "id": 6, "name": "Banner", "recordType": "season", "slug": "banners", "imageFormat": "JPG", "width": 758, "height": 140, "thumbWidth": 758, "thumbHeight": 140 },
+    { "id": 22, "name": "ClearArt", "recordType": "series", "slug": "clearart", "imageFormat": "PNG", "width": 1000, "height": 562, "thumbWidth": 500, "thumbHeight": 281 },
+    { "id": 23, "name": "ClearLogo", "recordType": "series", "slug": "clearlogo", "imageFormat": "PNG", "width": 800, "height": 310, "thumbWidth": 400, "thumbHeight": 155 }
+  ]
+}

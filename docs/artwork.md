@@ -9,7 +9,7 @@ Artwork becomes a feature of Sonoko: each franchise gets an **Artwork** page tha
 **In scope**
 
 - Shows, seasons, episodes, movies and collections that Shokofin creates.
-- Images from Shoko, MediUX, fanart.tv, TMDB and your own uploads.
+- Images from Shoko, MediUX, fanart.tv, TMDB, TheTVDB and your own uploads.
 - Picking one image, applying a matched set, or filling gaps automatically.
 
 **Out of scope**
@@ -116,13 +116,14 @@ The group code already solves one hard problem: an image you uploaded exists onl
 
 ## Artwork sources
 
-Shoko’s own images come first because they need no matching. The other three need the anime’s TMDB or TVDB ID, which Shoko supplies.
+Shoko’s own images come first because they need no matching. The others need the anime’s TMDB or TVDB ID, which Shoko supplies.
 
 | Source | Looks up by | Offers | Matched sets | Key |
 | --- | --- | --- | --- | --- |
 | Shoko | Series, episode or TMDB entry | Poster, backdrop, banner, logo | No | Already connected; must be an admin key |
 | MediUX | TMDB ID | Poster, backdrop, logo, season posters, title cards | Yes | None for reading |
 | fanart.tv | TVDB ID for shows, TMDB ID for films | Poster, background, logo, banner, season poster | No | Personal key; a project key is optional |
+| TheTVDB | TVDB ID, shows only | Banner, poster, backdrop, logo, clear art | No | v4 key; a subscriber PIN for a user-supported key |
 | TMDB | TMDB ID | Poster, backdrop, logo, season poster, episode still | No | API token |
 | Upload | — | Any slot, from a file or an address | No | — |
 
@@ -149,10 +150,11 @@ MediUX’s own app, [AURA](https://github.com/mediux-team/AURA), is the best ref
 
 Send `If-None-Match`, obey `Retry-After`, and identify as Sonoko. Do not reuse AURA’s sign-in client ID. MediUX’s [API documentation](https://docs.mediux.io/api/) says reading public artwork needs no account, key or token.
 
-### fanart.tv and TMDB
+### fanart.tv, TMDB and TheTVDB
 
 - fanart.tv: `https://webservice.fanart.tv/v3.2/tv/{tvdb}` and `/movies/{tmdb}`, with keys in the `api-key` and `client-key` headers. Either is enough. A [personal key](https://medium.com/fanart-tv/what-are-fanart-tv-personal-api-keys-472f60222856) cuts the wait for new images from 7 days to 48 hours.
 - TMDB: `/tv/{id}/images`, `/tv/{id}/season/{n}/images`, `/tv/{id}/season/{n}/episode/{e}/images` and `/movie/{id}/images`. TMDB allows [around 40 requests a second](https://developer.themoviedb.org/docs/rate-limiting); use at most 10. Add its required credit to Sonoko’s About page.
+- TheTVDB: [version 4](https://thetvdb.github.io/v4-api/): `POST /login` gives a token for a month, `/artwork/types` names the picture types, and `/series/{tvdb}/artworks` has the pictures. Its credit goes on System > Status and beside its key. Tested on made-up answers only, as it needs a key.
 
 ## Choosing, applying and keeping artwork
 

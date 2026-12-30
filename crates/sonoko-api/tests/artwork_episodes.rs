@@ -299,6 +299,7 @@ impl Set {
             fanart: site("fanart"),
             mediux: site("mediux"),
             mediux_images: site("images"),
+            tvdb: site("tvdb"),
         });
         let state = common::state_with(sources).await;
         let mut tx = state.store.begin().await.unwrap();
@@ -403,7 +404,7 @@ async fn the_sites_offer_pictures_of_that_episode_alone() {
         .iter()
         .map(|site| site["images"].as_array().unwrap().iter().map(|image| image["id"].as_str().unwrap()).collect())
         .collect();
-    assert_eq!(ids, [vec!["stillThree.jpg"], vec![], vec!["00000000-0000-4000-8000-000000000003"]], "{found}");
+    assert_eq!(ids, [vec!["stillThree.jpg"], vec![], vec!["00000000-0000-4000-8000-000000000003"], vec![]], "{found}");
 }
 
 #[tokio::test]

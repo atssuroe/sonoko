@@ -93,10 +93,12 @@ function About() {
           data={<StartTime startTime={startTime} />}
         />
 
-        {/* Sonoko: TMDB asks for this where its images are used. */}
+        {/* Sonoko: TMDB and TheTVDB ask for this where their images are used. */}
         <DescriptionListItem
           title={translate('Credits')}
-          data={translate('ArtworkTmdbCredit')}
+          data={`${translate('ArtworkTmdbCredit')} ${translate(
+            'ArtworkTvdbCredit'
+          )}`}
         />
       </DescriptionList>
     </FieldSet>
