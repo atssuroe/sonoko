@@ -12,7 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use sonoko_decision::artwork::{Entry, Facts, ImageSettings, Item, ItemKind, Keys, Label, Library, Preferred, shared};
-use sonoko_jellyfin::{EpisodeImage, IMAGE_KINDS, JellyfinClient, JellyfinError, episode_images, field};
+use sonoko_jellyfin::{EpisodeImage, IMAGE_KINDS, JellyfinClient, JellyfinError, JellyfinLibrary, episode_images, field};
 use sonoko_shoko::{ShokoClient, ShokoError};
 
 use crate::{ApiError, AppState};
@@ -300,13 +300,53 @@ pub async fn franchise(State(state): State<AppState>, Path(franchise_id): Path<i
     Ok(Json(page))
 }
 
-/// Reads a franchise's page from Jellyfin and Shoko, and keeps it for the choices made on it.
-pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, ApiError> {
-    state.store.franchise(franchise_id).await?.ok_or_else(ApiError::not_found)?;
+/// What Jellyfin has in every library Shokofin fills. One reading serves a job that goes through many franchises.
+pub(crate) struct Listed {
+    client: JellyfinClient,
+    version: String,
+    config: Result<Value, String>,
+    pub(crate) libraries: Vec<JellyfinLibrary>,
+    /// Shows, seasons and films by their library's place in `libraries`; none: collections.
+    pub(crate) pages: Vec<(Option<usize>, Vec<Value>)>,
+}
+
+pub(crate) async fn list(state: &AppState) -> Result<Listed, ApiError> {
     let client = crate::jellyfin::stored_client(state)
         .await
         .map_err(ApiError::bad_request)?
         .ok_or_else(|| ApiError::bad_request("Add Jellyfin in Settings > Connect first"))?;
+    let (_, version) = client.system_info().await.map_err(jellyfin_problem)?;
+    let config = match client.shokofin_configuration().await {
+        Ok(config) => Ok(config),
+        Err(JellyfinError::Status { status: 404, .. }) => {
+            return Err(ApiError::bad_request("Shokofin isn't installed in Jellyfin"));
+        }
+        Err(error) => Err(error.to_string()),
+    };
+    let libraries: Vec<JellyfinLibrary> = client
+        .libraries()
+        .await
+        .map_err(jellyfin_problem)?
+        .into_iter()
+        .filter(|library| library.shokofin && !library.id.is_empty())
+        .collect();
+    let mut pages = Vec::new();
+    for (at, library) in libraries.iter().enumerate() {
+        pages.push((Some(at), client.library_items(&library.id).await.map_err(jellyfin_problem)?));
+    }
+    pages.push((None, client.collections().await.map_err(jellyfin_problem)?));
+    Ok(Listed { client, version, config, libraries, pages })
+}
+
+/// Reads a franchise's page from Jellyfin and Shoko, and keeps it for the choices made on it.
+pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, ApiError> {
+    state.store.franchise(franchise_id).await?.ok_or_else(ApiError::not_found)?;
+    read_from(state, franchise_id, &list(state).await?).await
+}
+
+/// The same from what was listed before.
+pub(crate) async fn read_from(state: &AppState, franchise_id: i64, listed: &Listed) -> Result<Value, ApiError> {
+    let Listed { client, version, config, libraries, pages } = listed;
     let shoko = state.shoko.client();
     let shoko = shoko.as_deref();
     let mut warnings: Vec<Value> = Vec::new();
@@ -323,24 +363,19 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
     let by_series: HashMap<i64, i64> = anime.iter().filter_map(|(aid, _, id)| Some(((*id)?, *aid))).collect();
 
     // Jellyfin, and Shokofin's settings.
-    let (_, version) = client.system_info().await.map_err(jellyfin_problem)?;
     if version.split('.').next().and_then(|major| major.parse::<u32>().ok()).is_some_and(|major| major < 12) {
         warn("oldJellyfin", json!(version));
     }
-    let config = match client.shokofin_configuration().await {
+    let config = match config {
         Ok(config) => Some(config),
-        Err(JellyfinError::Status { status: 404, .. }) => {
-            return Err(ApiError::bad_request("Shokofin isn't installed in Jellyfin"));
-        }
         Err(error) => {
-            warn("noSettings", json!(error.to_string()));
+            warn("noSettings", json!(error));
             None
         }
     };
-    let settings = config.as_ref().map(image_settings);
+    let settings = config.map(image_settings);
     let mut facts = Facts {
-        tmdb_uses_shoko: config.as_ref().and_then(|config| field(config, "TmdbStructureUseShokoMetadata")).and_then(Value::as_bool)
-            == Some(true),
+        tmdb_uses_shoko: config.and_then(|config| field(config, "TmdbStructureUseShokoMetadata")).and_then(Value::as_bool) == Some(true),
         ..Default::default()
     };
 
@@ -348,26 +383,15 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
     let mut raw: HashMap<String, Value> = HashMap::new();
     let mut library_of: HashMap<String, String> = HashMap::new();
     let mut items: Vec<Item> = Vec::new();
-    let libraries: Vec<_> = client
-        .libraries()
-        .await
-        .map_err(jellyfin_problem)?
-        .into_iter()
-        .filter(|library| library.shokofin && !library.id.is_empty())
-        .collect();
     if libraries.is_empty() {
         warn("noLibrary", Value::Null);
     }
-    let mut pages = Vec::new();
-    for library in &libraries {
-        pages.push((library.name.clone(), client.library_items(&library.id).await.map_err(jellyfin_problem)?));
-    }
-    pages.push((String::new(), client.collections().await.map_err(jellyfin_problem)?));
     for (library, page) in pages {
+        let library = library.map(|at| libraries[at].name.clone()).unwrap_or_default();
         for value in page {
-            let Some(item) = item(&value).filter(|item| !raw.contains_key(&item.id)) else { continue };
+            let Some(item) = item(value).filter(|item| !raw.contains_key(&item.id)) else { continue };
             library_of.insert(item.id.clone(), library.clone());
-            raw.insert(item.id.clone(), value);
+            raw.insert(item.id.clone(), value.clone());
             items.push(item);
         }
     }
@@ -386,7 +410,7 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
         }
         None => warn("noShoko", Value::Null),
     }
-    let mut found = find(&client, shoko, &items, &raw, &series, &groups).await?;
+    let mut found = find(client, shoko, &items, &raw, &series, &groups).await?;
     // The episodes of the shows found, taken for items like the rest.
     let mut episodes: HashMap<String, Vec<(Item, EpisodeImage)>> = HashMap::new();
     for (season, listed) in std::mem::take(&mut found.episodes) {
@@ -543,7 +567,7 @@ pub(crate) async fn read(state: &AppState, franchise_id: i64) -> Result<Value, A
     }
     let page = json!({
         "jellyfinVersion": version,
-        "structure": config.as_ref().and_then(|config| field(config, "DefaultLibraryStructure")).map(crate::services::structure_name),
+        "structure": config.and_then(|config| field(config, "DefaultLibraryStructure")).map(crate::services::structure_name),
         "libraries": libraries.iter().map(|library| library.name.as_str()).collect::<Vec<_>>(),
         "warnings": warnings,
         "anime": anime

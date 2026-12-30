@@ -5,6 +5,7 @@
 //! Pure: no I/O, no database. Shapes follow Sonarr's API resources so Sonarr and TRaSH Guides exports import as-is.
 
 pub mod artwork;
+pub mod artwork_pick;
 pub mod custom_format;
 pub mod decide;
 pub mod language;

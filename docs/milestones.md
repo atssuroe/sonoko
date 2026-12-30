@@ -566,7 +566,8 @@ jobs (`scripts/live_artwork_episodes_check.py`).
 
 **Scope**: whole MediUX sets, posters and title cards, seen before they are used, applied and undone together
 (`artwork_sets.rs`, migration 0027). Also following a set
-(migration 0028) and boxsets. Rules for filling posters and the rest are left.
+(migration 0028) and boxsets. Then filling the other
+missing kinds (`artwork_fill.rs`, `sonoko_decision::artwork_pick`), which completes the phase.
 
 **Gate**: a set never touches a picture chosen by itself unless it is ticked; two previews give identical results.
 `crates/sonoko-api/tests/artwork_episodes.rs` checks the first, and a preview is worked out from lists in a fixed order. The

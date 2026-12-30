@@ -729,5 +729,15 @@ with no choice in force, or one holding another picture of the same set (`remote
 following. A boxset is a set whose pictures are its sets' (`SetKind::Boxset`); MediUX names a boxset only in its member
 sets, so it is offered from there.
 
+Filling the other kinds (`FillArtwork`, `artwork_fill.rs`; the rules are `sonoko_decision::artwork_pick`):
+
+- A run lists the libraries once (`artwork::Listed`) and builds every franchise's page from that; following sets does too.
+- A place that shares its entry takes Shoko's picture, or else what an item with the same entry already shows, straight
+  into Jellyfin. Only when neither has one is a new picture brought in, as that would change the others.
+- Language goes before site, and sites keep their own order, so the same answers give the same pick. fanart.tv is asked
+  first for logos, thumbs and banners, TMDB for posters and backdrops.
+- Brought-in pictures are an `artwork_batch` with `set_kind` `fill`. A followed set may replace them. Places looked for in
+  vain are kept in the setting row `artworkFillTried`, and the daily run leaves them for 30 days.
+
 Pictures go to the browser through `/MediaCover/jellyfin/{item}/{kind}/{index}` and `/MediaCover/shoko/{uid}`, with the same sign-in check as
 posters, so Jellyfin's address and key stay in Sonoko.

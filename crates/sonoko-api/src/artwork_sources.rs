@@ -155,16 +155,16 @@ pub(crate) async fn client(state: &AppState) -> Result<ArtworkClient, ApiError> 
 
 /// What the sites are asked for, for an item, and how sure the season is.
 #[derive(Default)]
-struct Wanted {
-    titles: Vec<Title>,
+pub(crate) struct Wanted {
+    pub(crate) titles: Vec<Title>,
     /// For the page: the anime, its season, and the seasons it could be.
-    season: Option<Value>,
+    pub(crate) season: Option<Value>,
 }
 
 /// The season and number of each episode of the TMDB shows read so far: a franchise's anime are mostly of one.
 pub(crate) type Shows = HashMap<i64, HashMap<i64, (i64, i64)>>;
 
-async fn wanted(state: &AppState, shoko: &ShokoClient, subject: &Subject, slot: Slot) -> Result<Wanted, ApiError> {
+pub(crate) async fn wanted(state: &AppState, shoko: &ShokoClient, subject: &Subject, slot: Slot) -> Result<Wanted, ApiError> {
     let number = || subject.id.parse::<i64>().ok();
     let only = |titles: Vec<Title>| Ok(Wanted { titles, season: None });
     if slot == Slot::Still && subject.kind != "tmdbMovie" {

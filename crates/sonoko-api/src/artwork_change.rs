@@ -195,8 +195,8 @@ pub(crate) fn entity(kind: &str, id: &str) -> Option<ImageEntity> {
 pub(crate) struct Subject {
     pub(crate) kind: String,
     pub(crate) id: String,
-    entity: ImageEntity,
-    items: Vec<Value>,
+    pub(crate) entity: ImageEntity,
+    pub(crate) items: Vec<Value>,
     /// The item itself, and everything on the page that keeps this kind of picture.
     pub(crate) row: Value,
     pub(crate) places: Vec<Value>,
@@ -781,6 +781,7 @@ pub async fn changes(state: &AppState, franchise_id: i64) -> Result<Value, ApiEr
             "state": if batch.undone == count { "undone" } else { "applied" },
             "canUndo": batch.standing > 0,
             "follow": batch.follow,
+            "fill": batch.fill,
         })
     }));
     all.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));

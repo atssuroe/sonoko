@@ -24,6 +24,12 @@ interface ArtworkSettingsModel {
   fanartPersonalKey: string;
   mediux: boolean;
   fillEpisodes: boolean;
+  fillPosters: boolean;
+  fillBackdrops: boolean;
+  fillLogos: boolean;
+  fillThumbs: boolean;
+  fillBanners: boolean;
+  fillLanguage: string;
 }
 
 interface SiteTest {
@@ -51,6 +57,29 @@ const KEYS = [
     link: 'https://fanart.tv/get-an-api-key/',
   },
 ] as const;
+
+const FILLS = [
+  { name: 'fillPosters', label: 'ArtworkFillPosters' },
+  { name: 'fillBackdrops', label: 'ArtworkFillBackdrops' },
+  { name: 'fillLogos', label: 'ArtworkFillLogos' },
+  { name: 'fillThumbs', label: 'ArtworkFillThumbs' },
+  { name: 'fillBanners', label: 'ArtworkFillBanners' },
+] as const;
+
+const LANGUAGES = [
+  {
+    key: 'en',
+    get value() {
+      return translate('English');
+    },
+  },
+  {
+    key: 'ja',
+    get value() {
+      return translate('Japanese');
+    },
+  },
+];
 
 function ArtworkSettings() {
   const { settings, updateSetting, saveSettings, isSaving, saveError } =
@@ -85,6 +114,8 @@ function ArtworkSettings() {
   const hasChanges =
     KEYS.some(({ name }) => !!settings[name]?.pending) ||
     !!settings.mediux?.pending ||
+    FILLS.some(({ name }) => !!settings[name]?.pending) ||
+    !!settings.fillLanguage?.pending ||
     !!settings.fillEpisodes?.pending;
 
   return (
@@ -125,6 +156,34 @@ function ArtworkSettings() {
           name="fillEpisodes"
           onChange={handleInputChange}
           {...settings.fillEpisodes}
+        />
+      </FormRow>
+
+      <Alert kind={kinds.INFO}>{translate('ArtworkFillDailyInfo')}</Alert>
+
+      {FILLS.map(({ name, label }) => (
+        <FormRow key={name}>
+          <FormLabel>
+            {translate('ArtworkFillDaily', { label: translate(label) })}
+          </FormLabel>
+          <FormInput
+            type={inputTypes.CHECK}
+            name={name}
+            onChange={handleInputChange}
+            {...settings[name]}
+          />
+        </FormRow>
+      ))}
+
+      <FormRow>
+        <FormLabel>{translate('ArtworkFillLanguage')}</FormLabel>
+        <FormInputHelpText text={translate('ArtworkFillLanguageHelpText')} />
+        <FormInput
+          type={inputTypes.SELECT}
+          name="fillLanguage"
+          values={LANGUAGES}
+          onChange={handleInputChange}
+          {...settings.fillLanguage}
         />
       </FormRow>
 

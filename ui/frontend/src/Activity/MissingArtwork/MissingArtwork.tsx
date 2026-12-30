@@ -35,7 +35,17 @@ import useMissingArtwork, {
 } from './useMissingArtwork';
 import styles from './MissingArtwork.module.css';
 
-const COMMAND = 'CheckMissingArtwork';
+const CHECK = 'CheckMissingArtwork';
+const FILL = 'FillArtwork';
+
+const FILL_LABELS: Partial<Record<ArtworkSlot, string>> = {
+  still: 'ArtworkFillEpisodes',
+  primary: 'ArtworkFillPosters',
+  backdrop: 'ArtworkFillBackdrops',
+  logo: 'ArtworkFillLogos',
+  thumb: 'ArtworkFillThumbs',
+  banner: 'ArtworkFillBanners',
+};
 const SLOTS: ArtworkSlot[] = [
   'still',
   'primary',
@@ -138,12 +148,17 @@ function rowsOf(report: MissingArtworkReport, slot: ArtworkSlot): Row[] {
 
   return report.items
     .filter(({ missing }) => missing.includes(slot))
-    .map(({ id, name, show, library, url, seriesId }) => ({
+    .map(({ id, name, show, library, url, seriesId, tried }) => ({
       key: id,
       name: show ? `${show} \u00b7 ${name}` : name ?? '',
-      what: translate('ArtworkMissingKind', {
-        label: translate(LABELS[slot]).toLowerCase(),
-      }),
+      what: [
+        translate('ArtworkMissingKind', {
+          label: translate(LABELS[slot]).toLowerCase(),
+        }),
+        tried.includes(slot) ? translate('ArtworkMissingNotFound') : null,
+      ]
+        .filter(Boolean)
+        .join('. '),
       library: library ?? translate('Collection'),
       url,
       seriesId,
@@ -171,8 +186,13 @@ function SlotButton({ slot, count, isSelected, onSelect }: SlotButtonProps) {
   );
 }
 
-function Report({ report }: { report: MissingArtworkReport }) {
-  const [slot, setSlot] = useState<ArtworkSlot>('still');
+interface ReportProps {
+  report: MissingArtworkReport;
+  slot: ArtworkSlot;
+  onSlotChange: (slot: ArtworkSlot) => void;
+}
+
+function Report({ report, slot, onSlotChange }: ReportProps) {
   const [shown, setShown] = useState(SHOWN);
   const { data: allSeries } = useSeries();
   const paths = useMemo(
@@ -186,10 +206,13 @@ function Report({ report }: { report: MissingArtworkReport }) {
     [allSeries]
   );
   const rows = useMemo(() => rowsOf(report, slot), [report, slot]);
-  const handleSelect = useCallback((newSlot: ArtworkSlot) => {
-    setSlot(newSlot);
-    setShown(SHOWN);
-  }, []);
+  const handleSelect = useCallback(
+    (newSlot: ArtworkSlot) => {
+      onSlotChange(newSlot);
+      setShown(SHOWN);
+    },
+    [onSlotChange]
+  );
   const handleMorePress = useCallback(
     () => setShown((count) => count + SHOWN),
     []
@@ -252,21 +275,34 @@ function Report({ report }: { report: MissingArtworkReport }) {
 function MissingArtwork() {
   const { data, error, isFetching, refetch } = useMissingArtwork();
   const executeCommand = useExecuteCommand();
-  const isRunning = useCommandExecuting(COMMAND);
-  const last = useCommand(COMMAND);
+  const isChecking = useCommandExecuting(CHECK);
+  const isFilling = useCommandExecuting(FILL);
+  const isRunning = isChecking || isFilling;
+  const [slot, setSlot] = useState<ArtworkSlot>('still');
   const [pressed, setPressed] = useState<'check' | 'fill' | null>(null);
+  // The command last started here, for what came of it.
+  const [ran, setRan] = useState(CHECK);
+  const last = useCommand(ran);
 
-  const run = useCallback(
-    (fill: boolean) => {
-      setPressed(fill ? 'fill' : 'check');
-      executeCommand({ name: COMMAND, fill }, () => {
+  const handleCheckPress = useCallback(() => {
+    setPressed('check');
+    setRan(CHECK);
+    executeCommand({ name: CHECK, fill: false }, () => {
+      refetch();
+    });
+  }, [executeCommand, refetch]);
+  const handleFillPress = useCallback(() => {
+    const isEpisodes = slot === 'still';
+
+    setPressed('fill');
+    setRan(isEpisodes ? CHECK : FILL);
+    executeCommand(
+      isEpisodes ? { name: CHECK, fill: true } : { name: FILL, slots: [slot] },
+      () => {
         refetch();
-      });
-    },
-    [executeCommand, refetch]
-  );
-  const handleCheckPress = useCallback(() => run(false), [run]);
-  const handleFillPress = useCallback(() => run(true), [run]);
+      }
+    );
+  }, [executeCommand, refetch, slot]);
 
   return (
     <PageContent title={translate('MissingArtwork')}>
@@ -301,7 +337,7 @@ function MissingArtwork() {
             isDisabled={isRunning}
             onPress={handleFillPress}
           >
-            {translate('ArtworkMissingFill')}
+            {translate(FILL_LABELS[slot] ?? 'ArtworkFillEpisodes')}
           </SpinnerButton>
         </div>
 
@@ -321,7 +357,9 @@ function MissingArtwork() {
           <Alert kind={kinds.INFO}>{translate('ArtworkMissingNever')}</Alert>
         ) : null}
 
-        {data?.at ? <Report report={data} /> : null}
+        {data?.at ? (
+          <Report report={data} slot={slot} onSlotChange={setSlot} />
+        ) : null}
       </PageContentBody>
     </PageContent>
   );

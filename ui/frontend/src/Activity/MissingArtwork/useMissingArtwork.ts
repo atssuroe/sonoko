@@ -26,6 +26,8 @@ export interface MissingItem {
   url: string;
   seriesId: number | null;
   missing: ArtworkSlot[];
+  /** Those looked for in vain. */
+  tried: ArtworkSlot[];
 }
 
 export interface MissingArtworkReport {

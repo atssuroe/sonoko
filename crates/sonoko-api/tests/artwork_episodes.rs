@@ -51,7 +51,7 @@ fn tag(bytes: &[u8]) -> String {
 fn item(world: &World, id: &str) -> Value {
     let picture = |kind: &str| world.pictures.get(&(id.to_string(), kind.to_string()));
     let tags: serde_json::Map<String, Value> =
-        ["Primary", "Thumb", "Banner"].iter().filter_map(|kind| Some((kind.to_string(), json!(tag(picture(kind)?))))).collect();
+        ["Primary", "Thumb", "Banner", "Logo"].iter().filter_map(|kind| Some((kind.to_string(), json!(tag(picture(kind)?))))).collect();
     let mut value = json!({ "Id": id, "Name": format!("Item {id}"), "ImageTags": tags, "BackdropImageTags": [],
                             "ProviderIds": { "Custom": "shoko://series/101", "Shoko Series": "101", "Shoko Group": "7" } });
     match id {
@@ -163,26 +163,33 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
         ("GET", ["api", "v3", "Image", "Management", "CrossReference", "Entity", "Shoko", "Series", "101"]) => {
             let link = world
                 .preferred
-                .get("series")
+                .get(if query.contains("imageType=Logo") { "series-logo" } else { "series" })
                 .map(|uid| json!({ "ID": 9, "ImageID": uid, "IsEnabled": true, "IsDesired": true, "IsPreferred": true }));
             let links: Vec<Value> = link.into_iter().collect();
             ok(json!({ "Total": links.len(), "List": links }))
         }
         ("POST", ["api", "v3", "Image", "Management", "CrossReference", "Entity", "Shoko", "Series", "101"]) => {
             let body: Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(body["ImageType"], "Primary");
-            world.preferred.insert("series".into(), body["ImageID"].as_str().unwrap().into());
+            let key = if body["ImageType"] == "Logo" { "series-logo" } else { "series" };
+            world.preferred.insert(key.into(), body["ImageID"].as_str().unwrap().into());
             ok(json!({}))
         }
         ("PUT" | "DELETE", ["api", "v3", "Image", "Management", "CrossReference", ..]) => {
             // Undo asks for what is there each time, and unlinks it.
             if parts.last() != Some(&"Preferred") {
-                let unlinked = if parts[5] == "9" { "series" } else { world.linked.clone().leak() };
+                let unlinked = if parts[5] == "9" && world.preferred.contains_key("series-logo") {
+                    "series-logo"
+                } else if parts[5] == "9" {
+                    "series"
+                } else {
+                    world.linked.clone().leak()
+                };
                 world.preferred.remove(unlinked);
             }
             ok(json!({}))
         }
         // ── The sites ──
+        ("GET", ["api", "v3", "TMDB", "Show", "4400"]) => ok(json!({ "ID": 4400, "TvdbID": 990400, "Title": "Amber Field" })),
         ("GET", ["sites", "mediux", rest @ ..]) if world.sets => {
             let fixture =
                 |name: &str| std::fs::read(format!("{}/../../fixtures/artwork-sites/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -212,6 +219,12 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
             "tv/4400/season/1/episode/3/images" => {
                 ok(json!({ "stills": [{ "file_path": "/stillThree.jpg", "iso_639_1": null, "width": 1920, "height": 1080 }] }))
             }
+            "tv/4400/images" => ok(json!({
+                "logos": [{ "file_path": "/logoJa.jpg", "iso_639_1": "ja", "width": 800, "height": 300 },
+                          { "file_path": "/logoEn.jpg", "iso_639_1": "en", "width": 800, "height": 300 }],
+                "backdrops": [{ "file_path": "/plain.jpg", "iso_639_1": null, "width": 1920, "height": 1080 },
+                              { "file_path": "/titled.jpg", "iso_639_1": "en", "width": 1920, "height": 1080 }] })),
+            "tv/4400/season/1/images" => ok(json!({ "posters": [] })),
             other => panic!("not expected of TMDB: {other}"),
         },
         ("GET", ["sites", "mediux", "seasons", "44001", "assets"]) => {
@@ -619,4 +632,47 @@ async fn a_boxset_is_offered_from_its_set_and_seen_like_one() {
     let boxset = set.call("GET", &format!("series/{{id}}/artwork/sets/boxset/{}", one["boxset"]), None).await.body;
     assert_eq!((boxset["sets"].as_i64(), boxset["boxset"].is_null()), (Some(2), true), "{boxset}");
     assert_eq!(boxset["picks"], one["picks"], "the film in it isn't in this franchise");
+}
+
+#[tokio::test]
+async fn missing_artwork_is_filled_from_what_is_at_hand() {
+    let set = Set::new().await;
+    assert!(set.run("FillArtwork", json!({})).await["message"].as_str().unwrap().starts_with("No kind of artwork"), "off until chosen");
+    let done = set.run("FillArtwork", json!({ "slots": ["primary", "backdrop", "thumb"] })).await;
+    assert_eq!(done["message"], "Filled in 2 missing pictures. Nothing fitting was found for 1", "{done}");
+    assert_eq!(set.picture("a0", "Backdrop"), Some(jpeg("held")), "Shoko had one");
+    assert_eq!(set.picture("a01", "Primary"), Some(jpeg("show tall")), "the season shows what its show does: they share an entry");
+    assert_eq!(set.picture("a0", "Primary"), Some(jpeg("show tall")), "which didn't change");
+    assert_eq!(set.picture("a0", "Thumb"), None, "a backdrop without the title is no thumb");
+    assert!(set.world.lock().unwrap().writes.iter().all(|write| !write.contains("/api/v3/")), "Shoko was told nothing");
+}
+
+#[tokio::test]
+async fn what_is_brought_in_is_a_line_with_an_undo() {
+    let set = Set::new().await;
+    set.call("PUT", "settings/artwork", Some(json!({ "tmdbToken": "token", "fillLogos": true }))).await;
+    let before = set.world.lock().unwrap().pictures.clone();
+    let done = set.run("FillArtwork", json!({ "slots": ["logo", "thumb"], "seriesId": set.id })).await;
+    assert_eq!(done["message"], "Filled in 2 missing pictures", "{done}");
+    assert_eq!(set.picture("a0", "Logo"), Some(jpeg("logoEn.jpg")), "in the language asked for");
+    assert_eq!(set.picture("a01", "Logo"), Some(jpeg("logoEn.jpg")), "it shares the entry");
+    assert_eq!(set.picture("a0", "Thumb"), Some(jpeg("titled.jpg")), "a backdrop with the title on it");
+    let page = set.call("GET", "series/{id}/artwork", None).await.body;
+    let line = &page["changes"][0];
+    assert_eq!((line["fill"].as_bool(), line["canUndo"].as_bool()), (Some(true), Some(true)));
+    let follow = set.call("PUT", &format!("artwork/sets/{}/follow", line["batch"]), Some(json!({ "follow": true }))).await;
+    assert_eq!(follow.status, StatusCode::BAD_REQUEST, "it is no set");
+    let undone = set.run("UndoArtworkSet", json!({ "batchId": line["batch"] })).await;
+    assert_eq!(undone["status"], "completed", "{undone}");
+    assert_eq!(set.world.lock().unwrap().pictures, before);
+}
+
+#[tokio::test]
+async fn the_page_says_what_was_looked_for_in_vain() {
+    let set = Set::new().await;
+    set.check(json!({})).await;
+    set.run("FillArtwork", json!({ "slots": ["backdrop", "banner"] })).await;
+    let report = set.call("GET", "artwork/missing", None).await.body;
+    assert_eq!(report["items"][0]["missing"], json!(["logo", "thumb", "banner"]), "the filled one is off the list at once");
+    assert_eq!(report["items"][0]["tried"], json!(["banner"]));
 }

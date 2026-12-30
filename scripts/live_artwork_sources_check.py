@@ -19,7 +19,7 @@ from live_artwork_keep_check import Keeper, link_films
 from live_artwork_page_check import ALL, ANIME, SONOKO, Sonoko, mark
 from live_artwork_pick_check import KINDS
 
-KINDS.update({"still": "Primary", "thumb": "Thumb"})
+KINDS.update({"still": "Primary", "thumb": "Thumb", "banner": "Banner"})
 
 
 class Taker(Keeper):
@@ -79,6 +79,7 @@ def run(name, sonoko, series):
 
 
     sets(name, sonoko, at)
+    fill(name, sonoko, at)
 
 
 def sets(name, sonoko, at):
@@ -130,6 +131,35 @@ def sets(name, sonoko, at):
     at.command("UndoArtworkSet", batchId=changes[0]["batch"])
     at.gate("undone, it isn't followed", at.reread()["changes"][0]["follow"], False)
     at.gate("undo puts everything back", wrong(look(), before), {})
+
+
+
+def fill(name, sonoko, at):
+    """Missing posters, backdrops, logos and thumbs filled in from Shoko and MediUX, and what was brought in undone."""
+    slots = ("primary", "backdrop", "logo", "thumb")
+    # One poster is taken away, so there is one to fill that Shoko has.
+    show = at.reread()["shows"][0]
+    call("DELETE", f"{live.JELLYFIN}/Items/{show['id']}/Images/Primary", at.jellyfin.auth)
+    look = lambda: {(r["id"], s): at.widths([r["id"]], s)[0] for r in page_check.rows(at.page) for s in slots if s in r["slots"]}  # noqa: E731
+    at.reread()
+    before = look()
+    print(f"     [{name}] missing: {sum(1 for w in before.values() if w is None)} of {len(before)}")
+    at.command("FillArtwork", slots=list(slots), seriesId=sonoko.id)
+    after = look()
+    at.gate("no picture that was there changed", {k: (w, after[k]) for k, w in before.items() if w is not None and after[k] != w}, {})
+    record("gate", name, "the poster Shoko has is back", after[(show["id"], "primary")] is not None, str(after[(show["id"], "primary")]))
+    given = [k for k, w in before.items() if w is None and after[k] is not None]
+    print(f"     [{name}] filled {len(given)}: {sorted(s for _, s in given)}")
+    record("gate", name, "others were filled too", len(given) > 1, str(len(given)))
+    said = at.command("FillArtwork", slots=list(slots), seriesId=sonoko.id)
+    record("gate", name, "a second run finds nothing more to do", said.startswith("Filled in 0") and look() == after, said)
+    batch = next((c for c in at.reread()["changes"] if c.get("fill")), None)
+    record("gate", name, "what was brought in is one line under Changes", batch is not None)
+    if batch:
+        at.command("UndoArtworkSet", batchId=batch["batch"])
+        now = look()
+        at.gate("and undo takes only that away", {k: (w, now[k]) for k, w in before.items() if w is not None and now[k] != w}, {})
+        record("gate", name, "it did take some away", sum(1 for w in now.values() if w is None) > sum(1 for w in after.values() if w is None))
 
 
 def main():

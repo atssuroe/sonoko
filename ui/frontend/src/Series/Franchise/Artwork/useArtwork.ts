@@ -116,6 +116,8 @@ export interface ArtworkSetChange {
   canUndo: boolean;
   /** Its new pictures are added by themselves. */
   follow: boolean;
+  /** Missing pictures Sonoko filled in, not a set. */
+  fill: boolean;
 }
 
 export interface Artwork {

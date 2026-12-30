@@ -426,7 +426,7 @@ Whole MediUX sets, asked for on December 29, 2026 with title cards in mind. On r
 
 Followed sets are looked at twice a day. New and replaced pictures are added, and cards for episodes Jellyfin has since got, but never over another choice or where one was turned down. This was tested with a made-up set that grows; on the real MediUX only that nothing is added when nothing is new.
 
-**Left of phase 5:** rules for posters and the rest.
+Missing posters, backdrops, logos, thumbs and banners can be filled in too. Simpler rules than planned do it: the shape and size must fit, the language decides, then the site’s own order. There is no scoring against the franchise’s other art, and no preview; only empty places are filled, and each franchise’s are undone together.
 
 ### Test matrix
 

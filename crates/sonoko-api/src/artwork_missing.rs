@@ -18,7 +18,7 @@ use sonoko_shoko::models::ShokoImage;
 use sonoko_shoko::{ShokoClient, ShokoError};
 use sonoko_store::now;
 
-use crate::artwork;
+use crate::artwork::{self, Listed};
 use crate::artwork_change::{self as change, Slot};
 use crate::{ApiError, AppState, artwork_sources};
 
@@ -47,7 +47,18 @@ pub fn task() -> TaskDef {
 /// `GET /api/v3/artwork/missing`: what the last check found. `at` is null before the first.
 pub async fn report(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let kept = state.store.setting(REPORT).await?.and_then(|text| serde_json::from_str(&text).ok());
-    Ok(Json(kept.unwrap_or_else(|| json!({ "at": null, "episodeCount": 0, "episodes": [], "items": [] }))))
+    let mut report: Value = kept.unwrap_or_else(|| json!({ "at": null, "episodeCount": 0, "episodes": [], "items": [] }));
+    let tried = crate::artwork_fill::tried(&state).await?;
+    for item in report["items"].as_array_mut().into_iter().flatten() {
+        let id = item["id"].as_str().unwrap_or_default();
+        let known = item["missing"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|slot| tried.contains_key(&format!("{id}/{}", slot.as_str().unwrap_or_default())));
+        item["tried"] = json!(known.collect::<Vec<_>>());
+    }
+    Ok(Json(report))
 }
 
 /// The kinds a type of item should have: those Jellyfin shows it by.
@@ -68,6 +79,53 @@ fn has(raw: &Value, slot: Slot) -> bool {
         Slot::Backdrop => field(raw, "BackdropImageTags").and_then(Value::as_array).is_some_and(|tags| !tags.is_empty()),
         slot => field(raw, "ImageTags").and_then(|tags| text(tags, slot.kind())).is_some(),
     }
+}
+
+/// Which franchise an item is of.
+pub(crate) struct Franchises {
+    anime: HashMap<i64, i64>,
+    of_anime: HashMap<i64, i64>,
+    of_group: HashMap<i64, i64>,
+}
+
+impl Franchises {
+    pub(crate) async fn read(state: &AppState) -> Result<Self, sonoko_store::StoreError> {
+        let entries = state.store.all_entries().await?;
+        Ok(Self {
+            anime: state.store.anime_by_shoko_series().await?,
+            of_anime: entries.into_iter().map(|entry| (entry.aid, entry.franchise_id)).collect(),
+            of_group: state.store.shoko_group_links().await?.into_iter().map(|(franchise, group)| (group, franchise)).collect(),
+        })
+    }
+
+    pub(crate) fn of(&self, item: &Item) -> Option<i64> {
+        let by_series = item.series.and_then(|series| self.of_anime.get(self.anime.get(&series)?));
+        by_series.or_else(|| self.of_group.get(&item.group?)).copied()
+    }
+}
+
+/// The shows, seasons, films and collections without a picture they should have, and which.
+pub(crate) fn lacking_items(listed: &Listed) -> Vec<(&Value, Item, Option<&JellyfinLibrary>, Vec<Slot>)> {
+    let mut found = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for (library, page) in &listed.pages {
+        let library = library.map(|at| &listed.libraries[at]);
+        for raw in page {
+            // Other libraries' collections are theirs to look after.
+            let ids = field(raw, "ProviderIds");
+            if library.is_none() && !["ShokoGroup", "ShokoSeries"].iter().any(|name| ids.and_then(|ids| text(ids, name)).is_some()) {
+                continue;
+            }
+            let Some(item) = artwork::item(raw).filter(|item| seen.insert(item.id.clone())) else { continue };
+            let of = text(raw, "Type").unwrap_or_default();
+            let kept = |slot: Slot| !slot.shared() || library.is_none_or(|library| library.fetches(&of, slot.kind()));
+            let missing: Vec<Slot> = expected(&of).iter().copied().filter(|slot| kept(*slot) && !has(raw, *slot)).collect();
+            if !missing.is_empty() {
+                found.push((raw, item, library, missing));
+            }
+        }
+    }
+    found
 }
 
 /// An episode whose picture isn't its own.
@@ -94,30 +152,14 @@ async fn run(state: &AppState, context: &JobContext) -> JobResult {
     let fill = context.payload["fill"] == true || context.trigger == "scheduled" && settings["fillEpisodes"] == true;
     let only = context.payload["seriesId"].as_i64();
 
-    // Which franchise an item is of.
-    let anime = state.store.anime_by_shoko_series().await.map_err(store)?;
-    let franchise_of: HashMap<i64, i64> =
-        state.store.all_entries().await.map_err(store)?.into_iter().map(|entry| (entry.aid, entry.franchise_id)).collect();
-    let of_group: HashMap<i64, i64> =
-        state.store.shoko_group_links().await.map_err(store)?.into_iter().map(|(franchise, group)| (group, franchise)).collect();
-    let franchise = |item: &Item| {
-        let by_series = item.series.and_then(|series| franchise_of.get(anime.get(&series)?));
-        by_series.or_else(|| of_group.get(&item.group?)).copied()
-    };
+    let franchises = Franchises::read(state).await.map_err(store)?;
+    let franchise = |item: &Item| franchises.of(item);
 
-    let libraries: Vec<JellyfinLibrary> =
-        client.libraries().await.map_err(away)?.into_iter().filter(|library| library.shokofin && !library.id.is_empty()).collect();
-    let mut items = Vec::new();
-    let mut lacking = Vec::new();
-    let mut count = 0;
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut look = |raw: &Value, library: Option<&JellyfinLibrary>| {
-        let Some(item) = artwork::item(raw).filter(|item| seen.insert(item.id.clone())) else { return };
-        let of = text(raw, "Type").unwrap_or_default();
-        let kept = |slot: Slot| !slot.shared() || library.is_none_or(|library| library.fetches(&of, slot.kind()));
-        let missing: Vec<Slot> = expected(&of).iter().copied().filter(|slot| kept(*slot) && !has(raw, *slot)).collect();
-        if !missing.is_empty() {
-            items.push(json!({
+    let listed = artwork::list(state).await.map_err(|error| JobError::Retry(error.message()))?;
+    let items: Vec<Value> = lacking_items(&listed)
+        .into_iter()
+        .map(|(raw, item, library, missing)| {
+            json!({
                 "id": item.id,
                 "kind": item.kind,
                 "name": text(raw, "Name"),
@@ -126,20 +168,14 @@ async fn run(state: &AppState, context: &JobContext) -> JobResult {
                 "url": client.web_url(&item.id),
                 "seriesId": franchise(&item),
                 "missing": missing,
-            }));
-        }
-    };
+            })
+        })
+        .collect();
+    let mut lacking = Vec::new();
+    let mut count = 0;
     let mut libraries_episodes = Vec::new();
-    for library in &libraries {
-        client.library_items(&library.id).await.map_err(away)?.iter().for_each(|raw| look(raw, Some(library)));
+    for library in &listed.libraries {
         libraries_episodes.push((library, client.library_episodes(&library.id).await.map_err(away)?));
-    }
-    // Other libraries' collections are theirs to look after.
-    for raw in client.collections().await.map_err(away)? {
-        let ids = field(&raw, "ProviderIds");
-        if ["ShokoGroup", "ShokoSeries"].iter().any(|name| ids.and_then(|ids| text(ids, name)).is_some()) {
-            look(&raw, None);
-        }
     }
     let mut seen = HashSet::new();
     for (library, episodes) in libraries_episodes {
@@ -238,6 +274,22 @@ async fn run(state: &AppState, context: &JobContext) -> JobResult {
         _ => format!("{lack} of {count} episodes have no picture of their own"),
     };
     Ok(if fill { format!("{}. {found}", gave(filled)) } else { found })
+}
+
+/// Takes what was filled off the last report, so the page needn't wait for the next check.
+pub(crate) async fn found(state: &AppState, given: &HashSet<(String, Slot)>) -> Result<(), sonoko_store::StoreError> {
+    let Some(mut report) = state.store.setting(REPORT).await?.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
+        return Ok(());
+    };
+    let Some(items) = report["items"].as_array_mut() else { return Ok(()) };
+    for item in items.iter_mut() {
+        let id = item["id"].as_str().unwrap_or_default().to_string();
+        if let Some(missing) = item["missing"].as_array_mut() {
+            missing.retain(|slot| !slot.as_str().and_then(Slot::parse).is_some_and(|slot| given.contains(&(id.clone(), slot))));
+        }
+    }
+    items.retain(|item| item["missing"].as_array().is_some_and(|missing| !missing.is_empty()));
+    state.store.set_setting(REPORT, &report.to_string()).await
 }
 
 enum Given {

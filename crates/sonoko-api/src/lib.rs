@@ -10,6 +10,7 @@ mod activity;
 mod app;
 mod artwork;
 mod artwork_change;
+mod artwork_fill;
 mod artwork_keep;
 mod artwork_missing;
 mod artwork_sets;

@@ -65,7 +65,7 @@ function SetRow({
   isUndoing: boolean;
   onUndo: (batch: number) => void;
 }) {
-  const { batch, follow, canUndo } = change;
+  const { batch, follow, fill, canUndo } = change;
   const { mutate, isPending, error } = useFollowSet(seriesId);
   const handleFollowPress = useCallback(
     () => mutate({ batch, follow: !follow }),
@@ -75,7 +75,9 @@ function SetRow({
   return (
     <li className={classNames(styles.change, styles.set)}>
       <div className={styles.what}>
-        {translate('ArtworkSetApplied', { label: change.label })}
+        {change.fill
+          ? translate('ArtworkFilled')
+          : translate('ArtworkSetApplied', { label: change.label })}
         <span className={styles.when}>
           {[
             formatDateTime(change.at, 'MMM D YYYY', 'h:mm A'),
@@ -94,7 +96,7 @@ function SetRow({
         ) : null}
       </div>
       <div className={styles.actions}>
-        {canUndo ? (
+        {canUndo && !fill ? (
           <SpinnerButton
             title={translate('ArtworkSetFollowHelp')}
             isSpinning={isPending}

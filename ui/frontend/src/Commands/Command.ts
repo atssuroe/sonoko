@@ -48,6 +48,11 @@ export interface ArtworkSetCommandBody extends BaseCommandBody {
   follow: boolean;
 }
 
+export interface FillArtworkCommandBody extends BaseCommandBody {
+  slots: string[];
+  seriesId?: number;
+}
+
 export interface UndoArtworkSetCommandBody extends BaseCommandBody {
   batchId: number;
 }
@@ -95,6 +100,7 @@ export type CommandBody =
   | MissingArtworkCommandBody
   | ArtworkSetCommandBody
   | UndoArtworkSetCommandBody
+  | FillArtworkCommandBody
   | SeriesCommandBody
   | MultipleSeriesCommandBody
   | SeasonCommandBody

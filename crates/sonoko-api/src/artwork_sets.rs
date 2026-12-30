@@ -679,6 +679,9 @@ pub struct Follow {
 
 /// `PUT /api/v3/artwork/sets/{batch}/follow`: follows a set that was applied, or stops.
 pub async fn follow(State(state): State<AppState>, Path(batch): Path<i64>, Json(body): Json<Follow>) -> Result<Json<Value>, ApiError> {
+    if body.follow && state.store.artwork_fills().await?.contains(&batch) {
+        return Err(ApiError::bad_request("This wasn't a set, so there is nothing to follow"));
+    }
     if body.follow && state.store.artwork_batch_standing(batch).await?.is_empty() {
         return Err(ApiError::bad_request("Nothing of this set is in use, so there is nothing to follow"));
     }
@@ -704,6 +707,9 @@ async fn follow_all(state: &AppState) -> JobResult {
     if jellyfin.last_scan().await.map_err(|error| JobError::Retry(format!("Jellyfin: {error}")))?.0 {
         return Err(JobError::Retry("Jellyfin is scanning. Trying again once it is done".into()));
     }
+    let listed = crate::artwork::list(state).await.map_err(|error| JobError::Retry(error.message()))?;
+    // A picture filled in for want of a better one gives way to a set someone chose.
+    let filled: HashSet<i64> = state.store.artwork_fills().await.map_err(store)?.into_iter().collect();
     let (count, mut added, mut problems) = (followed.len(), 0, Vec::new());
     for one in followed {
         if state.store.franchise(one.franchise_id).await.map_err(store)?.is_none() {
@@ -720,7 +726,8 @@ async fn follow_all(state: &AppState) -> JobResult {
         };
         let Some(set) = set.as_ref() else { continue };
         // Read anew: what Jellyfin got since is what this is for.
-        let mut page = crate::artwork::read(state, one.franchise_id).await.map_err(|error| JobError::Retry(error.message()))?;
+        let mut page =
+            crate::artwork::read_from(state, one.franchise_id, &listed).await.map_err(|error| JobError::Retry(error.message()))?;
         crate::artwork_keep::mark(state, &mut page).await.map_err(fail)?;
         let wants = wants(&mut Finder::new(state, &shoko), &page).await.map_err(|error| JobError::Retry(error.message()))?;
         let slots = state.store.artwork_batch_slots(one.id).await.map_err(store)?;
@@ -729,6 +736,7 @@ async fn follow_all(state: &AppState) -> JobResult {
         let mut picks = plan(&page, &wants, set);
         picks.retain(|pick| {
             let new = match standing.of(pick) {
+                Some(change) if change.batch.is_some_and(|batch| filled.contains(&batch)) => true,
                 Some(change) => change.batch == Some(one.id) && change.remote_id.as_deref() != Some(pick.image.id.as_str()),
                 None => true,
             };

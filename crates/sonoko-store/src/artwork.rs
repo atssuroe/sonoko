@@ -59,6 +59,8 @@ pub struct ArtworkBatch {
     pub standing: i64,
     pub undone: i64,
     pub follow: bool,
+    /// Pictures Sonoko filled in, not a set.
+    pub fill: bool,
 }
 
 /// The franchise a change belongs to now.
@@ -188,6 +190,11 @@ impl Store {
         Ok(query.execute(self.pool()).await?.last_insert_rowid())
     }
 
+    /// The batches of pictures Sonoko filled in by itself (`set_kind` `fill`).
+    pub async fn artwork_fills(&self) -> Result<Vec<i64>> {
+        Ok(sqlx::query_scalar("SELECT id FROM artwork_batch WHERE set_kind = 'fill'").fetch_all(self.pool()).await?)
+    }
+
     pub async fn delete_artwork_batch(&self, id: i64) -> Result<()> {
         sqlx::query("DELETE FROM artwork_batch WHERE id = ?").bind(id).execute(self.pool()).await?;
         Ok(())
@@ -240,7 +247,7 @@ impl Store {
     /// The sets applied to a franchise, newest first.
     pub async fn artwork_batches(&self, franchise_id: i64, limit: i64) -> Result<Vec<ArtworkBatch>> {
         let sql = format!(
-            "SELECT DISTINCT batch.id, batch.at, batch.label, batch.follow FROM artwork_batch AS batch JOIN artwork_change ON batch_id = batch.id
+            "SELECT DISTINCT batch.id, batch.at, batch.label, batch.follow, batch.set_kind = 'fill' FROM artwork_batch AS batch JOIN artwork_change ON batch_id = batch.id
              WHERE {FRANCHISE} = ? ORDER BY batch.id DESC LIMIT ?"
         );
         let mut batches = Vec::new();
@@ -257,6 +264,7 @@ impl Store {
                 standing: self.artwork_batch_standing(id).await?.len() as i64,
                 undone: slots.iter().map(|row| row.get::<i64, _>(2)).sum(),
                 follow: row.get(3),
+                fill: row.get(4),
                 slots: slots.iter().map(|row| (row.get(0), row.get(1))).collect(),
             });
         }

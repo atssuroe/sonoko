@@ -139,6 +139,13 @@ fn default_section(section: &str) -> Option<Value> {
             "mediux": false,
             // Whether the daily check gives episodes the pictures it finds for them.
             "fillEpisodes": false,
+            // The same for the other kinds, and the language to look for.
+            "fillPosters": false,
+            "fillBackdrops": false,
+            "fillLogos": false,
+            "fillThumbs": false,
+            "fillBanners": false,
+            "fillLanguage": "en",
         })),
         "schedule" => Some(json!({
             "animeScheduleToken": "",

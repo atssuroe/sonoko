@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Missing posters, backdrops, logos, thumbs and banners can be filled in**, from Shoko and the sites turned on in
+  Settings > General > Artwork. Activity > Missing Artwork fills one kind in every library, **Fill Other Artwork** on an
+  Artwork page fills them for one franchise, and each kind has a daily setting, off at first. Only empty places are
+  filled, and nothing is taken for an anime whose TMDB season is uncertain. What is brought in for a franchise has one
+  Undo under **Changes**.
+- **Language of Filled Artwork**, English or Japanese, for what is filled in.
+
 ## [0.1.29] - 2026-12-29
 
 **Make a backup before updating.** This version changes the database, and 0.1.28 won't open it afterwards.

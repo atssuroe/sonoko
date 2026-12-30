@@ -49,6 +49,14 @@ const RARE_SLOTS: ArtworkSlot[] = ['art', 'disc'];
 const MISSING_ARTWORK = 'CheckMissingArtwork';
 const APPLY_SET = 'ApplyArtworkSet';
 const UNDO_SET = 'UndoArtworkSet';
+const FILL = 'FillArtwork';
+const FILLED: ArtworkSlot[] = [
+  'primary',
+  'backdrop',
+  'logo',
+  'thumb',
+  'banner',
+];
 
 function warningText({ kind, detail }: ArtworkWarning) {
   switch (kind) {
@@ -424,7 +432,8 @@ function ArtworkForSeries({
   const isFilling = useCommandExecuting(MISSING_ARTWORK, { seriesId });
   const isApplying = useCommandExecuting(APPLY_SET, { seriesId });
   const isUndoingSet = useCommandExecuting(UNDO_SET);
-  const isBusy = isFilling || isApplying || isUndoingSet;
+  const isFillingOther = useCommandExecuting(FILL);
+  const isBusy = isFilling || isFillingOther || isApplying || isUndoingSet;
   // The command last started here, for what came of it.
   const [ran, setRan] = useState<string | null>(null);
   const last = useCommand(ran ?? MISSING_ARTWORK);
@@ -435,6 +444,12 @@ function ArtworkForSeries({
   const handleFillPress = useCallback(() => {
     setRan(MISSING_ARTWORK);
     executeCommand({ name: MISSING_ARTWORK, fill: true, seriesId }, () => {
+      refetch();
+    });
+  }, [executeCommand, refetch, seriesId]);
+  const handleFillOtherPress = useCallback(() => {
+    setRan(FILL);
+    executeCommand({ name: FILL, slots: FILLED, seriesId }, () => {
       refetch();
     });
   }, [executeCommand, refetch, seriesId]);
@@ -514,6 +529,18 @@ function ArtworkForSeries({
           isDisabled={!lacking || isBusy}
           title={translate('ArtworkFillEpisodesTooltip')}
           onPress={handleFillPress}
+        />
+        <ToolbarItem
+          id="fillOther"
+          priority={2}
+          groupId="left"
+          label={translate('ArtworkFillOther')}
+          iconName={icons.ARTWORK}
+          spinningName={icons.REFRESH}
+          isSpinning={isFillingOther}
+          isDisabled={!data || isBusy}
+          title={translate('ArtworkFillOtherTooltip')}
+          onPress={handleFillOtherPress}
         />
       </PageToolbar>
       <PageContentBody>
