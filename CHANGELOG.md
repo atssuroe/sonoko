@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-29
+
 ### Added
 
 - **Missing posters, backdrops, logos, thumbs and banners can be filled in**, from Shoko and the sites turned on in
