@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-29
+
 ### Added
 
 - **Pictures from TheTVDB**, for shows that only have a banner there. Turn it on with a v4 API key in Settings > General >
