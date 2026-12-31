@@ -67,7 +67,11 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
     if method != Method::GET {
         world.writes.push(format!("{method} {path}"));
     }
+    let has_user = query.get("userId").is_some_and(|user| user == "abcd");
     match (method.as_str(), parts.as_slice()) {
+        ("GET", ["Users"]) => ok(json!([{ "Id": "abcd", "Policy": { "IsAdministrator": true } }])),
+        // An API key is no user.
+        ("GET", ["Items", _]) if !has_user => StatusCode::BAD_REQUEST.into_response(),
         ("GET", ["System", "Info"]) => ok(json!({ "ServerName": "Media", "Version": "12.4.0" })),
         ("GET", ["System", "Configuration"]) => {
             ok(json!({ "EnableGroupingMoviesIntoCollections": true, "EnableGroupingShowsIntoCollections": false }))
@@ -85,7 +89,7 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
                 world.sets.iter().map(|(id, set)| with_tags(&world, id, set.item.clone())).collect()
             } else if let Some(set) = query.get("ParentId").and_then(|id| world.sets.get(id)) {
                 assert_eq!(query["CollapseBoxSetItems"], "false");
-                set.inside.iter().map(|id| json!({ "Id": id })).collect()
+                set.inside.iter().filter(|_| has_user).map(|id| json!({ "Id": id })).collect()
             } else {
                 assert_eq!(query["CollapseBoxSetItems"], "false");
                 world.items.iter().map(|item| media(&world, item)).collect()

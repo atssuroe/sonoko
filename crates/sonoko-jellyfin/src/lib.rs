@@ -298,9 +298,10 @@ impl JellyfinClient {
         self.all("IncludeItemTypes=BoxSet&Fields=ProviderIds,Path").await
     }
 
-    /// `GET /Items?ParentId=`: the IDs of what is in a collection.
-    pub async fn collection_items(&self, collection_id: &str) -> Result<Vec<String>, JellyfinError> {
-        let route = format!("Items?ParentId={}&CollapseBoxSetItems=false&EnableImages=false&EnableUserData=false", safe_id(collection_id)?);
+    /// `GET /Items?ParentId=`: the IDs of what is in a collection. Without a user Jellyfin says nothing is.
+    pub async fn collection_items(&self, collection_id: &str, user: &str) -> Result<Vec<String>, JellyfinError> {
+        let (collection, user) = (safe_id(collection_id)?, safe_id(user)?);
+        let route = format!("Items?userId={user}&ParentId={collection}&CollapseBoxSetItems=false&EnableImages=false&EnableUserData=false");
         let page = self.get_within(&route, Duration::from_secs(60)).await?;
         Ok(items(&page).iter().filter_map(|item| field(item, "Id")?.as_str().map(str::to_string)).collect())
     }
@@ -355,9 +356,10 @@ impl JellyfinClient {
         self.change(reqwest::Method::DELETE, &format!("Items/{}", safe_id(collection_id)?), None).await
     }
 
-    /// `GET /Items/{id}`, if it is a collection.
+    /// `GET /Items/{id}`, if it is a collection. Jellyfin only answers this for a user.
     async fn collection(&self, id: &str) -> Result<Value, JellyfinError> {
-        let item = self.get(&format!("Items/{}", safe_id(id)?)).await?;
+        let user = self.some_user().await?.ok_or(JellyfinError::Decode { route: "Users".into() })?;
+        let item = self.get(&format!("Items/{}?userId={}", safe_id(id)?, safe_id(&user)?)).await?;
         match field(&item, "Type").and_then(Value::as_str) {
             Some("BoxSet") => Ok(item),
             _ => Err(JellyfinError::BadId(id.chars().take(40).collect())),

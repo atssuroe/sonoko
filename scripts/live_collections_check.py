@@ -16,9 +16,9 @@ import sys
 
 import live_artwork_check as live
 import live_artwork_page_check as page_check
-from live_artwork_check import JELLYFIN, Jellyfin, call, record, until
+from live_artwork_check import JELLYFIN, SHOKO, S, Jellyfin, call, record, request, until
 from live_artwork_keep_check import alone
-from live_artwork_page_check import ALL, ANIME, SONOKO, Sonoko
+from live_artwork_page_check import ALL, ANIME, FILMS, SONOKO, Sonoko
 
 SYNC = "SyncFranchiseCollections"
 
@@ -27,6 +27,9 @@ def check(name, sonoko, series):
     alone(series)
     if name == "tmdb":
         live.link_tmdb({aid: series[aid] for aid in (990001, 990002)})
+        for eid, (title, film) in FILMS.items():
+            call("POST", f"{SHOKO}/api/v3/Series/{series[eid // 1000]}/TMDB/Movie", S, {"ID": film, "EpisodeID": eid})
+            until(f"Shoko to read {title}", lambda film=film: request("GET", f"{SHOKO}/api/v3/TMDB/Movie/{film}", S)[0] == 200, 180, 3)
     live.wait_idle()
     jellyfin = Jellyfin(f"collections-{name}", {"DefaultLibraryOperationMode": "VFS", "SeparateMovies": True, "CollectionGrouping": "None",
                                                 "DefaultLibraryStructure": live.STRUCTURES[name]}, ALL[:2])
@@ -41,10 +44,11 @@ def check(name, sonoko, series):
         print(f"     [{name}] {SYNC}: {ended['status']}, {ended.get('message')}", flush=True)
         return ended["status"]
 
+    user = call("GET", f"{JELLYFIN}/Users", jellyfin.auth)[0]["Id"]
     preview = lambda: call("GET", f"{SONOKO}/api/v3/jellyfin/collections", sonoko.auth)  # noqa: E731
     sets = lambda: jellyfin.items("BoxSet")  # noqa: E731
     media = lambda: {i["Id"]: i for i in jellyfin.items("Series,Movie")}  # noqa: E731
-    inside = lambda one: {i["Id"] for i in call("GET", f"{JELLYFIN}/Items?ParentId={one['Id']}&CollapseBoxSetItems=false", jellyfin.auth)["Items"]}  # noqa: E731
+    inside = lambda one: {i["Id"] for i in call("GET", f"{JELLYFIN}/Items?userId={user}&ParentId={one['Id']}&CollapseBoxSetItems=false", jellyfin.auth)["Items"]}  # noqa: E731
     files = lambda: sorted(os.path.join(folder, f) for folder, _, names in os.walk(live.LIBRARY) for f in names)  # noqa: E731
 
     before, kept = media(), files()
@@ -69,7 +73,7 @@ def check(name, sonoko, series):
     record("gate", name, "each is still a show or film, with its own seasons",
            {i: v["Type"] for i, v in media().items()} == {i: v["Type"] for i, v in before.items()}
            and {i["Id"]: i["SeriesId"] for i in jellyfin.items("Season")} == seasons, f"{len(before)} items, {len(seasons)} seasons")
-    locked = lambda: [v["Name"] for i, v in before.items() if call("GET", f"{JELLYFIN}/Items/{i}", jellyfin.auth).get("LockData")]  # noqa: E731
+    locked = lambda: [v["Name"] for i, v in before.items() if call("GET", f"{JELLYFIN}/Items/{i}?userId={user}", jellyfin.auth).get("LockData")]  # noqa: E731
     gate("none of them is locked", locked(), [])
     poster = jellyfin.width(one)
     record("gate", name, "it has a poster", poster is not None, str(poster))
@@ -91,7 +95,6 @@ def check(name, sonoko, series):
     # One tile for it in the libraries.
     config = call("GET", f"{JELLYFIN}/System/Configuration", jellyfin.auth)
     call("POST", f"{JELLYFIN}/System/Configuration", jellyfin.auth, {**config, "EnableGroupingMoviesIntoCollections": True, "EnableGroupingShowsIntoCollections": True})
-    user = call("GET", f"{JELLYFIN}/Users", jellyfin.auth)[0]["Id"]
     for library in call("GET", f"{JELLYFIN}/Library/VirtualFolders", jellyfin.auth):
         if library["Name"] not in ("Anime", "Films"):
             continue
@@ -104,11 +107,11 @@ def check(name, sonoko, series):
            seen["setup"]["groupsMovies"] and seen["setup"]["groupsShows"] and not (seen["create"] or seen["update"] or seen["delete"]), str(seen))
 
     # An anime split off leaves it.
-    film = next(i for i, v in before.items() if v["ProviderIds"].get("Shoko Series") == str(series[990004]))
+    film = {i for i, v in before.items() if v["Type"] == "Movie" and v["ProviderIds"].get("Shoko Series") == str(series[990004])}
     call("POST", f"{SONOKO}/api/v3/series/{sonoko.id}/override", sonoko.auth, {"aid": 990004, "action": {"detach": {"cuts": []}}})
     gate("a sync after a split completes", sync(), "completed")
-    record("gate", name, "the split off film left the collection", inside(one) == set(before) - {film}, f"{len(inside(one))} of {len(before)}")
-    record("gate", name, "and is still in its library", film in media())
+    record("gate", name, "the split off film left the collection", inside(one) == set(before) - film, f"{len(inside(one))} of {len(before)}")
+    record("gate", name, "and is still in its library", film and film <= set(media()))
 
     gate("taking them away completes", sync(remove=True), "completed")
     gate("no collection is left", len(sets()), 0)

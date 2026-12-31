@@ -218,6 +218,8 @@ async fn plan(state: &AppState, client: &JellyfinClient, listed: &Listed) -> Res
     let boxsets: Vec<Value> = listed.pages.iter().filter(|(library, _)| library.is_none()).flat_map(|(_, page)| page.clone()).collect();
     let mut ours = ours(state, &boxsets).await?;
     let mut plan = Plan { ours: ours.len(), ..Plan::default() };
+    let user =
+        client.some_user().await.map_err(jellyfin_problem)?.ok_or_else(|| ApiError::bad_request("Jellyfin has no user to ask as"))?;
     let mut taken: HashSet<String> = boxsets.iter().flat_map(names).collect();
     for wanted in wanted(state, listed).await? {
         let Some(at) = ours.iter().position(|one| one.franchise == Some(wanted.franchise_id)) else {
@@ -230,7 +232,7 @@ async fn plan(state: &AppState, client: &JellyfinClient, listed: &Listed) -> Res
             continue;
         };
         let ours = ours.remove(at);
-        let inside: HashSet<String> = client.collection_items(&ours.id).await.map_err(jellyfin_problem)?.into_iter().collect();
+        let inside: HashSet<String> = client.collection_items(&ours.id, &user).await.map_err(jellyfin_problem)?.into_iter().collect();
         let should: HashSet<&str> = wanted.members.iter().map(|member| member.id.as_str()).collect();
         let placed = ours.row.as_ref().map(|row| row.placed.clone()).unwrap_or_default();
         let remove = placed.into_iter().filter(|id| inside.contains(id) && !should.contains(id.as_str())).collect();
