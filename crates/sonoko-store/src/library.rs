@@ -518,6 +518,29 @@ pub async fn delete_override(conn: &mut SqliteConnection, id: i64) -> Result<Opt
     Ok(sqlx::query_scalar("DELETE FROM franchise_override WHERE id = ? RETURNING franchise_id").bind(id).fetch_optional(&mut *conn).await?)
 }
 
+/// The anime the user keeps where they are although AniDB has them elsewhere, each with that franchise.
+pub async fn audit_kept(conn: &mut SqliteConnection) -> Result<HashMap<i64, i64>> {
+    let rows = sqlx::query("SELECT aid, franchise_id FROM franchise_audit_kept").fetch_all(&mut *conn).await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+}
+
+/// Keeps an anime in the franchise it is in now, for the audit; or lists it again.
+pub async fn set_audit_kept(conn: &mut SqliteConnection, aid: i64, keep: bool) -> Result<()> {
+    if keep {
+        sqlx::query(
+            "INSERT OR REPLACE INTO franchise_audit_kept (aid, franchise_id, kept_at)
+             SELECT aid, franchise_id, ?2 FROM franchise_entry WHERE aid = ?1",
+        )
+        .bind(aid)
+        .bind(now())
+        .execute(&mut *conn)
+        .await?;
+    } else {
+        sqlx::query("DELETE FROM franchise_audit_kept WHERE aid = ?").bind(aid).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
 /// Hands every override of one franchise to another (after a merge).
 pub async fn move_overrides(conn: &mut SqliteConnection, from: i64, to: i64) -> Result<()> {
     sqlx::query("UPDATE franchise_override SET franchise_id = ? WHERE franchise_id = ?").bind(to).bind(from).execute(&mut *conn).await?;

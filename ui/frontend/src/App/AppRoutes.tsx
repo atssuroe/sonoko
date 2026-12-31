@@ -11,6 +11,7 @@ import CalendarPage from 'Calendar/CalendarPage';
 import NotFound from 'Components/NotFound';
 import SeriesDetailsPage from 'Series/Details/SeriesDetailsPage';
 import ArtworkPage from 'Series/Franchise/Artwork/ArtworkPage';
+import FranchiseAudit from 'Series/FranchiseAudit/FranchiseAudit';
 import SeriesIndex from 'Series/Index/SeriesIndex';
 import CustomFormatSettingsPage from 'Settings/CustomFormats/CustomFormatSettingsPage';
 import DownloadClientSettings from 'Settings/DownloadClients/DownloadClientSettings';
@@ -71,6 +72,9 @@ export function appRouteElements() {
       {/*
         Activity (M4). Duplicates, Wrong Audio and Missing Artwork are Sonoko's own pages.
       */}
+
+      {/* Sonoko: franchises compared with AniDB's relations. */}
+      <Route path="/franchises/audit" element={<FranchiseAudit />} />
 
       <Route path="/activity/queue" element={<Queue />} />
 

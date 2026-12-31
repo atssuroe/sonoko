@@ -7,6 +7,8 @@
 //! same monitoring) and the diff (step 11: new entries follow "monitor new
 //! entries").
 
+mod audit;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -20,6 +22,7 @@ use thiserror::Error;
 use tokio::sync::{Mutex, broadcast};
 use tracing::{info, warn};
 
+pub use audit::{FranchiseAudit, Home, Misplaced, Named, Reason, Step};
 pub use sonoko_franchise::{Layout as FranchiseLayout, OverrideAction as Action};
 
 /// A related anime the franchise is waiting for.
@@ -151,6 +154,7 @@ impl EngineData {
 }
 
 /// Overrides across all franchises, as the engine needs them.
+#[derive(Default)]
 struct OverrideSet {
     by_franchise: HashMap<i64, Vec<Override>>,
     global_cuts: Vec<(i64, i64)>,
@@ -160,8 +164,13 @@ struct OverrideSet {
 
 impl OverrideSet {
     async fn load(conn: &mut SqliteConnection) -> Result<Self> {
-        let mut set = OverrideSet { by_franchise: HashMap::new(), global_cuts: Vec::new(), pins: HashMap::new() };
-        for row in sonoko_store::all_overrides(conn).await? {
+        Ok(Self::without(&sonoko_store::all_overrides(conn).await?, None))
+    }
+
+    /// Those stored, but for one.
+    fn without(rows: &[sonoko_store::OverrideRow], left_out: Option<i64>) -> Self {
+        let mut set = OverrideSet::default();
+        for row in rows.iter().filter(|row| Some(row.id) != left_out) {
             let action: OverrideAction = match serde_json::from_str(&row.payload_json) {
                 Ok(action) => action,
                 Err(error) => {
@@ -175,7 +184,7 @@ impl OverrideSet {
             }
             set.by_franchise.entry(row.franchise_id).or_default().push(Override { id: row.id, aid: row.aid, action });
         }
-        Ok(set)
+        set
     }
 
     fn excluded_for(&self, franchise_id: Option<i64>) -> HashSet<i64> {
@@ -378,6 +387,8 @@ impl Library {
     }
 
     /// Anime that left a franchise and still have files become a franchise of their own, monitored like the old one.
+    /// Those pinned to a franchise are on their way there: one of their own would take in their relations, and then merge
+    /// with where they are going.
     async fn home_removed(&self, data: &EngineData, outcomes: &[Outcome]) -> Result<Summary> {
         let mut summary = Summary::default();
         for outcome in outcomes {
@@ -386,7 +397,11 @@ impl Library {
             }
             let Some(old) = self.store.franchise(outcome.franchise_id).await? else { continue };
             let with_files = sonoko_store::aids_with_files(&mut *self.store.pool().acquire().await?, &outcome.removed).await?;
+            let pins = OverrideSet::load(&mut *self.store.pool().acquire().await?).await?.pins;
             for &aid in &outcome.removed {
+                if pins.contains_key(&aid) {
+                    continue;
+                }
                 if !with_files.contains(&aid) || self.store.franchise_of(aid).await?.is_some() {
                     continue;
                 }

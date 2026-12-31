@@ -11,6 +11,7 @@ Defaults are given where they matter. "Automatic search" means a search Sonoko s
 
 - [Settings > Shoko](#settings--shoko)
   - [Shoko Groups](#shoko-groups)
+- [Series > Franchise Audit](#series--franchise-audit)
 - [Settings > Profiles](#settings--profiles)
 - [Settings > Quality](#settings--quality)
 - [Settings > Custom Formats](#settings--custom-formats)
@@ -99,6 +100,31 @@ How it works:
 - Press **Preview Changes** before saving a direction: the first sync can move many series or anime.
 - With Jellyfin, [Shoko Groups with Shokofin](shokofin.md) explains which settings make a franchise one show, a
   collection, or several shows.
+
+## Series > Franchise Audit
+
+Compares every franchise with what AniDB's relations alone would make of the library, and lists each series or movie that
+is somewhere else. Opening the page checks; nothing is changed until you press a button.
+
+| Column | Shows |
+| --- | --- |
+| **Now In** | The franchise it is in. |
+| **AniDB Puts It In** | The franchise that holds most of what it belongs with, or a franchise of its own. |
+| **Why** | The relations that connect it there, and what put it where it is: placed by hand, by Shoko Groups sync or in a merge; split off; a cut relation; or something it is related to was moved. |
+
+- **Move** puts it where AniDB has it and removes the layout change that held it apart, so later AniDB updates reach it
+  again. **Move All** does that for every one listed, one after another. Files are never touched. A franchise left empty
+  is removed, with its settings.
+- **Keep Here** takes it off the list. **Show Kept** lists those, and **List Again** undoes it. One you kept is listed
+  again once it is in another franchise.
+- The rules are the ones franchises are built with: sequels, prequels, side and parent stories, summaries and full stories
+  join; alternative versions and shows that only share a setting or characters don't.
+- AniDB has no list of franchises, so a wrong or missing relation there isn't found. Neither is a relation over an anime
+  Shoko has no data on yet; the page says how many there are.
+- When **Shoko groups drive franchises**, the page only lists: a sync would undo a move, so move the series in Shoko. When
+  Shoko's groups win afterwards, a move here leaves Shoko's group as it was.
+- **Compare with Shoko's Groups** lists the series whose group doesn't match their franchise: the same as **Preview
+  Changes** with franchises leading.
 
 ## Settings > Profiles
 

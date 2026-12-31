@@ -51,6 +51,15 @@ enum Mode {
 }
 
 impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Franchises => "franchises",
+            Self::Groups => "groups",
+            Self::Hybrid => "hybrid",
+        }
+    }
+
     fn parse(text: &str) -> Option<Self> {
         match text {
             "off" => Some(Self::Off),
@@ -486,6 +495,11 @@ fn moved_in_shoko(snapshot: &Snapshot, placed: &HashMap<i64, (i64, i64)>) -> (Ha
     let moved: HashSet<i64> = known.iter().filter(|(aid, group)| now[aid].1 != *group).map(|(aid, _)| *aid).collect();
     let regrouped = known.len() >= 4 && moved.len() as f64 > known.len() as f64 * REGROUPED_SHARE;
     (moved, regrouped)
+}
+
+/// The saved direction, as the settings have it.
+pub(crate) async fn direction(state: &AppState) -> Result<&'static str, ApiError> {
+    Ok(settings(state).await?.mode.name())
 }
 
 // ── Preview and sync ────────────────────────────────────────────────────────

@@ -588,6 +588,22 @@ alone. Saving a different Shoko URL clears links and placements (`forget_shoko_g
 `tests/groups.rs` covers each direction, the regroup guard, and a round trip from one Shoko through a fresh Sonoko to a
 fresh Shoko against a stateful stand-in, then checks that a second sync writes nothing.
 
+## Franchise Audit
+
+`sonoko_franchise::audit` (pure) takes the engine's own closure for every anime in the library, without overrides and
+without the size limit, and joins closures that meet, as franchises that meet are merged. Each group is paired with one
+franchise: the pairs sharing the most anime first, then the franchise whose anchor is of the group, then the older. What
+sits elsewhere is out of place; a group with no franchise belongs in one of its own.
+
+`Library::audit` adds titles and the reason (a pin, a detach, a cut edge, or none of its own); `Library::audit_restore`
+moves one anime. To a franchise: `move_anime`, then the detaches, cuts and pins that are spent are deleted, each only if
+every franchise it touches would hold the same anime without it. To one of its own: the pin goes, and only if that isn't
+enough is it detached. Kept ones are in `franchise_audit_kept` (migration 0029), with the franchise they are kept in.
+Routes: `GET /api/v3/franchise/audit`, `POST .../restore`, `PUT .../keep`. A move is refused while Shoko's groups lead.
+
+An anime that leaves a franchise while pinned to another isn't given one of its own on the way (`home_removed`): that one
+took in its relations and merged both franchises.
+
 ## Services on System > Status
 
 `services.rs` builds one row per service (`ServiceStatus`: state `ok`, `disabled`, `notConfigured`, `warning` or

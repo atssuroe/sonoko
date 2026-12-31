@@ -593,3 +593,52 @@ async fn a_round_trip_through_a_fresh_sonoko_to_a_fresh_shoko_loses_no_group_det
     let preview = api(&state, "GET", "/api/v3/shoko/groups/preview", None).await.body;
     assert!(preview["groupChanges"].as_array().unwrap().is_empty() && preview["detailChanges"].as_array().unwrap().is_empty(), "{preview}");
 }
+
+// ── The Franchise Audit ─────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn the_audit_lists_moves_back_and_keeps() {
+    let (state, _shoko, [first, third, fourth]) = library().await;
+    let audit = async || {
+        let answer = api(&state, "GET", "/api/v3/franchise/audit", None).await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        answer.body
+    };
+    let whole = audit().await;
+    assert_eq!(
+        (&whole["franchises"], &whole["anime"], &whole["missing"], &whole["groupSync"]),
+        (&json!(3), &json!(4), &json!(0), &json!("off"))
+    );
+    assert_eq!(whole["misplaced"], json!([]));
+
+    // Anime 2 is the sequel of 1; 4 has no relation.
+    state.library.move_anime(2, third).await.unwrap();
+    state.library.move_anime(4, first).await.unwrap();
+    assert!(state.store.franchise(fourth).await.unwrap().is_none());
+    let found = audit().await["misplaced"].clone();
+    let listed: Vec<Value> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| json!([one["aid"], one["to"]["title"], one["path"][0]["relation"], one["reason"], one["kept"], one["kind"]]))
+        .collect();
+    assert_eq!(json!(listed), json!([[4, null, null, "placed", false, "tv"], [2, "Anime 1", "prequel", "placed", false, "tv"]]));
+    assert_eq!(found[1]["from"], json!({ "franchiseId": third, "title": "Anime 2" }));
+
+    let aids: Vec<i64> = found.as_array().unwrap().iter().map(|one| one["aid"].as_i64().unwrap()).collect();
+    let kept = api(&state, "PUT", "/api/v3/franchise/audit/keep", Some(json!({ "aids": aids, "keep": true }))).await;
+    assert_eq!(kept.status, 200, "{}", kept.body);
+    assert!(audit().await["misplaced"].as_array().unwrap().iter().all(|one| one["kept"] == true));
+
+    // Where Shoko's groups lead, it is theirs to say.
+    let lead = async |mode: &str| api(&state, "PUT", "/api/v3/settings/groups", Some(json!({ "groupSync": mode }))).await;
+    assert_eq!(lead("groups").await.status, 200);
+    let refused = api(&state, "POST", "/api/v3/franchise/audit/restore", Some(json!({ "aids": aids }))).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(audit().await["groupSync"], "groups");
+    assert_eq!(lead("off").await.status, 200);
+
+    let moved = api(&state, "POST", "/api/v3/franchise/audit/restore", Some(json!({ "aids": aids }))).await;
+    assert_eq!(moved.body, json!({ "moved": aids.len() }));
+    assert_eq!(audit().await["misplaced"], json!([]));
+}

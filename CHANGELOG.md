@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Franchise Audit** (Series > Franchise Audit): compares every franchise with AniDB's relations and lists the series and
+  movies that are somewhere else, with where AniDB puts them, the relation, and why they are where they are. **Move** puts
+  one back, **Move All** all of them, and **Keep Here** takes one off the list. It can also list the series whose Shoko
+  group doesn't match their franchise.
+
+### Fixed
+
+- Moving one anime with files to another franchise, as **Shoko Groups** sync does when Shoko's groups lead, could merge
+  the two whole franchises.
+
 ## [0.1.31] - 2026-12-29
 
 ### Added

@@ -15,6 +15,7 @@ mod artwork_keep;
 mod artwork_missing;
 mod artwork_sets;
 mod artwork_sources;
+mod audit;
 pub mod auth;
 mod calendar;
 mod catchup;
@@ -351,6 +352,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/duplicates/location/{id}/move", post(cleanup::move_duplicate))
         .route("/api/v3/season", get(schedule::season))
         .route("/api/v3/shoko/groups/preview", get(groups::preview))
+        .route("/api/v3/franchise/audit", get(audit::report))
+        .route("/api/v3/franchise/audit/restore", post(audit::restore))
+        .route("/api/v3/franchise/audit/keep", put(audit::keep))
         .route("/api/v3/torrentfeed", get(feeds::list).post(feeds::add))
         .route("/api/v3/torrentfeed/test", post(feeds::test))
         .route("/api/v3/torrentfeed/{id}", put(feeds::edit).delete(feeds::delete))

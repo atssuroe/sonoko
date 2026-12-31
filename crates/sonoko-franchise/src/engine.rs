@@ -104,10 +104,12 @@ fn class(relation: Relation, policy: &Policy) -> Class {
 /// The sort key of a dated entry: earliest possible start, kind rank, aid.
 type DateKey = ((u16, u8, u8), usize, i64);
 
-struct Engine<'a> {
-    input: &'a Input<'a>,
-    adjacency: BTreeMap<i64, BTreeSet<(i64, Relation)>>,
-    excluded: HashSet<i64>,
+pub(crate) type Adjacency = BTreeMap<i64, BTreeSet<(i64, Relation)>>;
+
+pub(crate) struct Engine<'a> {
+    pub(crate) input: &'a Input<'a>,
+    pub(crate) adjacency: Adjacency,
+    pub(crate) excluded: HashSet<i64>,
 }
 
 impl Engine<'_> {
@@ -116,16 +118,21 @@ impl Engine<'_> {
     }
 
     /// Cached, and allowed in this franchise.
-    fn usable(&self, aid: i64) -> bool {
+    pub(crate) fn usable(&self, aid: i64) -> bool {
         self.facts(aid).is_some() && !self.excluded.contains(&aid)
     }
 
-    fn neighbours(&self, aid: i64) -> impl Iterator<Item = (i64, Relation)> + '_ {
+    pub(crate) fn neighbours(&self, aid: i64) -> impl Iterator<Item = (i64, Relation)> + '_ {
         self.adjacency.get(&aid).into_iter().flatten().copied()
     }
 
     fn class(&self, relation: Relation) -> Class {
         class(relation, self.input.policy)
+    }
+
+    /// Whether the relation makes two anime one franchise.
+    pub(crate) fn joins(&self, relation: Relation) -> bool {
+        self.class(relation) != Class::Loose
     }
 
     fn rank(&self, aid: i64) -> usize {
@@ -157,6 +164,65 @@ impl Engine<'_> {
         }
         seen
     }
+
+    /// Everything a franchise around `seed` takes in, and what it would once Shoko has it. Climbs from the seed to the
+    /// main works (anime with no parent), so the layout does not depend on which entry seeded it; then walks out from
+    /// them, side edges costing one hop each.
+    pub(crate) fn closure(&self, seed: i64) -> (BTreeSet<i64>, BTreeSet<i64>) {
+        let reach = self.climb([seed]);
+        let tops: Vec<i64> = reach
+            .iter()
+            .copied()
+            .filter(|&aid| !self.neighbours(aid).any(|(next, relation)| self.class(relation) == Class::Up && self.usable(next)))
+            .collect();
+        let core = if tops.is_empty() { reach } else { self.climb(tops) };
+
+        let depth = self.input.policy.side_story_depth;
+        let mut cost: BTreeMap<i64, u32> = core.iter().map(|&aid| (aid, 0)).collect();
+        let mut queue: VecDeque<i64> = core.iter().copied().collect();
+        let mut missing: BTreeSet<i64> = BTreeSet::new();
+        while let Some(aid) = queue.pop_front() {
+            let here = cost[&aid];
+            for (next, relation) in self.neighbours(aid) {
+                let step = match self.class(relation) {
+                    Class::Loose => continue,
+                    Class::Chain => 0,
+                    Class::Up if here == 0 => 0,
+                    Class::Up | Class::Down => 1,
+                };
+                let there = here + step;
+                if there > depth || self.excluded.contains(&next) {
+                    continue;
+                }
+                if self.facts(next).is_none() {
+                    missing.insert(next);
+                    continue;
+                }
+                if cost.get(&next).is_none_or(|&known| there < known) {
+                    cost.insert(next, there);
+                    if step == 0 {
+                        queue.push_front(next);
+                    } else {
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        (cost.into_keys().collect(), missing)
+    }
+}
+
+/// Every anime's relations from both sides (AniDB's can be one-sided), without the cut ones.
+pub(crate) fn adjacency(relations: &[RelationEdge], cuts: &HashSet<(i64, i64)>) -> Adjacency {
+    let mut adjacency = Adjacency::new();
+    for edge in relations {
+        if edge.aid == edge.related_aid || cuts.contains(&(edge.aid.min(edge.related_aid), edge.aid.max(edge.related_aid))) {
+            continue;
+        }
+        adjacency.entry(edge.aid).or_default().insert((edge.related_aid, edge.relation));
+        adjacency.entry(edge.related_aid).or_default().insert((edge.aid, edge.relation.reverse()));
+    }
+    adjacency
 }
 
 /// Builds the franchise layout around `input.seed`.
@@ -191,14 +257,7 @@ pub fn build_franchise(input: &Input<'_>) -> Layout {
         excluded.remove(aid);
     }
 
-    let mut adjacency: BTreeMap<i64, BTreeSet<(i64, Relation)>> = BTreeMap::new();
-    for edge in input.relations {
-        if edge.aid == edge.related_aid || cuts.contains(&(edge.aid.min(edge.related_aid), edge.aid.max(edge.related_aid))) {
-            continue;
-        }
-        adjacency.entry(edge.aid).or_default().insert((edge.related_aid, edge.relation));
-        adjacency.entry(edge.related_aid).or_default().insert((edge.aid, edge.relation.reverse()));
-    }
+    let adjacency = adjacency(input.relations, &cuts);
     let engine = Engine { input, adjacency, excluded };
 
     let Some(seed_facts) = engine.facts(input.seed) else {
@@ -213,48 +272,8 @@ pub fn build_franchise(input: &Input<'_>) -> Layout {
         };
     };
 
-    // 1. Closure. Climb from the seed to the main works (anime with no parent), so the layout does not depend on
-    //    which entry seeded it; then walk out from them, side edges costing one hop each.
-    let reach = engine.climb([input.seed]);
-    let tops: Vec<i64> = reach
-        .iter()
-        .copied()
-        .filter(|&aid| !engine.neighbours(aid).any(|(next, relation)| engine.class(relation) == Class::Up && engine.usable(next)))
-        .collect();
-    let core = if tops.is_empty() { reach } else { engine.climb(tops) };
-
-    let depth = policy.side_story_depth;
-    let mut cost: BTreeMap<i64, u32> = core.iter().map(|&aid| (aid, 0)).collect();
-    let mut queue: VecDeque<i64> = core.iter().copied().collect();
-    let mut missing: BTreeSet<i64> = BTreeSet::new();
-    while let Some(aid) = queue.pop_front() {
-        let here = cost[&aid];
-        for (next, relation) in engine.neighbours(aid) {
-            let step = match engine.class(relation) {
-                Class::Loose => continue,
-                Class::Chain => 0,
-                Class::Up if here == 0 => 0,
-                Class::Up | Class::Down => 1,
-            };
-            let there = here + step;
-            if there > depth || engine.excluded.contains(&next) {
-                continue;
-            }
-            if engine.facts(next).is_none() {
-                missing.insert(next);
-                continue;
-            }
-            if cost.get(&next).is_none_or(|&known| there < known) {
-                cost.insert(next, there);
-                if step == 0 {
-                    queue.push_front(next);
-                } else {
-                    queue.push_back(next);
-                }
-            }
-        }
-    }
-    let mut scope: BTreeSet<i64> = cost.keys().copied().collect();
+    // 1. Closure.
+    let (mut scope, mut missing) = engine.closure(input.seed);
     scope.insert(input.seed);
     for &aid in &pinned {
         if engine.facts(aid).is_some() {

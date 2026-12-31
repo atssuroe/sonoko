@@ -1,0 +1,33 @@
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.note {
+  color: var(--inkMuted);
+}
+
+.wrap {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  min-width: 130px;
+  white-space: normal;
+}
+
+.section {
+  margin-top: 32px;
+}
+
+@media (--breakpointSmall) {
+  .actions {
+    flex-direction: column;
+  }
+}

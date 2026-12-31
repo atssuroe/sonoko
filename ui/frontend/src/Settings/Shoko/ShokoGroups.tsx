@@ -139,7 +139,7 @@ function changeText(change: GroupChange) {
   });
 }
 
-function Preview({ mode }: { mode: string }) {
+export function GroupsPreview({ mode }: { mode: string }) {
   const { data, error, isFetching } = useApiQuery<GroupPreview>({
     path: '/shoko/groups/preview',
     queryParams: { mode },
@@ -323,7 +323,7 @@ function ShokoGroups() {
         </SpinnerButton>
       </div>
 
-      {previewKey > 0 ? <Preview key={previewKey} mode={mode} /> : null}
+      {previewKey > 0 ? <GroupsPreview key={previewKey} mode={mode} /> : null}
 
       {!previewKey && lastSync?.message && !isSyncing ? (
         <Alert

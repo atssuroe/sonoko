@@ -1,7 +1,7 @@
 //! The library over an in-memory store: adding, syncing, merging, splitting, overrides and episode states.
 
 use sonoko_franchise::OverrideAction;
-use sonoko_library::{AddOptions, Added, Library};
+use sonoko_library::{AddOptions, Added, Library, Reason};
 use sonoko_store::*;
 
 struct Anime {
@@ -361,4 +361,129 @@ async fn an_unchanged_franchise_is_not_rewritten() {
     library.files_synced().await.unwrap();
     let had: String = sqlx::query_scalar("SELECT status FROM episode_state WHERE eid = 101").fetch_one(store.pool()).await.unwrap();
     assert_eq!(had, "have");
+}
+
+#[tokio::test]
+async fn moving_an_anime_with_files_moves_only_that_one() {
+    let (store, library, show, other) = collected_library().await;
+    // The one its franchise was built from, and one that wasn't.
+    for (aid, left) in [(7, 8), (8, 7)] {
+        library.move_anime(aid, show).await.unwrap();
+        assert_eq!(entry_aids(&store, show).await, [1, 4, 2, 3, aid]);
+        assert_eq!(entry_aids(&store, other).await, [left]);
+        library.recompute_all().await.unwrap();
+        assert_eq!((entry_aids(&store, show).await.len(), entry_aids(&store, other).await), (5, vec![left]));
+        library.move_anime(aid, other).await.unwrap();
+        assert_eq!((entry_aids(&store, show).await, entry_aids(&store, other).await), (vec![1, 4, 2, 3], vec![7, 8]));
+    }
+}
+
+// ── The audit ───────────────────────────────────────────────────────────────
+
+async fn misplaced(library: &Library) -> Vec<(i64, i64, Option<i64>, Reason)> {
+    let found = library.audit().await.unwrap().misplaced;
+    found.iter().map(|one| (one.aid, one.from.franchise_id, one.to.as_ref().map(|to| to.franchise_id), one.reason)).collect()
+}
+
+/// The show of `seed_show` with all of it in Shoko, and an unrelated show (7) with a sequel (8).
+async fn collected_library() -> (Store, Library, i64, i64) {
+    let store = Store::open_in_memory().await.unwrap();
+    seed_show(&store).await;
+    for aid in [1, 2, 7, 8] {
+        put_anime(
+            &store,
+            &Anime {
+                collected: true,
+                ..tv(aid, ["2010-01-01", "2011-01-01", "", "", "", "", "2015-01-01", "2016-01-01"][aid as usize - 1])
+            },
+        )
+        .await;
+    }
+    put_anime(&store, &Anime { aid: 3, kind: "movie", start: "2012-01-01", eps: 1, collected: true }).await;
+    relate(&store, 7, 8, "sequel", "prequel").await;
+    let library = Library::new(store.clone());
+    library.recompute_all().await.unwrap();
+    let show = store.franchise_of(1).await.unwrap().unwrap();
+    let other = store.franchise_of(7).await.unwrap().unwrap();
+    for (file, eid) in [(1, 101), (2, 201), (3, 301), (7, 701), (8, 801)] {
+        give_file(&store, file, eid).await;
+    }
+    assert_eq!(misplaced(&library).await, []);
+    (store, library, show, other)
+}
+
+#[tokio::test]
+async fn the_audit_finds_what_was_split_off_and_puts_it_back() {
+    let (store, library, show, _) = collected_library().await;
+    // The middle season: the movie after it is left alone too, as it hangs on that season.
+    library.add_override(show, Some(2), OverrideAction::Detach { cuts: vec![] }).await.unwrap();
+    let split = store.franchise_of(2).await.unwrap().unwrap();
+    let movie = store.franchise_of(3).await.unwrap().unwrap();
+    assert!(split != show && movie != show && movie != split);
+    let found = library.audit().await.unwrap();
+    assert_eq!((found.franchises, found.anime, found.missing), (4, 6, 0));
+    let expected = [(2, split, Some(show), Reason::Split), (3, movie, Some(show), Reason::Other)];
+    assert_eq!(misplaced(&library).await, expected);
+    let steps: Vec<_> = found.misplaced[1].path.iter().map(|step| (step.aid, step.relation)).collect();
+    assert_eq!(steps, [(2, "prequel"), (1, "prequel")]);
+    assert!(found.misplaced.iter().all(|one| !one.kept && one.collected));
+
+    // Kept: still told, but as kept, until it is somewhere else.
+    library.audit_keep(&[3], true).await.unwrap();
+    assert_eq!(library.audit().await.unwrap().misplaced.iter().map(|one| one.kept).collect::<Vec<_>>(), [false, true]);
+    library.audit_keep(&[3], false).await.unwrap();
+    assert!(library.audit().await.unwrap().misplaced.iter().all(|one| !one.kept));
+
+    assert!(library.audit_restore(2).await.unwrap());
+    assert_eq!(misplaced(&library).await, [(3, movie, Some(show), Reason::Other)]);
+    assert!(library.audit_restore(3).await.unwrap());
+    assert!(!library.audit_restore(3).await.unwrap(), "it is there already");
+    assert_eq!(misplaced(&library).await, []);
+    // As it was before, with nothing left holding it: the second season is on the main line again.
+    assert_eq!(entry_aids(&store, show).await, [1, 4, 2, 3]);
+    let seasons: Vec<Option<i64>> = store.entries(show).await.unwrap().iter().map(|entry| entry.season_number).collect();
+    assert_eq!(seasons, [Some(1), None, Some(2), None]);
+    assert_eq!(store.overrides(show).await.unwrap().len(), 0);
+    assert!(store.franchise(split).await.unwrap().is_none());
+    library.recompute_all().await.unwrap();
+    assert_eq!(entry_aids(&store, show).await, [1, 4, 2, 3]);
+}
+
+#[tokio::test]
+async fn the_audit_gives_what_was_pulled_in_its_own_franchise_back() {
+    let (store, library, show, other) = collected_library().await;
+    // Both, so their franchise is gone; and one of the show's into nowhere it belongs.
+    library.move_anime(7, show).await.unwrap();
+    assert_eq!(misplaced(&library).await, [(7, show, Some(other), Reason::Placed)]);
+    library.move_anime(8, show).await.unwrap();
+    assert!(store.franchise(other).await.unwrap().is_none());
+    assert_eq!(misplaced(&library).await, [(7, show, None, Reason::Placed), (8, show, None, Reason::Placed)]);
+
+    assert!(library.audit_restore(7).await.unwrap());
+    let own = store.franchise_of(7).await.unwrap().unwrap();
+    assert_ne!(own, show);
+    assert_eq!(misplaced(&library).await, [(8, show, Some(own), Reason::Placed)]);
+    assert!(library.audit_restore(8).await.unwrap());
+    assert_eq!(misplaced(&library).await, []);
+    assert_eq!((entry_aids(&store, own).await, entry_aids(&store, show).await), (vec![7, 8], vec![1, 4, 2, 3]));
+    assert_eq!(store.overrides(show).await.unwrap().len() + store.overrides(own).await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn putting_back_leaves_other_overrides_and_franchises_alone() {
+    let (store, library, show, other) = collected_library().await;
+    // The movie cut off, then the unrelated show pulled into the movie's franchise.
+    library.add_override(show, Some(3), OverrideAction::CutEdge { related_aid: 2 }).await.unwrap();
+    let movie = store.franchise_of(3).await.unwrap().unwrap();
+    assert_ne!(movie, show);
+    library.add_override(show, Some(4), OverrideAction::Hide {}).await.unwrap();
+    library.move_anime(8, movie).await.unwrap();
+    // One anime each: the movie's franchise was built from the movie.
+    assert_eq!(misplaced(&library).await, [(3, movie, Some(show), Reason::Cut), (8, movie, Some(other), Reason::Placed)]);
+    assert!(library.audit_restore(3).await.unwrap());
+    assert_eq!(entry_aids(&store, show).await, [1, 4, 2, 3]);
+    assert_eq!(store.overrides(show).await.unwrap().iter().map(|row| row.kind.clone()).collect::<Vec<_>>(), ["hide"]);
+    // Built from the pulled-in one now, the movie's franchise met the one that belongs with it.
+    assert_eq!(misplaced(&library).await, []);
+    assert_eq!(entry_aids(&store, other).await, [7, 8]);
 }

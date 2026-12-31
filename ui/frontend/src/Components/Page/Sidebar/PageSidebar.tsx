@@ -73,6 +73,10 @@ const GROUPS: SidebarGroup[] = [
             title: () => translate('AddNew'),
             to: '/add/new',
           },
+          {
+            title: () => translate('FranchiseAudit'),
+            to: '/franchises/audit',
+          },
         ],
       },
       // Sonoko: the calendar, with dub dates for franchises that want English audio.
