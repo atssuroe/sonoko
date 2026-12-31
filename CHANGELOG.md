@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Franchise Collections** (Settings > Connect): a Jellyfin collection for each franchise with two or more shows or movies
+  there, so each stays a show or movie of its own instead of a season. Shoko's groups aren't involved. Preview Changes shows
+  what would be made, Sync Now makes it, and it then follows your franchises. Off by default. Only collections Sonoko made
+  are changed or deleted.
+
+### Fixed
+
+- With Jellyfin set to group shows into collections, the franchise page's Jellyfin view could miss the shows in them.
+
 ## [0.1.32] - 2026-12-30
 
 ### Added

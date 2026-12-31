@@ -226,7 +226,7 @@ impl Set {
     /// The collections as (name, what is in them).
     fn sets(&self) -> Vec<(String, Vec<String>)> {
         let world = self.world.lock().unwrap();
-        let mut inside = |set: &BoxSet| {
+        let inside = |set: &BoxSet| {
             let mut inside = set.inside.clone();
             inside.sort();
             inside

@@ -53,6 +53,11 @@ export interface FillArtworkCommandBody extends BaseCommandBody {
   seriesId?: number;
 }
 
+// Sonoko: the franchise collections in Jellyfin. `remove` takes them all away.
+export interface CollectionsCommandBody extends BaseCommandBody {
+  remove: boolean;
+}
+
 export interface UndoArtworkSetCommandBody extends BaseCommandBody {
   batchId: number;
 }
@@ -101,6 +106,7 @@ export type CommandBody =
   | ArtworkSetCommandBody
   | UndoArtworkSetCommandBody
   | FillArtworkCommandBody
+  | CollectionsCommandBody
   | SeriesCommandBody
   | MultipleSeriesCommandBody
   | SeasonCommandBody

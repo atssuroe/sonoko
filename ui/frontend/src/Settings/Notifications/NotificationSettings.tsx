@@ -6,6 +6,7 @@ import settingsStyles from 'Settings/Settings.module.css';
 import SettingsPage from 'Settings/SettingsPage';
 import translate from 'Utilities/String/translate';
 // Sonoko: the Jellyfin connection, for System > Status.
+import FranchiseCollections from './FranchiseCollections';
 import JellyfinSettings from './JellyfinSettings';
 import Notifications from './Notifications/Notifications';
 
@@ -30,6 +31,10 @@ function NotificationSettings() {
 
           <div className={settingsStyles.pageSection}>
             <JellyfinSettings />
+          </div>
+
+          <div className={settingsStyles.pageSection}>
+            <FranchiseCollections />
           </div>
         </div>
       </PageContentBody>

@@ -359,6 +359,29 @@ buttons to a franchise's page. Sonoko only reads from Jellyfin, except for the p
 | **API Key** | A key made in Jellyfin (Dashboard > API Keys), stored sealed. An administrator's key also lets Sonoko read Shokofin's settings and see running library scans; without one, those checks are left out. |
 | **Test** | Checks the address and key without saving, and reports Jellyfin's version, whether Shokofin is installed, and whether its live link to Shoko is up. |
 
+### Franchise Collections
+
+A Jellyfin collection for each franchise, holding its shows and movies as they are. Off by default.
+
+| Control | Effect |
+| --- | --- |
+| **Keep Collections in Step** | Syncs after each library scan, and at least once an hour. Off: the collections stay as they are. |
+| **Preview Changes** | Lists what a sync would create, change and delete, and says whether Jellyfin and Shokofin are set up for it. Works while it is off. |
+| **Sync Now** | Runs a sync. |
+| **Remove All** | Deletes every collection Sonoko made. Shows, movies and files stay. Turn **Keep Collections in Step** off first. |
+
+- **Which franchises:** those with two or more different shows or movies in the libraries Shokofin fills. One film in two
+  libraries counts once, and both copies are in the collection.
+- **Name and pictures:** the franchise's title, and the poster and backdrop of its first show. They follow the franchise
+  until you change them in Jellyfin; then yours stay.
+- **What it touches:** only collections it made, which it marks with a provider ID. Shows you add to one stay in it. If
+  another collection already has a franchise's name, that franchise is left out and the sync says so.
+- **Safety:** a scheduled sync that would delete more than three collections, and more than half of them, stops and asks
+  you to look. Nothing is changed during a library scan, or when Jellyfin answers with no shows at all.
+- **Deleted in Jellyfin:** a collection you delete there is made again. Turn the setting off to stop that.
+
+Setting up Jellyfin and Shokofin for it: [recipe G](shokofin.md#g-collections-made-by-sonoko).
+
 ## Settings > Tags
 
 Tags connect franchises to delay profiles, release profiles, download clients and notifications. This page lists

@@ -221,6 +221,22 @@ With **TheMovieDb Shows & Movies Structure**, TMDB's shows and movies decide wha
 Sonoko's group sync then affects only collections: set **Collections** to *movies and shows* and use any direction that
 writes groups (recipe C's collections, with TMDB's shows inside).
 
+### G. Collections made by Sonoko
+
+Recipe C's result without Shoko's groups: every anime its own show or movie, each franchise a collection.
+
+1. Shokofin: **AniDB Anime Structure**, with **Collections** set to **Do not create collections**. Shokofin then deletes the
+   collections it made. For films as movies, turn on **Separate Movies from Shows**; in a Shows library they then need a
+   Movies library on the same folders.
+2. Scan the library. Coming from the Shoko Group structure, its shows are made anew: back Jellyfin up first.
+3. Sonoko: Settings > Connect > **Franchise Collections**. Press **Preview Changes**, then turn on **Keep Collections in
+   Step**, save, and press **Sync Now**. The direction of Shoko Groups sync doesn't matter for this.
+4. Jellyfin: turn on its settings to group movies, and shows, into collections. The library then shows one tile per
+   franchise, and the shows and movies inside it.
+
+Jellyfin's grouping covers every library on the server. Some of its filters, such as genre or watched, list the separate
+shows again.
+
 ## Applying changes in Jellyfin
 
 Add Jellyfin in Sonoko's Settings > Connect to see, on System > Status, whether Shokofin's live link to Shoko is up,

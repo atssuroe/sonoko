@@ -604,6 +604,26 @@ Routes: `GET /api/v3/franchise/audit`, `POST .../restore`, `PUT .../keep`. A mov
 An anime that leaves a franchise while pinned to another isn't given one of its own on the way (`home_removed`): that one
 took in its relations and merged both franchises.
 
+## Franchise collections
+
+`sonoko-api/src/collections.rs` (task `SyncFranchiseCollections`, every 5 minutes, which does nothing unless Jellyfin has
+scanned since or an hour has passed; off by default). Items are given to franchises by the Shoko series Shokofin names on
+them, a show also by its seasons'; in the TheMovieDb structure, anime no item names are found by the TMDB seasons and films
+Shoko links them to.
+
+- **Whose:** a collection is Sonoko's by the provider ID `SonokoFranchise` (the anchor's AniDB ID) or a row in
+  `franchise_collection` (migration 0030). The mark finds them again for a fresh database or a merged franchise. The row
+  holds what Sonoko put in, the name it gave and the pictures it set, so anything else is the user's and stays.
+- **Deleting:** Jellyfin's `DELETE /Items/{id}` deletes files. `JellyfinClient::delete_collection` reads the item first and
+  refuses anything but a `BoxSet`, whose folder holds only its own metadata.
+- **Locking:** collections are made locked, so no metadata site renames them. An update sends the lock back unchanged: a
+  changed one would go to every show in the collection.
+- **Names:** Jellyfin keeps a collection in a folder named after it, so a second one of the same name would be the first. A
+  taken name is reported, never reused.
+- **Reading:** lists of shows ask with `CollapseBoxSetItems=false`, or Jellyfin's grouping would answer the collection.
+
+`scripts/live_collections_check.py` checks it on real Jellyfin, Shokofin and Shoko (workflow `collections`).
+
 ## Services on System > Status
 
 `services.rs` builds one row per service (`ServiceStatus`: state `ok`, `disabled`, `notConfigured`, `warning` or

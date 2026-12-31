@@ -1,6 +1,6 @@
 // Sonoko: Settings > Connect > Jellyfin. A URL and an API key made in Jellyfin (Dashboard > API Keys), so System >
 // Status can show Jellyfin's state and the Shokofin plugin's: its live link to Shoko, its settings, and whether a
-// library scan is holding back new files. Sonoko only reads from Jellyfin.
+// library scan is holding back new files. The Artwork pages and Franchise Collections use it too.
 import React, { useCallback, useState } from 'react';
 import Alert from 'Components/Alert';
 import FieldSet from 'Components/FieldSet';
