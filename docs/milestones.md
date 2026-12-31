@@ -1,5 +1,7 @@
 # Milestones
 
+What was built, in order, and the gate each part had to pass. [The changelog](../CHANGELOG.md) has the details of each release.
+
 The design bible's roadmap says to build "the Shoko mirror, the companion plugin and the franchise view (M0–M1)
 before any search or download code" and that each milestone ends at a gate. Its milestone diagram did not survive
 in `design-bible.md`, so the split and gates below are this repository's reading of the bible. Change them here if
@@ -14,6 +16,25 @@ the intended plan differs.
 | **M2** | Settings in the app (Shoko, Prowlarr, clients, path maps; secrets encrypted), quality profiles and custom formats imported from Sonarr, the job table and worker lanes | **Done** |
 | **M3** | Prowlarr search, release parser (ported Sonarr regexes and tests), decision engine, interactive search | **Done** |
 | **M4** | SABnzbd and qBittorrent, hand-off into Shoko folders, verification via `release:saved`, queue, history, duplicates | **Done** |
+
+Then, release by release:
+
+| Release | Main additions |
+| --- | --- |
+| **0.1.0** | The above, plus RSS sync, re-search on delete, torrent file choice, notifications, backups, the container image |
+| 0.1.2 to 0.1.5 | Films listed whole and in parts, Anime Tosho by AniDB ID, speed on large libraries |
+| 0.1.6 to 0.1.9 | The audio rule in four layers: names, tracks, a check after import, learning from your files |
+| 0.1.10 to 0.1.12 | Search All Missing, Sonoko as plugin repository, switching tasks off |
+| 0.1.13, 0.1.14 | Wrong Audio, library clean-up and check folders, Move All |
+| 0.1.15, 0.1.16 | Colour themes, the logo |
+| 0.1.17 | Seasonal anime and the calendar |
+| 0.1.18 to 0.1.20 | Torrent RSS feeds, seeding limits, Seed then move, Import Selected |
+| 0.1.21 | Shoko group sync |
+| 0.1.22 to 0.1.26 | System > Status services, Jellyfin's view of a franchise |
+| 0.1.27 to 0.1.31 | Artwork: phases 0 to 5 below, and TheTVDB |
+| 0.1.32 | Franchise Audit |
+| 0.1.33 | Franchise collections |
+| 0.1.34 | Release times by audio rule, Move and keep seeding, close polling, Timings |
 
 ## M0: Shoko mirror
 
@@ -500,6 +521,31 @@ the drop source hashed by Shoko and mirrored; and, once linked to episode 1 in S
 **Not checked**: identification by AniDB itself (no AniDB access), Shoko moving files out of the drop source, and
 Shoko v5.
 
+## Release (v0.1.0)
+
+**Scope**
+
+- **Security review** against the bible's list (`docs/app-notes.md`, "Security review"): API keys kept out of error
+  messages (they rode in reqwest's URLs), hand-off writes checked to stay inside the managed folder, CORS tested.
+- **Prowlarr and Sonarr, for real** (`scripts/live-arr.sh`): the Prowlarr adapter against Prowlarr 3.1, with a search
+  and a download through its own Torznab indexer pointed at a mock feed; Sonoko's import from Sonarr 4.0 with a
+  tag, a custom format and a delay profile of its own (no warnings).
+- **The image** (bible, "Container"): `Dockerfile` builds the UI, then one static (musl) binary with it embedded, on
+  Alpine with tini; `docker/entrypoint.sh` runs it as `PUID:PGID` and refuses root. The `image` workflow builds it
+  and checks it answers, runs as the given user and keeps its state in `/config`.
+- **The release workflow** (on a `v*` tag): the image for amd64 and arm64 on `ghcr.io/atssuroe/sonoko`, static
+  binaries for x86_64 and aarch64, the plugin package, and a GitHub release with the changelog's section.
+
+**Gate**
+
+1. fmt, clippy, the workspace tests, the UI checks, and the `live` and `image` workflows pass in CI.
+2. The static binary starts from an empty folder, serves the embedded UI and answers `/ping` (checked here).
+3. **Done:** v0.1.0 is published: the image `ghcr.io/atssuroe/sonoko` (`0.1.0`, `0.1`, `latest`; amd64 and arm64,
+   pullable without signing in), and on the GitHub release the static binaries with checksums and the plugin
+   package. The first run of the workflow stopped at its last step (it downloaded the Docker build records with the
+   release files); the fixed workflow finished it as a manual run for the tag. A downloaded binary matched its
+   checksum and started.
+
 ## Artwork phase 0: proof
 
 The design is `docs/artwork.md`. Phase 0 asks whether a preferred image in Shoko reaches Jellyfin through Shokofin and
@@ -546,7 +592,6 @@ settings that ignore choices (`artwork_keep.rs`, migration 0025).
 
 **Passed** on real software (the `artwork` workflow's `keep` jobs, `scripts/live_artwork_keep_check.py`), also when the
 regrouping makes Jellyfin build a new show. What was not covered is in `docs/artwork.md` under "What phase 3 showed".
-Next is phase 4: TMDB, fanart.tv and MediUX.
 
 ## Artwork phase 4: sources
 
@@ -561,7 +606,8 @@ Settings > General > Artwork > Test with real ones to finish it. See `docs/artwo
 
 **Added after it**: episodes' pictures, thumbs, banners, clear art and discs, and the check for missing artwork with its
 filling of episodes (`artwork_missing.rs`), which is phase 5's first rule. Checked on real software by the `episodes`
-jobs (`scripts/live_artwork_episodes_check.py`). 
+jobs (`scripts/live_artwork_episodes_check.py`).
+
 ## Artwork phase 5: sets
 
 **Scope**: whole MediUX sets, posters and title cards, seen before they are used, applied and undone together
@@ -573,27 +619,24 @@ missing kinds (`artwork_fill.rs`, `sonoko_decision::artwork_pick`), which comple
 `crates/sonoko-api/tests/artwork_episodes.rs` checks the first, and a preview is worked out from lists in a fixed order. The
 `sources` job applies and undoes a real MediUX set.
 
-## Release (v0.1.0)
+**Added after it**: TheTVDB as a source, tested on made-up answers only (0.1.31).
 
-**Scope**
+## Franchise Audit (0.1.32)
 
-- **Security review** against the bible's list (`docs/app-notes.md`, "Security review"): API keys kept out of error
-  messages (they rode in reqwest's URLs), hand-off writes checked to stay inside the managed folder, CORS tested.
-- **Prowlarr and Sonarr, for real** (`scripts/live-arr.sh`): the Prowlarr adapter against Prowlarr 3.1, with a search
-  and a download through its own Torznab indexer pointed at a mock feed; Sonoko's import from Sonarr 4.0 with a
-  tag, a custom format and a delay profile of its own (no warnings).
-- **The image** (bible, "Container"): `Dockerfile` builds the UI, then one static (musl) binary with it embedded, on
-  Alpine with tini; `docker/entrypoint.sh` runs it as `PUID:PGID` and refuses root. The `image` workflow builds it
-  and checks it answers, runs as the given user and keeps its state in `/config`.
-- **The release workflow** (on a `v*` tag): the image for amd64 and arm64 on `ghcr.io/atssuroe/sonoko`, static
-  binaries for x86_64 and aarch64, the plugin package, and a GitHub release with the changelog's section.
+**Scope**: every franchise compared with what AniDB's relations alone would make, and moving series back
+(`crates/sonoko-api/src/audit.rs`). How it works is in `docs/app-notes.md`, "Franchise Audit".
 
-**Gate**
+## Franchise collections (0.1.33)
 
-1. fmt, clippy, the workspace tests, the UI checks, and the `live` and `image` workflows pass in CI.
-2. The static binary starts from an empty folder, serves the embedded UI and answers `/ping` (checked here).
-3. **Done:** v0.1.0 is published: the image `ghcr.io/atssuroe/sonoko` (`0.1.0`, `0.1`, `latest`; amd64 and arm64,
-   pullable without signing in), and on the GitHub release the static binaries with checksums and the plugin
-   package. The first run of the workflow stopped at its last step (it downloaded the Docker build records with the
-   release files); the fixed workflow finished it as a manual run for the tag. A downloaded binary matched its
-   checksum and started.
+**Scope**: a Jellyfin collection per franchise, without Shoko's groups (`collections.rs`).
+
+**Gate**: made, updated and removed on a real Jellyfin 12, never touching a collection Sonoko didn't make (the `collections`
+workflow).
+
+## From release to Jellyfin, faster (0.1.34)
+
+**Scope**: release times by the audio rule (`releases.rs`, migration 0031), Move and keep seeding, polling every 10 seconds near
+the end of a download, Activity > Timings.
+
+**Gate**: the `live` workflow moves a real torrent in qBittorrent 5.3.2 into Shoko's folder and goes on seeding it. Real dub times
+need an AnimeSchedule.net token, and were tested on made-up answers only.

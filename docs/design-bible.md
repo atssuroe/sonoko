@@ -2,6 +2,17 @@
 
 Dec 16, 2026 · @Joe
 
+> **This is the original specification.** It is kept as written, and the app has grown since. Where they differ, the app is right:
+> see [app notes](app-notes.md), [plugin notes](plugin-notes.md) and [milestones](milestones.md). For what Sonoko does today, read
+> [Using Sonoko](guide.md).
+>
+> The main changes since:
+>
+> - Sonoko writes to Jellyfin when asked: artwork, and franchise collections ([the Jellyfin guide](jellyfin.md)).
+> - Torrents needn't be hardlinked. They can also be moved, seeded first, or moved while they go on seeding.
+> - Releases also come from Anime Tosho by AniDB ID and from torrent RSS feeds, not only through Prowlarr.
+> - An audio rule, seasonal anime and a calendar, library clean-up, Shoko group sync and Franchise Audit were added.
+
 ## Vision and scope
 
 **Sonoko** (named after Sonoko Suzuki, Ran’s best friend in *Detective Conan*) is a lightweight companion to Shoko Server. It gives you Sonarr’s web interface for the anime Shoko manages. It shows what is missing, finds the right release through Prowlarr, and sends it to SABnzbd or qBittorrent. It then drops the finished file into the folder Shoko expects and waits for Shoko to confirm the import. Shows follow AniDB: each AniDB anime is one season-style panel, and AniDB relations chain the panels into a **franchise** ordered by air date. Sonoko is a single Rust binary serving a port of Sonarr’s React UI, licensed GPL-3.0.
@@ -897,6 +908,20 @@ The biggest risk is dependence on Shoko’s API and plugin interfaces, which cha
 | Sonarr front-end keeps evolving upstream | Port drifts from upstream | Port once from a pinned commit, keep Sonarr-shaped API resources, cherry-pick fixes deliberately |
 
 ### Open questions
+
+Answered while building:
+
+| Question | Answer |
+| --- | --- |
+| 1. Automatic grabbing | Off until turned on |
+| 2. Default target folder | Shoko's drop folder. **Place Next to Existing Files** is a setting |
+| 3. Minimum Shoko version | 6.0 |
+| 4. Alternative versions | Kept separate. The plugin can fetch them if told to |
+| 5. Replaced files | **Remove Replaced Files** is a setting, off by default |
+| 6. Multi-user | One account |
+| 7. Plugin distribution | From this repository, and from Sonoko itself |
+
+As first asked:
 
 1. **Automatic grabbing.** RSS sync, the daily missing sweep and re-search-on-delete are off by default, so v1 only grabs when you click. Should any be on by default?
 2. **Default target folder.** Shoko drop source (Shoko relocates by your renamer) or next to existing files?

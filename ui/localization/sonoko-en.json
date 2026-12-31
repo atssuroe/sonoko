@@ -675,7 +675,7 @@
   "TimingsPublish": "Published",
   "TimingsWaitDelayProfile": "A delay profile holds releases back for up to {minutes} minutes.",
   "TimingsWaitDubTimes": "Dub release times need an AnimeSchedule.net token, and none is set.",
-  "TimingsWaitJellyfinDelay": "Jellyfin waits {seconds} seconds after a change before it looks (Library Monitor Delay in Jellyfin's settings).",
+  "TimingsWaitJellyfinDelay": "Jellyfin waits {seconds} seconds after a change before it looks (LibraryMonitorDelay in its system.xml).",
   "TimingsWaitRssInterval": "RSS sync reads the feeds every {minutes} minutes.",
   "TimingsWaitRssOff": "RSS sync is off, so new releases aren't picked up by themselves.",
   "TimingsWaits": "These settings add a wait:",

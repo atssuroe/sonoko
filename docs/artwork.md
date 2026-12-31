@@ -1,10 +1,14 @@
 # Sonoko artwork: design for Shokofin libraries on Jellyfin 12
 
-Copied from the design doc on December 28, 2026. Live check: `scripts/live_artwork_check.py`, run by the `artwork` workflow.
+> This is the design, and what tests on real software showed. To use the feature, read [the Jellyfin guide](jellyfin.md).
+
+Written on December 28, 2026, before the feature was built; released in 0.1.27 to 0.1.31. All five phases are built. What came out
+otherwise is under each phase in the [build plan](#build-plan). The `artwork` workflow runs the live checks
+(`scripts/live_artwork_*.py`).
 
 ## Scope
 
-Artwork becomes a feature of Sonoko: each franchise gets an **Artwork** page that shows what Jellyfin displays, offers better images, and keeps your choices in place. It covers libraries run by Shokofin on Jellyfin 12, under every Shokofin setting.
+Artwork is a feature of Sonoko: each franchise has an **Artwork** page that shows what Jellyfin displays, offers better images, and keeps your choices in place. It covers libraries run by Shokofin on Jellyfin 12, under every Shokofin setting.
 
 **In scope**
 
@@ -98,7 +102,7 @@ This second case matters if Shoko Scraper starts writing artwork into the same f
 
 ## Sonoko’s existing checks
 
-The checks are a sound base but do not yet cover every setup. They were written for shows in the Shoko Group structure and need the changes below. Read from Sonoko 0.1.26.
+The checks were a sound base but did not yet cover every setup when this was written. They were written for shows in the Shoko Group structure and need the changes below. Read from Sonoko 0.1.26.
 
 | Check today | Keep | Needs |
 | --- | --- | --- |
@@ -415,7 +419,7 @@ Filling with a real TMDB token was confirmed in use on December 29, 2026, and Me
 
 **Not done or tested:** fanart.tv’s thumbs, banners, clear art and discs, and MediUX’s thumbs, were tested on made-up answers only. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
 
-### What phase 5 showed so far
+### What phase 5 showed
 
 Whole MediUX sets, asked for on December 29, 2026 with title cards in mind. On real software that evening, a set of three posters and five title cards from the real MediUX went onto two anime linked to two seasons of one TMDB show. It stayed after a scan and after “Replace existing images”, and one undo put everything back.
 
@@ -429,6 +433,11 @@ Whole MediUX sets, asked for on December 29, 2026 with title cards in mind. On r
 Followed sets are looked at twice a day. New and replaced pictures are added, and cards for episodes Jellyfin has since got, but never over another choice or where one was turned down. This was tested with a made-up set that grows; on the real MediUX only that nothing is added when nothing is new.
 
 Missing posters, backdrops, logos, thumbs and banners can be filled in too. Simpler rules than planned do it: the shape and size must fit, the language decides, then the site’s own order. There is no scoring against the franchise’s other art, and no preview; only empty places are filled, and each franchise’s are undone together.
+
+TheTVDB was added in 0.1.31, for shows that only have a banner there. It was tested on made-up answers, not with a real key.
+
+[Franchise collections](jellyfin.md#franchise-collections), added in 0.1.33, aren't part of this design. They are described in the
+[app notes](app-notes.md#franchise-collections).
 
 ### Test matrix
 

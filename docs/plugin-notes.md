@@ -1,4 +1,6 @@
-# Companion plugin: build notes
+# Plugin notes: how the plugin works, and where it differs from the bible
+
+For developers. [The Shoko plugin](plugin.md) describes it for users.
 
 Decisions made while building `Shoko.Plugin.Sonoko` v0.1.0 against `Shoko.Abstractions` 6.0.0, where the design
 bible ("Shoko companion plugin" section) left room or Shoko's API differs from what it assumed.
@@ -67,16 +69,14 @@ answered can then be made again.
   franchise, cross-linked".
 - `GET /status` returns `apiVersion: 1`. Sonoko should check that number, not the plugin version.
 
-## Not verified yet
+## Checked on a real Shoko
 
-Every test runs against a fake Shoko built from the 6.0 interfaces. On a live server, check that:
+The unit tests run against a fake Shoko built from the 6.0 interfaces. On a real Shoko 6.0.1 the plugin loaded, followed a
+sequel Shoko lacked, saw it arrive (`SeriesAdded` for the AniDB anime) and went on from there. The `live` workflow repeats this on
+every change; see [milestones](milestones.md#a-real-shoko-server).
 
-- `SeriesAdded` / `SeriesUpdated` arrive for the AniDB anime (`IAnidbAnime`) when Shoko fetches one without a
-  Shoko series. The continuation depends on this. If it fails, the next import or the backfill still fills the
-  franchise in.
-- `IRelatedMetadata.RelatedID` names uncached anime (so edges to anime Shoko hasn't fetched are visible).
-- `AnidbRefreshMethod.Default` does not include `DownloadRelations` on servers where "Always download related
-  anime" is on (the README tells users to turn it off either way).
+Not checked: whether `AnidbRefreshMethod.Default` leaves out `DownloadRelations` on servers where "Always download related anime"
+is on. The install guide tells users to turn that off either way.
 
 ## Distribution
 
