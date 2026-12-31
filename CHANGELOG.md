@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation is rewritten: a new front page, guides to using Sonoko and to Jellyfin, artwork and collections, and
+  every setting and task. Six new animations show the features added since 0.1.17.
+
 ## [0.1.34] - 2026-12-31
 
 ### Added

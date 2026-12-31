@@ -1,82 +1,181 @@
-# Sonoko: reference
+# Reference
 
-How the app works, its settings, its API and how to build it. For installing it, see the [README](../README.md).
+For people who script Sonoko, run it in unusual ways, or work on it.
+
+- [How it works](#how-it-works)
+- [Environment variables](#environment-variables)
+- [API](#api)
+- [Commands](#commands)
+- [Build and test](#build-and-test)
+- [The code](#the-code)
 
 ## How it works
 
-The Rust server keeps a copy of what Shoko knows: every AniDB anime Shoko has cached (owned or not) with titles,
-relations and episodes, every file with its locations and the episodes it holds, and Shoko's managed folders. It
-makes the copy on first start (resuming page by page if interrupted), then follows Shoko's SignalR events, and
-re-syncs files after every reconnect and everything once a day.
+```text
+AniDB ── Shoko Server ──(copy + live events)── Sonoko ── Prowlarr, Anime Tosho, RSS feeds
+              │  ▲                               │  └─── qBittorrent, SABnzbd
+              │  └──(finished files, groups)─────┘
+              └── Shokofin ── Jellyfin ──(artwork, collections)── Sonoko
+```
 
-From that copy it builds **franchises**: every collected anime joins one, grouped along AniDB's sequel, prequel and
-side-story relations and ordered by air date, with the main line numbered as seasons. Related anime Shoko has not
-cached yet are asked for through the companion plugin. Open `http://localhost:8995/`, make the account the first
-visit asks for, and sign in for Sonarr's interface: the library, each franchise with its entries as season panels, and Add
-New, which previews the franchise an anime would join before adding it.
+- **The copy.** Sonoko keeps what Shoko knows in its own SQLite database: every anime Shoko has data on, with titles, relations
+  and episodes, plus files and managed folders. The first copy can be interrupted and goes on where it stopped. After that Sonoko
+  follows Shoko's live events, checks files again after each reconnect, and copies everything once a day.
+- **Franchises** are computed from that copy, and your overrides are applied on top. Related anime Shoko lacks are asked for
+  through [the plugin](plugin.md).
+- **Jobs.** Searches, syncs and scheduled tasks run in a queue kept in the database, so a restart loses none.
+- **Files.** Sonoko writes only in Shoko's managed folders and the check folders. An episode counts as there when Shoko links a
+  file to it.
 
 ## Environment variables
 
-| Variable | Overrides |
+| Variable | Sets |
 | --- | --- |
-| `SONOKO_CONFIG_DIR` | The config folder (default `/config` if it exists, else `./config`) |
+| `SONOKO_CONFIG_DIR` | The config folder. Default: `/config` if it exists, else `./config` |
 | `SONOKO_PORT`, `SONOKO_BIND_ADDRESS`, `SONOKO_URL_BASE` | Where Sonoko listens |
-| `SONOKO_LOG_LEVEL`, `SONOKO_LOG_FORMAT` | `info`, `debug`, …; `text` or `json` |
-| `SONOKO_SECRET_KEY` | The key that seals stored secrets (at least 32 characters) |
-| `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY`, `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD`, `SONOKO_SHOKO_DEVICE` | The Shoko connection, saved into the database at start |
-| `SONOKO_UI_DIR` | Serve the web UI from this folder instead of the copy built into the binary |
-| `SONOKO_PLUGIN_DIR` | A folder of plugin archives served at `/plugin/repository.json` (the image sets it to its own build; `<config>/plugin` is read too) |
-| `SONOKO_ANIMESCHEDULE_URL` | Another address for AnimeSchedule.net's API (`https://animeschedule.net/api/v3/`), such as a relay; posters are then read from its `img/` path |
+| `SONOKO_LOG_LEVEL`, `SONOKO_LOG_FORMAT` | `info`, `debug` and so on; `text` or `json` |
+| `SONOKO_SECRET_KEY` | The key that locks stored secrets. At least 32 characters |
+| `SONOKO_SHOKO_URL`, `SONOKO_SHOKO_API_KEY` | The Shoko connection, saved at start |
+| `SONOKO_SHOKO_USERNAME`, `SONOKO_SHOKO_PASSWORD`, `SONOKO_SHOKO_DEVICE` | A Shoko login instead of a key |
+| `SONOKO_UI_DIR` | Serve the web UI from this folder instead of the built-in copy |
+| `SONOKO_PLUGIN_DIR` | A folder of plugin zips to offer Shoko. `<config>/plugin` is read too |
+| `SONOKO_ANIMESCHEDULE_URL` | Another address for AnimeSchedule.net's API, such as a relay |
 
-The first start writes `config.yaml` with a new API key. Set `SONOKO_SECRET_KEY` to 32 or more random characters
-(`openssl rand -base64 32`): Sonoko seals the passwords and API keys it stores with it. Without it, Sonoko makes
-`secret.key` next to the database and warns, since a key next to the database protects little.
+`config.yaml` in the config folder holds the same listening and log settings, and the API key made on first start.
 
 ## API
 
-Send the key from `config.yaml` as `X-Api-Key` (or `?apikey=`).
+Sonoko's API has Sonarr's shape where that fits. Franchises are its series and entries its seasons. Send the key from **Settings >
+General** as an `X-Api-Key` header. All paths below start with `/api/v3`.
 
-| Route | Returns |
+### Library
+
+| Route | Does |
 | --- | --- |
-| `GET /ping` | `{"status":"OK"}`, no key needed |
-| `GET /api/v3/system/status` | Version, database and schema version, the Shoko connection (reachable, version, event feed, companion plugin, AniDB pauses, mirror progress) and mirror row counts |
-| `GET /api/v3/health` | Sonarr-style findings: Shoko unreachable, event feed down, plugin missing or incompatible, AniDB paused, sync failed |
-| `GET /api/v3/shoko/folder` | Shoko's managed folders with their drop source / destination flags |
-| `GET /api/v3/series`, `GET /api/v3/series/{id}` | Franchises as Sonarr series; entries are its seasons |
-| `POST /api/v3/series` | Add the franchise around an anime: `{"aid": 1234, "monitorNewEntries": "all"}` (`all`, `main_only` or `none`) |
-| `PUT /api/v3/series/{id}` (or `PUT /api/v3/series` with the id in the body), `DELETE /api/v3/series/{id}` | Monitoring, title override, sort direction, season monitoring, tags; remove (files are never touched) |
-| `PUT /api/v3/series/{id}/season`, `PUT`/`DELETE /api/v3/series/editor` | One entry's monitoring; monitoring, tags or removal for several franchises |
-| `POST /api/v3/command`, `GET /api/v3/command`, `DELETE /api/v3/command/{id}` | Queue a job: `{"name": "RefreshSeries", "seriesId": 1}`, or a task's name (`ShokoFullResync`, `Housekeeping`, `Backup`, `RefreshIndexers`, `CheckHealth`); list; cancel a queued one |
-| `GET /api/v3/system/task`, `PUT /api/v3/system/task/{id}` | Scheduled tasks; `{"interval": 60, "enabled": true}` changes one |
-| `GET /api/v3/system/backup`, `DELETE /api/v3/system/backup/{id}`, `GET /backup/{kind}/{file}` | Database backups (the download needs the session cookie) |
-| `GET`/`PUT /api/v3/config/shoko`, `POST /api/v3/config/shoko/test` | The Shoko connection; secrets read as `********` |
-| `GET`/`PUT /api/v3/config/prowlarr`, `POST /api/v3/config/prowlarr/test`, `GET /api/v3/indexer`, `PUT /api/v3/indexer/{id}` | Prowlarr, its indexers (read-only), and Sonoko's settings for each |
-| `/api/v3/downloadclient` (+ `/schema`, `/test`, `/testall`, `/bulk`) | SABnzbd and qBittorrent, in Sonarr's shape; tested before saving unless `?forceSave=true` |
-| `/api/v3/pathmap` | Path maps `{service, downloadClientId, remotePath, localPath}`, checked with real paths before saving |
-| `/api/v3/qualitydefinition`, `/api/v3/qualityprofile`, `/api/v3/customformat`, `/api/v3/releaseprofile`, `/api/v3/delayprofile` | Sonarr's profile and custom format routes, schemas included |
-| `POST /api/v3/config/sonarr/import` | `{"url": "http://sonarr:8989", "apiKey": "…"}`: copies Sonarr's tags, profiles, custom formats and clients |
-| `GET /api/v3/series/lookup?term=`, `GET /api/v3/series/preview?aid=` | Find anime (the mirror, then AniDB through Shoko); the layout an anime would get |
-| `POST /api/v3/series/{id}/recompute` | Recompute a franchise now |
-| `GET`/`POST /api/v3/series/{id}/override`, `DELETE /api/v3/override/{id}` | Layout overrides: `{"aid": 12, "action": {"hide": {}}}`, `order`, `main_line`, `merge_display`, `pin`, `detach`, `cut_edge`, `title` |
-| `GET /api/v3/episode?seriesId=`, `PUT /api/v3/episode/monitor` | Episodes with absolute numbers and status; monitor or unmonitor some |
+| `GET`, `POST /series`; `GET`, `PUT`, `DELETE /series/{id}` | Franchises. Adding: `{"aid": 1234, "monitorNewEntries": "all"}` (`all`, `main_only` or `none`). Removing never touches files |
+| `PUT`, `DELETE /series/editor` | Change or remove several |
+| `PUT /series/{id}/season` | Monitor one entry |
+| `GET /series/lookup?term=`, `GET /series/preview?aid=` | Find anime; see the franchise one would join |
+| `GET`, `PUT /series/{id}/searchalias` | Extra names for searches |
+| `GET /season` | A season's anime from AnimeSchedule.net |
+| `GET /episode?seriesId=`, `PUT /episode/monitor` | Episodes; monitor some |
+| `GET /calendar` | Episodes by date, following the audio rule |
+
+### Layout
+
+| Route | Does |
+| --- | --- |
+| `GET`, `POST /series/{id}/override`; `DELETE /override/{id}` | Overrides, such as `{"aid": 12, "action": {"hide": {}}}`. Actions: `order`, `main_line`, `merge_display`, `hide`, `pin`, `detach`, `cut_edge`, `title` |
+| `POST /series/{id}/recompute` | Build a franchise again now |
+| `GET /franchise/audit`; `POST /franchise/audit/restore`; `PUT /franchise/audit/keep` | Franchise Audit: the list, Move, Keep Here |
+| `GET /shoko/groups/preview` | What a Shoko Groups sync would change |
+
+### Finding and downloading
+
+| Route | Does |
+| --- | --- |
+| `GET`, `POST /release` | Interactive search; grab a release |
+| `GET /queue`, `/queue/status`, `/queue/details`; `DELETE /queue/{id}`, `/queue/bulk` | The queue |
+| `POST /queue/import` | Import Selected |
+| `PUT /queue/{id}/target`, `POST /queue/{id}/notify`, `GET`, `PUT /queue/{id}/files` | Choose a Shoko folder; tell Shoko again; choose a torrent's files |
+| `GET /queue/unknown/suggest`, `POST /queue/unknown/map` | Match a download added by hand |
+| `GET /history`, `/history/series`, `/history/episode` | History |
+| `GET /blocklist`; `DELETE /blocklist/{id}`, `/blocklist/bulk` | The blocklist |
+| `GET`, `DELETE /catchup` | Search All Missing: progress; stop |
+| `GET /timings`, `/timings/waits` | Activity > Timings, and the settings that add a wait |
+
+### Clean-up
+
+| Route | Does |
+| --- | --- |
+| `GET /wrongaudio`; `PUT /wrongaudio/{id}` | Files without the wanted audio; keep one |
+| `GET /duplicates` | Episodes with more than one file |
+| `DELETE /wrongaudio/location/{id}`, `/duplicates/location/{id}` | Delete a file through Shoko |
+| `POST /wrongaudio/location/{id}/move`, `/duplicates/location/{id}/move` | Move it to its check folder |
+
+### Jellyfin and artwork
+
+| Route | Does |
+| --- | --- |
+| `GET /series/{id}/jellyfin` | What Jellyfin has for a franchise |
+| `GET /series/{id}/artwork`, and `/candidates`, `/sources` under it | The Artwork page, the pictures to choose from, and the sites asked |
+| `PUT`, `DELETE /series/{id}/artwork/choice`; `POST /series/{id}/artwork/upload` | Use or clear a picture; upload one |
+| `POST /artwork/changes/{id}/undo` | Undo a change |
+| `GET /series/{id}/artwork/sets`, `/series/{id}/artwork/sets/{kind}/{set}`; `PUT /artwork/sets/{batch}/follow` | MediUX sets; follow one |
+| `PUT /artwork/season/{aid}` | Which TMDB season an anime is |
+| `GET /artwork/missing` | Activity > Missing Artwork |
+| `GET /jellyfin/collections` | What a collection sync would change |
+
+### Settings
+
+| Route | Does |
+| --- | --- |
+| `GET`, `PUT /config/shoko`, `/config/prowlarr`, `/config/auth` | Connections and sign-in. Secrets read as `********` |
+| `GET`, `PUT /settings/{section}` | The other settings pages |
+| `POST /config/shoko/test`, `/config/prowlarr/test`, `/jellyfin/test`, `/artwork/sources/test` | Test a connection |
+| `/downloadclient`, `/connection`, `/torrentfeed`, `/indexer`, `/pathmap` | Clients, notifications, feeds, indexers and path maps. Saving a client tests it, unless `?forceSave=true` |
+| `/qualityprofile`, `/qualitydefinition`, `/customformat`, `/releaseprofile`, `/delayprofile`, `/tag`, `/customFilter` | As in Sonarr |
+| `POST /config/sonarr/import`, `/config/sonarr/import/backup` | Import from Sonarr by address and key, or from a backup |
+
+### System
+
+| Route | Does |
+| --- | --- |
+| `GET /system/status`, `/health` | Version, connections, findings |
+| `GET /system/services`, `POST /system/services/check` | System > Status; check now |
+| `GET /system/task`; `PUT /system/task/{id}` | Tasks. `{"interval": 60, "enabled": true}` changes one |
+| `GET /system/backup`; `DELETE /system/backup/{id}`; `POST /system/backup/restore/{id}`, `/system/backup/restore/upload` | Backups |
+| `POST /system/restart` | Restart |
+| `GET /plugin` | The plugin version this Sonoko offers Shoko |
+| `GET /ws` | Live updates, as a WebSocket |
+
+Outside `/api/v3`: `GET /ping` needs no key, and `GET /plugin/repository.json` is the plugin repository for Shoko.
+
+## Commands
+
+`POST /api/v3/command` queues a job, such as `{"name": "SeriesSearch", "seriesId": 1}`. `GET /command/{id}` follows it, and `DELETE`
+cancels one that hasn't started.
+
+| For | Names |
+| --- | --- |
+| Searching | `EpisodeSearch`, `SeasonSearch`, `SeriesSearch`, `MissingEpisodeSearch`, `MissingCatchup`, `DeletedEpisodeSearch`, `RssSync` |
+| Downloads | `ClientPoll`, `HandOff`, `RefreshReleaseTimes` |
+| Library | `RefreshSeries`, `ShokoFullResync`, `SyncShokoGroups`, `CheckLibraryFiles`, `MoveWrongAudio`, `MoveDuplicates` |
+| Jellyfin | `SyncFranchiseCollections`, `CheckArtwork`, `CheckMissingArtwork`, `FillArtwork`, `ApplyArtworkSet`, `FollowArtworkSets`, `UndoArtworkSet` |
+| System | `Housekeeping`, `Backup`, `RefreshIndexers`, `CheckHealth` |
 
 ## Build and test
 
-The web UI is built first and then embedded in the binary (a binary built without it serves a small read-only page):
+You need Rust 1.88 or later, Node 22 with Yarn 1, and .NET 10 for the plugin. The web UI is built first and goes into the program:
 
 ```bash
 cd ui && yarn install --frozen-lockfile && yarn build && cd ..
 cargo build --release -p sonoko
-cargo test --workspace
 ```
 
-To work on the UI, run Sonoko and then the UI's dev server, which proxies to it (`SONOKO_URL`, default
-`http://localhost:8995`), and open `http://localhost:8996`:
+The checks each change must pass:
 
 ```bash
-cd ui && yarn start
+cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cd ui && yarn typecheck && yarn lint && yarn stylelint && yarn build
+cd plugin && dotnet test Sonoko.Plugin.slnx
 ```
 
-`SONOKO_UI_DIR=ui/dist` makes a running binary serve a fresh `yarn build` without rebuilding it.
+To work on the UI, start Sonoko and then `cd ui && yarn start`, and open `http://localhost:8996`. It passes requests on to
+`SONOKO_URL`, by default `http://localhost:8995`. `SONOKO_UI_DIR=ui/dist` makes a running program serve a fresh `yarn build`.
 
-Where the app differs from the bible's Shoko section, and why, is in [app-notes.md](app-notes.md).
+## The code
+
+| Folder | Holds |
+| --- | --- |
+| `crates/sonoko` | The program: start-up, config, the built-in UI |
+| `crates/sonoko-api` | The HTTP API and the jobs behind it |
+| `crates/sonoko-franchise`, `-parser`, `-decision` | The logic for franchises, release names and picking, without I/O |
+| `crates/sonoko-store`, `-library`, `-mirror`, `-jobs` | The database, franchises in it, the copy of Shoko, the job queue |
+| `crates/sonoko-shoko`, `-prowlarr`, `-tosho`, `-rss`, `-clients`, `-sonarr`, `-jellyfin`, `-artwork`, `-animeschedule`, `-notify` | One adapter for each kind of outside service |
+| `ui` | Sonarr's React UI with Sonoko's pages |
+| `plugin` | The Shoko plugin, in C# |
+| `fixtures` | Recorded and hand-written answers the adapters are tested against |
+
+More for developers: the [design bible](design-bible.md), where the [app](app-notes.md) and [plugin](plugin-notes.md) differ from it,
+the [artwork design](artwork.md), and the [milestones](milestones.md).

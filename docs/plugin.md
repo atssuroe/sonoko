@@ -1,40 +1,60 @@
-# The Shoko companion plugin: reference
+# The Shoko plugin
 
-`Shoko.Plugin.Sonoko` makes sure Shoko already holds the AniDB data of every anime next to what you import. When a
-series is added, or Shoko refreshes an anime in your collection from AniDB, the plugin walks that anime's AniDB
-relations. It follows only the franchise relations (sequel, prequel, side story, parent story, summary, full story,
-plus alternative version if you turn it on) and asks Shoko's own AniDB queue to fetch the related anime Shoko lacks.
-It never follows "Other", "Same setting", "Alternative setting" or "Character". Without that filter, Shoko's built-in
-**Always download related anime** pulls in whole loosely related universes.
+`Sonoko` is a plugin for Shoko Server 6. It makes sure Shoko has AniDB's data on every anime that belongs with what you import, so
+franchises are complete without fetching unrelated anime.
 
-Every decision appears in Shoko's log with the prefix `[Sonoko]`: one Information line per import, and every edge at
-Debug.
+To install it, see [Installing Sonoko](install.md#4-install-the-plugin-in-shoko).
+
+## What it does
+
+When Shoko adds a series, or refreshes one from AniDB, the plugin follows that anime's relations and asks Shoko's own AniDB
+queue for the ones Shoko lacks.
+
+| Followed | Not followed |
+| --- | --- |
+| Sequel, prequel, side story, parent story, summary, full story | Same setting, alternative setting, character, other |
+| Alternative version, if you turn it on | |
+
+Shoko's own **Always download related anime** follows everything, which can pull in whole unrelated series. Turn it off when you use
+the plugin.
+
+The plugin doesn't change files, groups or watched states. Without it, Sonoko still works: it asks Shoko for missing anime one
+at a time, which takes longer.
 
 ## Settings
 
+In Shoko, under the plugin's own settings:
+
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Enabled | on | Walk imports and refreshes. `POST /fetch` keeps working when off. |
-| Dry run | off | Log what would be fetched; queue nothing. |
-| Relations to follow | sequel, prequel, side story, parent story, summary, full story | Alternative version is off by default |
-| Chain depth | 5 (0–10) | Prequel/sequel hops from the imported anime |
-| Side depth | 1 (0–3) | Side story / parent story / summary / full story hops |
-| Stale after (days) | 30 | Refresh a related anime cached longer than this; never ask twice within it |
-| Max requests per import | 40 | Stop queuing after this many from one import, with a warning |
+| **Enabled** | On | Follow relations on imports and refreshes. Sonoko can still ask for a franchise when off. |
+| **Dry run** | Off | Write what would be fetched to the log, and fetch nothing. |
+| **Relations to follow** | The six above | Which relations count. |
+| **Chain depth** | 5 (0 to 10) | How many sequels or prequels away from the imported anime to go. |
+| **Side depth** | 1 (0 to 3) | The same for side stories, parent stories, summaries and full stories. |
+| **Stale after (days)** | 30 | Refresh related anime older than this, and never ask twice within it. |
+| **Max requests per import** | 40 | Stop after this many from one import, with a warning in the log. |
 
-## API for Sonoko
+## If a franchise stays incomplete
 
-Under `/api/plugin/sonoko/v1`, authenticated with a Shoko API key in the `apikey` header. Read routes take any
-user's key; `fetch`, `settings`, `recent` and `backfill` need an admin.
+- **System > Status** in Sonoko shows whether AniDB is paused. Shoko stops asking for a while when AniDB tells it to.
+- The plugin's decisions are in Shoko's log, marked `[Sonoko]`: one line per import, and every relation at Debug level.
+- AniDB may not relate the anime. Add it with **Pin into franchise** under [Edit layout](guide.md#changing-a-franchise).
+
+## API
+
+Sonoko talks to the plugin under `/api/plugin/sonoko/v1`, with a Shoko API key in the `apikey` header. `status`, `franchise-graph` and
+`pending` take any user's key. The rest need an administrator's.
 
 | Route | Returns |
 | --- | --- |
-| `GET /status` | Plugin version, `apiVersion` (1), settings, queue counts (requested / done in 24 h, pending, deferred), last backfill, AniDB suspension state, relation index size |
-| `GET /franchise-graph?aid=<aid>[&sideDepth=n][&alternativeVersion=true]` | The filtered relation closure around `aid`: `nodes` (aid, type, title, titles, start/end dates as `2026-10-??`, episode counts, restricted, cached, Shoko series ID, pending) and typed `edges`, plus `links` (relations not followed, for cross-linking). Prequel/sequel chains are followed to the end. |
-| `POST /fetch?aid=<aid>` | 202. Queues that anime (even if Shoko has never seen it) and its filtered neighbours |
-| `GET /pending` | Requested anime not stored yet, oldest first |
+| `GET /status` | Plugin and API version, settings, queue counts, the last backfill, AniDB's pauses, the size of the relation index |
+| `GET /franchise-graph?aid=<aid>` | The related anime around one: `nodes` (type, titles, dates, episode counts, whether Shoko has it), typed `edges`, and `links` that weren't followed. Prequel and sequel chains are followed to the end. Also takes `sideDepth` and `alternativeVersion` |
+| `POST /fetch?aid=<aid>` | 202. Queues that anime and its relatives, even if Shoko has never seen it |
+| `GET /pending` | Anime asked for and not there yet, oldest first |
+| `GET /recent`, `GET` and `PUT /settings`, `POST /backfill` | Recent requests, the settings, and a walk over everything you already have |
 
-Relation and anime types use snake case, as in Sonoko's schema (`side_story`, `tv_series`).
+Dates may be partial, such as `2026-10-??`. Types use snake case, such as `side_story` and `tv_series`.
 
 ## Build
 
@@ -43,13 +63,12 @@ cd plugin
 dotnet test Sonoko.Plugin.slnx
 ```
 
-Packing the installable zip:
+To pack the zip Shoko installs:
 
 ```bash
 cd plugin && dotnet tool restore && cd src/Sonoko.Plugin
 dotnet shoko-build --configuration Release --tag v0.1.0 --output ../../dist/Sonoko-{tag}-{runtime}.zip --url https://example.invalid/{tag}
 ```
 
-`plugin/src/Sonoko.Plugin.Core` holds the walk, fetch planning, request ledger and graph builder, with no Shoko
-types and no I/O, so most of the logic is tested without a server. `plugin/src/Sonoko.Plugin` connects them to Shoko.
-[plugin-notes.md](plugin-notes.md) records where the build differs from the design bible, and why.
+`Sonoko.Plugin.Core` holds the logic, without Shoko types or I/O, so most of it is tested without a server. `Sonoko.Plugin` connects it
+to Shoko. [Plugin notes](plugin-notes.md) say where it differs from the design.

@@ -1,4 +1,8 @@
-# App notes: where the Rust app differs from the bible
+# App notes: how the app works, and where it differs from the bible
+
+For developers. [Using Sonoko](guide.md) describes the same features for users. The first sections compare the app with the
+[design bible](design-bible.md); the later ones cover what the bible doesn't have. Artwork has
+[a document of its own](artwork.md).
 
 The bible's Shoko section was checked against the Shoko Server v6.0.1 source (tag `v6.0.1`, commit `fc4bbfa`)
 while building M0. These are the differences, and why.

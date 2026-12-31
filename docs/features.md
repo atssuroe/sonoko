@@ -1,31 +1,19 @@
-# Sonoko settings, and what each one does
+# Every setting
 
-This page lists every setting in Sonoko, page by page in the order of the sidebar, and what changing it does. The
-[README](../README.md) explains what Sonoko is and walks through the first setup. [install.md](install.md) covers
-folders and Docker, and the [reference](reference.md) lists the environment variables.
+Each setting and scheduled task in Sonoko, page by page in the order of the sidebar, with its default where that matters.
+[Using Sonoko](guide.md) explains how the parts work together, and [Installing Sonoko](install.md) walks through the first setup.
 
-Defaults are given where they matter. "Automatic search" means a search Sonoko starts by itself or from a
-**Search Monitored** button; "interactive search" means the list of releases you pick from by hand.
+*Automatic search* means a search in which Sonoko picks the release: one it starts itself, **Search Monitored**, or the
+magnifying glass. *Interactive search* is the list you pick from.
 
-## Contents
+**Settings:** [Shoko](#settings--shoko) · [Profiles](#settings--profiles) · [Quality](#settings--quality) ·
+[Custom Formats](#settings--custom-formats) · [Indexers](#settings--indexers) ·
+[Download Clients](#settings--download-clients) · [Connect](#settings--connect) · [Tags](#settings--tags) ·
+[General](#settings--general) · [UI](#settings--ui)
 
-- [Settings > Shoko](#settings--shoko)
-  - [Shoko Groups](#shoko-groups)
-- [Series > Franchise Audit](#series--franchise-audit)
-- [Settings > Profiles](#settings--profiles)
-- [Settings > Quality](#settings--quality)
-- [Settings > Custom Formats](#settings--custom-formats)
-- [Settings > Indexers](#settings--indexers)
-- [Settings > Download Clients](#settings--download-clients)
-- [Settings > Connect](#settings--connect)
-- [Settings > Tags](#settings--tags)
-- [Settings > General](#settings--general)
-- [Settings > UI](#settings--ui)
-- [A franchise's Edit window](#a-franchises-edit-window)
-- [System > Status](#system--status)
-- [System > Tasks](#system--tasks)
-- [Add New and the Calendar](#add-new-and-the-calendar)
-- [Buttons that start work](#buttons-that-start-work)
+**Pages:** [A franchise](#a-franchises-page) · [Add New and Calendar](#add-new-and-the-calendar) ·
+[Franchise Audit](#series--franchise-audit) · [Activity](#activity) · [Status](#system--status) · [Tasks](#system--tasks) ·
+[Backup](#system--backup)
 
 ## Settings > Shoko
 
@@ -78,53 +66,18 @@ Keeps Sonoko's franchises and Shoko's groups in step. Off by default.
 
 How it works:
 
-- **One group per series.** Shoko keeps a series in exactly one group, so an anime can't be in two groups at once. Groups
-  can sit inside groups: Sonoko treats each top-level group as one franchise, and its subgroups as part of it.
-- **Group details are kept.** When Shoko's groups lead, each franchise records everything set on its group: the custom
-  name (which also becomes the franchise's title), the custom description, the preferred series, your tags on it,
-  its preferred image of each type, and its subgroups, nested, with their series and their own details. When
-  franchises lead, these are written back. A Shoko installed afresh (or a fresh Sonoko restored from a backup) gets
-  its groups exactly as they were.
-- **Only collected anime take part.** Entries Shoko doesn't have yet, such as an upcoming sequel, stay where AniDB's
-  relations put them, so Sonoko keeps searching for them in the right franchise.
+- **Press Preview Changes before saving a direction.** The first sync can move many series or anime.
+- **One group per series.** Shoko keeps a series in exactly one group. Sonoko treats each top-level group as one franchise,
+  with its subgroups as part of it.
+- **Group details are kept.** When Shoko's groups lead, each franchise records its group's name, description, preferred series,
+  your tags, preferred pictures and nested subgroups. When franchises lead, these are written back, also to a new Shoko.
+- **Only collected anime take part.** An upcoming sequel stays where AniDB's relations put it, so Sonoko keeps looking for it.
 - **Series outside franchises are never moved**, and a group shared with them is never taken over.
-- **Shoko regrouping everything** (its "recreate all groups") isn't mistaken for your moves: when most series Sonoko
-  placed change groups at once, franchises stay as they are and the series are placed again.
-- **Connecting to another Shoko** (a new URL) forgets which groups were synced; the recorded details stay and are
-  written to the new Shoko.
-- Images are kept by their ID in Shoko, which comes from their source, so the same TMDB or AniDB image is found in
-  any Shoko once it has the anime's metadata (until then, a sync reports images waiting). An image you uploaded
-  yourself exists only in the Shoko you uploaded it to: Sonoko keeps a copy in its database and uploads it again.
-- Counts, sizes, dates and watched state aren't group settings in Shoko (it works them out from episodes and
-  files), so they aren't part of the sync.
-- Press **Preview Changes** before saving a direction: the first sync can move many series or anime.
-- With Jellyfin, [Shoko Groups with Shokofin](shokofin.md) explains which settings make a franchise one show, a
-  collection, or several shows.
-
-## Series > Franchise Audit
-
-Compares every franchise with what AniDB's relations alone would make of the library, and lists each series or movie that
-is somewhere else. Opening the page checks; nothing is changed until you press a button.
-
-| Column | Shows |
-| --- | --- |
-| **Now In** | The franchise it is in. |
-| **AniDB Puts It In** | The franchise that holds most of what it belongs with, or a franchise of its own. |
-| **Why** | The relations that connect it there, and what put it where it is: placed by hand, by Shoko Groups sync or in a merge; split off; a cut relation; or something it is related to was moved. |
-
-- **Move** puts it where AniDB has it and removes the layout change that held it apart, so later AniDB updates reach it
-  again. **Move All** does that for every one listed, one after another. Files are never touched. A franchise left empty
-  is removed, with its settings.
-- **Keep Here** takes it off the list. **Show Kept** lists those, and **List Again** undoes it. One you kept is listed
-  again once it is in another franchise.
-- The rules are the ones franchises are built with: sequels, prequels, side and parent stories, summaries and full stories
-  join; alternative versions and shows that only share a setting or characters don't.
-- AniDB has no list of franchises, so a wrong or missing relation there isn't found. Neither is a relation over an anime
-  Shoko has no data on yet; the page says how many there are.
-- When **Shoko groups drive franchises**, the page only lists: a sync would undo a move, so move the series in Shoko. When
-  Shoko's groups win afterwards, a move here leaves Shoko's group as it was.
-- **Compare with Shoko's Groups** lists the series whose group doesn't match their franchise: the same as **Preview
-  Changes** with franchises leading.
+- **Shoko's "recreate all groups" isn't mistaken for your moves.** When most series change groups at once, franchises stay as
+  they are and the series are placed again.
+- **A picture you uploaded** exists only in the Shoko you uploaded it to. Sonoko keeps a copy and uploads it again. Other
+  pictures are found again once the new Shoko has the anime's metadata.
+- With Jellyfin, [the Shokofin guide](shokofin.md) shows which direction gives which layout.
 
 ## Settings > Profiles
 
@@ -165,7 +118,7 @@ A delay makes Sonoko wait before grabbing, so a better release can turn up first
 | **Must Not Contain** | A release containing any of these terms is rejected. |
 | **Indexer** | Limit the profile to one indexer, or leave it for all. |
 | **Tags**, **Excluded Tags** | Use the profile only for franchises with a matching tag, and never for franchises with an excluded tag. |
-| **Reject Unaired Releases**, **Air Date Grace Period** | Kept from Sonarr's form; Sonoko doesn't use them. |
+| **Reject Unaired Releases**, **Air Date Grace Period** | From Sonarr's form. Sonoko doesn't use them. |
 
 ## Settings > Quality
 
@@ -184,7 +137,7 @@ A custom format gives releases a score when their name matches what you describe
 | --- | --- |
 | **Name** | Shown in release lists and in profiles. |
 | **Conditions** | What the release must match: release title (text or regular expression), release group, source, resolution, size, indexer flag, and others. Each can be required, or negated ("must not"). |
-| **Include Custom Format when Renaming** | Kept from Sonarr's form; Sonoko never renames files, so it has no effect. |
+| **Include Custom Format when Renaming** | From Sonarr's form. Sonoko never renames files, so it has no effect. |
 
 Higher scores win between releases of equal quality, and the profile's minimum and cutoff scores apply. **Import from
 Sonarr** brings your existing formats over.
@@ -246,7 +199,7 @@ judges older ones.
 | Setting | Effect |
 | --- | --- |
 | **RSS Sync Interval** | Minutes between RSS syncs (default 15). 0 stops RSS sync completely. |
-| **RSS Sync** | Off by default. On: each RSS sync grabs new releases from RSS indexers for monitored episodes of airing entries. **Airing** follows the audio rule: for English audio, the dub's release times (from AnimeSchedule.net), so an anime that ended in Japan is still followed while its dub comes out, and for a year when no dub time is known; for the rest, the subbed release's. An entry counts for 30 days after its latest release. A release is taken up to a day before its episode's date, since AniDB's dates are Japan's. |
+| **RSS Sync** | Off by default. On: each sync grabs new releases for monitored episodes of anime that are [airing](guide.md#what-counts-as-airing), by the release your audio language names. |
 | **Re-search on Delete** | Off by default. On: when Shoko reports that a monitored episode's last file was deleted, Sonoko searches for it again. |
 | **Automatic Grab Confidence** | How sure Sonoko must be that a release matches the right AniDB episodes before an automatic search grabs it (default 85). Less certain releases are still shown, marked, in interactive search. |
 | **Batch Coverage** | A batch release is grabbed only when it holds at least this share (default 50 %) of the entry's monitored missing episodes; otherwise single episodes are preferred. |
@@ -299,7 +252,7 @@ Add qBittorrent for torrents and SABnzbd for Usenet. Each client has:
 | **Remove Failed** | Remove a failed download from the client. |
 | **Test** | Checks the address, credentials and category without saving. |
 
-### Remote Path Mappings
+### Path Maps
 
 Each map translates a path a download client reports into the path Sonoko sees, for example qBittorrent's
 `/downloads` → `/data/downloads/torrents`. Needed whenever the client's container and Sonoko's mount the folder at
@@ -309,12 +262,21 @@ different paths. Sonoko tests each map with real files when you save it.
 
 | Setting | Effect |
 | --- | --- |
-| **Torrents** | How every finished torrent reaches Shoko, from an indexer or a torrent RSS feed. **Hardlink** (default): imported as soon as it finishes; the file is hardlinked into Shoko's drop folder and the torrent keeps seeding without using extra space (it is copied instead if the folders are on different mounts), until its seeding limits stop it. **Move and keep seeding**: imported as soon as it finishes; qBittorrent moves the torrent into Shoko's folder itself and goes on seeding it from there, so there is one copy and the folders may be on different mounts. It needs qBittorrent 5.0 or later whose container has Shoko's drop folder and may write there, and a remote path mapping when qBittorrent sees that folder under another path; Sonoko checks this when you save. Leave renaming and moving on import off in Shoko, or the torrent loses its file (System > Status warns). The torrent leaves qBittorrent, without its files, when Remove Completed takes it after its seeding limits, or before its file is deleted or moved out of the library. **Move**: imported as soon as it finishes; the torrent is removed from qBittorrent and its files moved, so it stops seeding. **Seed, then move**: the torrent stays in qBittorrent and seeds until qBittorrent stops it at its seeding limits (Seed Ratio, Seed Time), then it is removed and moved; the queue shows it as **Seeding** until then. Without limits it seeds until you stop it by hand. Usenet downloads are always moved. |
+| **Torrents** | How finished torrents reach Shoko's folder. The choices are below. |
 | **Place Next to Existing Files** | Off by default. On: put a download in the Shoko folder that already holds most of that anime's files, instead of the drop folder. |
 | **Shoko Identify Timeout** | Minutes to wait for Shoko to identify a placed file (default 120). After that the download is marked unrecognized and needs a look. |
 | **Remove Replaced Files** | Off by default. On: once an upgrade has been identified by Shoko, the episode's other files are deleted through Shoko. |
 | **Stalled Torrent Timeout** | Minutes a torrent may have no seeds and no progress before it counts as failed (default 360). |
 | **Redownload Failed** | On by default. A failed download's release is blocklisted and its episodes are searched for again. |
+
+**Torrents** has four choices. They apply to torrents from indexers and from RSS feeds alike. Usenet downloads are always moved.
+
+| Choice | Shoko gets the file | Seeding | Details |
+| --- | --- | --- | --- |
+| **Hardlink** (default) | At once | Goes on until its limits | The file is hardlinked into Shoko's folder and uses no extra space. In different mounts or on different drives it is copied instead. |
+| **Move and keep seeding** | At once | Goes on from Shoko's folder, until its limits | qBittorrent moves the torrent itself. Needs qBittorrent 5.0 or later that can write to Shoko's drop folder, and a path map if it sees that folder elsewhere; both are checked when you save. Keep renaming and moving on import off in Shoko. The torrent leaves qBittorrent before Sonoko deletes or moves its file. |
+| **Move** | At once | Stops | The torrent is removed from qBittorrent and its files are moved. |
+| **Seed, then move** | After seeding | Until its limits, then stops | The queue shows it as Seeding. Without a **Seed Ratio** or **Seed Time** it seeds until you stop it. |
 
 ### Library Clean-up
 
@@ -339,7 +301,7 @@ Notifications by **Webhook** (Sonarr's payload format, for scripts and other app
 | **Name** | Shown in the list. |
 | **On Grab** | Notify when a release is sent to a download client. |
 | **On Download** | Notify when Shoko has identified a downloaded file. |
-| **On Manual Interaction Required** | Notify when a download needs you, for example when Shoko didn't recognize it. |
+| **On Unrecognized** | Notify when Shoko didn't identify a download, so it needs a look. |
 | **On Download Failure** | Notify when a download fails. |
 | **On Health Issue** | Notify when a new health warning appears. |
 | **Tags** | Only notify about franchises with a matching tag. |
@@ -350,9 +312,8 @@ Failed sends are retried for timeouts and server errors, and never hold up a dow
 
 ### Jellyfin
 
-Lets System > Status show how Jellyfin and its Shokofin plugin are doing, and adds the **Jellyfin** and **Artwork**
-buttons to a franchise's page. Sonoko only changes pictures there (from
-the Artwork page) and, if you turn them on, its own franchise collections.
+Connects Jellyfin, for artwork, franchise collections and System > Status. [The Jellyfin guide](jellyfin.md) explains what you
+can do with it.
 
 | Setting | Effect |
 | --- | --- |
@@ -371,17 +332,7 @@ A Jellyfin collection for each franchise, holding its shows and movies as they a
 | **Sync Now** | Runs a sync. |
 | **Remove All** | Deletes every collection Sonoko made. Shows, movies and files stay. Turn **Enable** off first. |
 
-- **Which franchises:** those with two or more different shows or movies in the libraries Shokofin fills. One film in two
-  libraries counts once, and both copies are in the collection.
-- **Name and pictures:** the franchise's title, and the poster and backdrop of its first show. They follow the franchise
-  until you change them in Jellyfin; then yours stay.
-- **What it touches:** only collections it made, which it marks with a provider ID. Shows you add to one stay in it. If
-  another collection already has a franchise's name, that franchise is left out and the sync says so.
-- **Safety:** a scheduled sync that would delete more than three collections, and more than half of them, stops and asks
-  you to look. Nothing is changed during a library scan, or when Jellyfin answers with no shows at all.
-- **Deleted in Jellyfin:** a collection you delete there is made again. Turn the setting off to stop that.
-
-Setting up Jellyfin and Shokofin for it: [recipe G](shokofin.md#g-collections-made-by-sonoko).
+[The Jellyfin guide](jellyfin.md#franchise-collections) has the setup and the details.
 
 ## Settings > Tags
 
@@ -419,6 +370,25 @@ settings (any redirect address will do; Sonoko does not use it), and copy its ap
 | **Application Token** | AnimeSchedule.net's application token. Kept encrypted, and shown as dots once saved. Without it, Add New shows no seasonal anime and the calendar uses AniDB air dates for every franchise. Saving it empty removes it. |
 | **Subbed Episode Times** | Where the calendar takes subbed episodes' release times from: **Shoko's airing calendar** (the default; the times of the airing schedules Shoko knows) or **AnimeSchedule.net** (its English sub release times, or the Japanese airing when there is no separate sub). Franchises whose audio rule is English always use AnimeSchedule.net's dub times. An episode the chosen source does not list keeps its AniDB air date, shown as **Date only**. |
 
+### Artwork
+
+Sites the Artwork page can take pictures from, besides Shoko. Each is off until you turn it on or give it a key.
+
+| Setting | Effect |
+| --- | --- |
+| **MediUX** | Off by default. Posters, title cards and sets from the MediUX community. Needs no key. |
+| **TMDB Read Access Token** | The long token from your TMDB account settings, not the shorter API key. |
+| **fanart.tv Personal Key** | From your fanart.tv account. It is all you need there. |
+| **fanart.tv Project Key** | Optional. Only for people who have one. |
+| **TheTVDB API Key** | A v4 key. For shows only, mostly useful for banners. |
+| **TheTVDB Subscriber PIN** | Only for a user-supported key, which needs a TheTVDB subscription. |
+| **Test** | Checks a site with what you entered. |
+| **Fill Episode Pictures Daily** | Off by default. Each day, gives episodes without a picture of their own the one Shoko has, or else TMDB's still. |
+| **Fill Posters Daily**, and the same for backdrops, logos, thumbs and banners | Off by default. Each day, looks for these where Jellyfin has none. A picture is never replaced, and nothing is taken for an anime whose TMDB season is uncertain. |
+| **Language of Filled Artwork** | English (default) or Japanese. Without one in that language, one without words or in the other is used. |
+
+Keys are stored encrypted and never shown again.
+
 ## Settings > UI
 
 | Setting | Effect |
@@ -432,24 +402,80 @@ settings (any redirect address will do; Sonoko does not use it), and copy its ap
 | **Enable Color-Impaired Mode** | Changes the colors that carry meaning so they are easier to tell apart. |
 | **UI Language** | The interface language (needs a browser reload). |
 
-## A franchise's Edit window
+## A franchise's page
 
-Opened from a franchise's page.
+| Button | Effect |
+| --- | --- |
+| **Search Monitored** | Searches for every monitored missing episode of the franchise. |
+| **Edit layout** | Changes [how the franchise is built](guide.md#changing-a-franchise). |
+| **Jellyfin** | Lists the Jellyfin shows holding its anime, with seasons, episode counts and episode pictures, and flags problems. Read-only. |
+| **Artwork** | Opens the page to [see and choose pictures](jellyfin.md#choose-artwork). |
+| **Edit** | Opens the window below. |
+| Magnifying glass, person icon | On an entry or episode: automatic search, or interactive search. |
+
+**Jellyfin** and **Artwork** appear once Jellyfin is set up in Settings > Connect.
+
+### The Edit window
 
 | Setting | Effect |
 | --- | --- |
-| **Monitored** | Off: Sonoko doesn't search for any of this franchise's episodes. |
-| **Monitor new entries** | What to monitor when AniDB adds a new season or movie to the franchise: all new entries, new main-line seasons only, or none. |
-| **Audio Language** | This franchise's audio rule, overriding the library default in Settings > Indexers > Options. **Library default**, **Any audio**, **English audio required** or **Japanese audio**. Also decides which of its files Check Library Files checks. |
-| **Title** | Rename the franchise. Empty: the title of its first main-line entry. |
-| **Tags** | Connects the franchise to tagged delay profiles, release profiles, clients and notifications. |
+| **Monitored** | Off: Sonoko searches for none of its episodes. |
+| **Monitor new entries** | What to monitor when AniDB adds a season or film: all new entries, new main-line seasons only, or none. |
+| **Audio Language** | This franchise's audio rule: **Library default**, **Any audio**, **English audio required** or **Japanese audio**. |
+| **Title** | Renames the franchise. Empty: the title of its first main-line entry. |
+| **Tags** | Connects the franchise to tagged profiles, clients and notifications. |
 
-The **quality profile** is chosen when you add an anime in **Add New**, and can be changed for one or more franchises
-at once from the Series page: switch on select mode, tick the franchises, and press **Edit**.
+The **quality profile** is chosen in **Add New**. To change it later, turn on select mode on the Series page, tick the franchises,
+and press **Edit**.
 
-**Edit layout** on the franchise page changes how the franchise is grouped: hide an entry, put it on or off the main
-line, change its order, cut a relation, split an entry into its own franchise, or pull one in. Each change is kept as
-an override and survives later updates from AniDB. **Search aliases** add other names that searches should also try.
+## Add New and the Calendar
+
+| Where | Choice | Effect |
+| --- | --- | --- |
+| Series > Add New | **Subbed** / **Dubbed** | All of a season's anime, or those with an English dub and the dub's first date. It starts from your library's audio rule, and the browser remembers your pick. |
+| Series > Add New | Season | The next season, the current one, or one of the two years before. |
+| Series > Add New | A poster | Opens the add window. Anime you have, or that belong to a franchise you have, aren't listed. |
+| Calendar | Week, month, day, forecast, agenda | Episodes by release date. English-audio franchises show the dub's (marked **Dub**) and leave out episodes with no dub date. An episode without a known time shows **Date only**. |
+| Calendar | **Filter** | Includes unmonitored episodes or specials, or only some tags. |
+| Calendar | **Search for Missing**, **RSS Sync** | Searches for the missing episodes shown that have aired; reads the newest releases now. |
+| Series page | **Search All Missing** | Works through every monitored missing episode, with the pause set in Settings > Indexers. Needs an indexer or Anime Tosho with automatic search on. Press again to stop. |
+
+## Series > Franchise Audit
+
+Compares every franchise with what AniDB's relations alone would make of the library, and lists each series or movie that
+is somewhere else. Opening the page checks; nothing is changed until you press a button.
+
+| Column | Shows |
+| --- | --- |
+| **Now In** | The franchise it is in. |
+| **AniDB Puts It In** | The franchise that holds most of what it belongs with, or a franchise of its own. |
+| **Why** | The relations that connect it there, and what put it where it is: placed by hand, by Shoko Groups sync or in a merge; split off; a cut relation; or something it is related to was moved. |
+
+- **Move** puts it where AniDB has it and removes the layout change that held it apart, so later AniDB updates reach it
+  again. **Move All** does that for every one listed, one after another. Files are never touched. A franchise left empty
+  is removed, with its settings.
+- **Keep Here** takes it off the list. **Show Kept** lists those, and **List Again** undoes it. One you kept is listed
+  again once it is in another franchise.
+- The rules are the ones franchises are built with: sequels, prequels, side and parent stories, summaries and full stories
+  join; alternative versions and shows that only share a setting or characters don't.
+- AniDB has no list of franchises, so a wrong or missing relation there isn't found. Neither is a relation over an anime
+  Shoko has no data on yet; the page says how many there are.
+- When **Shoko groups drive franchises**, the page only lists: a sync would undo a move, so move the series in Shoko. When
+  Shoko's groups win afterwards, a move here leaves Shoko's group as it was.
+- **Compare with Shoko's Groups** lists the series whose group doesn't match their franchise: the same as **Preview
+  Changes** with franchises leading.
+
+## Activity
+
+| Page | What you can do |
+| --- | --- |
+| **Queue** | Follow downloads. **Import Selected** hands finished ones to Shoko now: a torrent waiting to seed stops waiting, a blocked hand-off is tried again, and one Shoko didn't identify is sent again. Remove a download, and blocklist it if you like. Match downloads you added yourself to episodes, or choose which files of a torrent to download. |
+| **History** | See what happened to each download, and each artwork change. |
+| **Blocklist** | See releases that failed or that you refused. Remove one to allow it again. |
+| **Duplicates** | **Move** or **Delete** extra copies. **Move All** keeps the best copy of each episode and never takes the only one. |
+| **Wrong Audio** | **Keep**, **Move** or **Delete** files without the wanted audio, or **Move All**. |
+| **Missing Artwork** | See what Jellyfin has no picture for, in every Shokofin library, and fill one kind at a time. **Check Now** looks again. |
+| **Timings** | See [how long each step took](guide.md#how-long-it-takes), and which settings add a wait. Downloads from before 0.1.34 show fewer steps. |
 
 ## System > Status
 
@@ -472,49 +498,29 @@ Jellyfin and Shokofin are checked only when Jellyfin is set up in Settings > Con
 
 ## System > Tasks
 
-Scheduled jobs. Each has a run button. The **Enabled** box appears on the jobs that can be switched off.
+Every scheduled job, with a button to run it now. Those marked *optional* have an **Enabled** box.
 
 | Task | Runs | Effect |
 | --- | --- | --- |
-| **Shoko Full Re-sync** | Daily | Copies Shoko's whole library again, as a safety net for missed events. |
+| **Shoko Full Re-sync** | Daily | Copies everything Shoko knows again, in case an event was missed. |
 | **Housekeeping** | Daily | Clears old finished jobs and tidies the database. |
-| **Backup** | Weekly | Backs up Sonoko's database (the last 4 are kept). Can be switched off. |
-| **Indexer Status Refresh** | Every 15 minutes | Reads the indexer list and their status from Prowlarr. |
-| **Check Health** | Every 15 minutes | Checks Shoko, Jellyfin and Shokofin, Prowlarr, download clients and path maps, and updates System > Status. |
-| **Missing Episode Search** | Daily | Off at first. Searches for monitored missing episodes, those searched longest ago first. |
-| **Download Client Poll** | Every minute | Follows downloads, hands finished ones to Shoko, and checks what Shoko identified. |
-| **RSS Sync** | Every 5 minutes | Reads new releases from RSS indexers (grabbing only if RSS Sync is on in Settings > Indexers > Options). Can be switched off. |
-| **Refresh Release Times** | Every 15 minutes | Marks episodes missing once their day comes, and every 3 hours reads when the dubbed or subbed episodes are released, for RSS sync and Activity > Timings. |
-| **Re-search Deleted Episodes** | Every 5 minutes | Searches again for episodes whose files were deleted (if Re-search on Delete is on). Can be switched off. |
-| **Check Library Files** | Every 6 hours | Reads the audio tracks of files in franchises with an audio rule (except those Audio Check Scope skips), then moves wrong-audio files and extra duplicates if the automatic moves are on. Can be switched off. |
-| **Sync Shoko Groups** | Every 6 hours | Keeps franchises and Shoko's groups in step, in the direction set in Settings > Shoko > Shoko Groups (does nothing while that is Off). Can be switched off. |
+| **Backup** | Weekly, optional | Backs up the database. The last four are kept. |
+| **Indexer Status Refresh** | Every 15 minutes | Reads the indexers and their state from Prowlarr. |
+| **Check Health** | Every 15 minutes | Checks every service and path map, for System > Status. |
+| **Missing Episode Search** | Daily, optional, off at first | Searches for monitored missing episodes, those searched longest ago first. |
+| **Download Client Poll** | Every minute | Follows downloads, hands finished ones to Shoko, and checks what Shoko identified. When a download is about to finish, or Shoko has just been handed a file, it looks every 10 seconds. |
+| **RSS Sync** | Every 5 minutes, optional | Reads new releases when the **RSS Sync Interval** has passed. Grabs only if **RSS Sync** is on in Settings > Indexers. |
+| **Refresh Release Times** | Every 15 minutes | Marks episodes missing once their day comes. Every 3 hours, reads when dubbed and subbed episodes are released. |
+| **Re-search Deleted Episodes** | Every 5 minutes, optional | Searches again for deleted episodes, if **Re-search on Delete** is on. |
+| **Check Library Files** | Every 6 hours, optional | Reads the audio of files in franchises with an audio rule, and does the automatic clean-up moves you turned on. |
+| **Sync Shoko Groups** | Every 6 hours, optional | Keeps franchises and Shoko's groups in step, in the direction you chose. |
+| **Check Artwork** | Every 5 minutes, optional | Puts back pictures only Sonoko keeps, after a library scan, or at least once an hour. |
+| **Check Missing Artwork** | Daily, optional | Finds what has no picture, and fills episodes if that is on. |
+| **Follow Artwork Sets** | Twice a day, optional | Adds new and replaced pictures from the MediUX sets you follow. |
+| **Fill Missing Artwork** | Daily, optional | Fills the other kinds of picture you turned on. |
+| **Sync Franchise Collections** | Every 5 minutes, optional | Updates the collections in Jellyfin after a library scan, or at least once an hour, if **Franchise Collections** is on. |
 
-## Add New and the Calendar
+## System > Backup
 
-These are pages, not settings, but their choices change what they show.
-
-| Where | Choice | Effect |
-| --- | --- | --- |
-| Series > Add New | **Subbed** / **Dubbed** | **Subbed** lists every anime of the season; **Dubbed** only those with an English dub, with the dub's first date. Until you pick one, it follows the library's audio rule (Settings > Indexers > Options): **Dubbed** when that is English. The browser remembers your pick. |
-| Series > Add New | Season | The season shown: the next one, the current one, or one of the two years before. The current season is the default. |
-| Series > Add New | A poster | Opens the usual add window for that anime. Anime already in your library are not listed: those in a franchise, those in Shoko's collection, and those AniDB lists as directly related to an anime in a franchise (a new sequel appears on the franchise's page instead). Searching by title or AniDB ID hides the posters while the search is shown. Season lists are kept for six hours. |
-| Calendar | Week, month, day, forecast, agenda | Your franchises' episodes by release date. English-audio franchises show the dub's release (marked **Dub**) and leave out episodes with no dub date; the others show the time from **Subbed Episode Times**, or the AniDB date. **Filter** includes unmonitored franchises and episodes, specials, or only some tags. |
-
-## Buttons that start work
-
-| Where | Button | Effect |
-| --- | --- | --- |
-| A franchise's page | **Search Monitored** | Searches for every monitored missing episode of the franchise. |
-| A franchise's page | **Jellyfin** | Shown only once Jellyfin has a URL and an API key (Settings > Connect). Lists the Jellyfin shows holding the franchise's anime, found by the Shoko series and group Shokofin puts on them, with each show's seasons: name, number, the season's own count, its episodes in the show's whole list (what apps that load a show in one go use) and in the season's own list (what Jellyfin's web client uses), missing ones counted apart, and the season numbers on the show's episodes. That's exactly what Jellyfin sends apps: if an app shows fewer seasons or episodes, the app leaves them out. When a season's own list has episodes the show's whole list lacks, the window says so and how to fix it in Jellyfin (Refresh Metadata with Replace all metadata on the show): apps that load a show in one go would otherwise show those seasons as empty. It also says what the episodes you have show as their picture: stills, the show's poster, another poster, or none. Episodes in TV seasons with a poster (Jellyfin stores it, so every app shows it) are flagged, with the fix: Refresh Metadata with Replace all metadata and Replace existing images. A movie's own poster on its one episode is expected and isn't flagged. Read-only. |
-| A franchise's page | **Artwork** | Shown only once Jellyfin has a URL and an API key (Settings > Connect). Opens a page with the pictures Jellyfin shows for the franchise now: its shows, seasons, films and collections in every library Shokofin manages. Under each is the Shoko or TMDB entry its pictures come from, and the other items that take theirs from the same entry (a picture preferred in Shoko shows on all of them). It says which anime are merged into another's season, which aren't in Jellyfin, and warns when Shokofin's image settings ignore the preferred image set in Shoko. Made for Jellyfin 12 with Shokofin 6.1.1. **Press a picture** to choose another poster, backdrop or logo: one Shoko has, or your own (JPEG, PNG or WebP, up to 20 MB). Sonoko makes it the preferred image in Shoko, so Jellyfin keeps it through scans and refreshes, and sets it at once on everything with the same entry, in every library; the window lists what else changes first. Jellyfin keeps no backdrops for seasons unless told to, so none is offered there. **Show Episodes**, under a season, lists its episodes with the picture Jellyfin has for each, and marks those with none, a poster, or the same one as other episodes; press one to choose another. Jellyfin shows the season's or the show's poster for an episode with no picture, so those change when that poster does. **Fill Episode Pictures** gives them the picture Shoko has, or else TMDB's still if its token is set. **Fill Other Artwork** looks for the posters, backdrops, logos, thumbs and banners the franchise lacks, in Shoko and on the sites that are on, and fills only empty places; one Undo takes back what it brought in. **MediUX Sets** lists the sets MediUX has with posters or title cards for the franchise; open one to see each picture beside the one it would replace, tick what you want, and use it all at once. Title cards go on the episodes linked to the same TMDB episodes in Shoko. Pictures chosen one by one start unticked, and one Undo takes the whole set back. **Follow** a set to have its new or replaced pictures, and its cards for new episodes, added twice a day (System > Tasks > Follow Artwork Sets); it leaves alone what you chose or left unticked. A set that is part of a **boxset** offers the whole of it, for this franchise. **Thumbs, banners, clear art and discs** can be chosen too; Shokofin supplies none, so Sonoko keeps each one itself, for that item alone. Pictures can also come from **MediUX**, **TMDB**, **fanart.tv** and **TheTVDB**, each off until turned on in Settings > General > Artwork (MediUX needs no key; TMDB needs a Read Access Token and fanart.tv a personal key, both free; TheTVDB, for shows only and mostly useful for banners, needs a v4 key, and a subscriber PIN if the key is user-supported). Those sites count seasons TMDB's way, so the window says which TMDB season it took the anime for, by most of its episodes' links in Shoko, warns when fewer than 60% agree, and lets you pick another. Nothing is taken from them unless you choose it. **Only This One**, in the same window, gives an item a picture of its own instead: a show another poster than its first season, one film of a series another than the next, or a collection its own. Shoko can't hold those, so Sonoko keeps them, and the **Check Artwork** task puts them back when Jellyfin loses them: it looks every five minutes whether a library scan ended, and otherwise checks once an hour. A picture replaced twice within a day is left for a day and named in System > Status, as is a `poster.jpg` beside the videos that Jellyfin uses first. **Changes**, at the bottom, undoes the newest choice for each picture: Shoko and Jellyfin get back what they had. Needs a Shoko administrator's key (Settings > Shoko). |
-| An episode or entry | **Search** / the person icon | Automatic search, or interactive search to pick a release yourself. |
-| Calendar | **Search for Missing** | Searches for the missing episodes shown in the calendar's range that have already aired. |
-| Calendar | **RSS Sync** | Reads the indexers' newest releases now. |
-| Series page | **Search All Missing** | Works through every monitored missing episode in the library, one search at a time with the pause from Settings > Indexers > Options. Needs Anime Tosho with automatic search on, or an indexer with automatic search on. Press again to stop. |
-| Activity > Queue | **Import Selected**, the person icon | Hands finished downloads to Shoko now. A torrent waiting to finish seeding (Seed, then move) stops waiting and moves; a blocked hand-off is tried again; an unrecognized download is sent to Shoko again, which then gets another identify timeout. For anything else (still downloading, needing a folder, linked to other episodes, orphaned, not grabbed by Sonoko) the window says what is needed instead, and offers **Remove from queue** (or **Remove All**) for finished downloads it can't move on: they leave the queue, their files stay where they are, and the download client keeps the download. |
-| Activity > Queue | Remove, map, choose files | Remove a download (and optionally blocklist it), match an unknown download to episodes, or pick which files of a torrent to download. |
-| Activity > Missing Artwork | **Check Now**, **Fill ...** (the kind shown) | Lists, for every library Shokofin fills, the episodes without a picture of their own and the shows, seasons, movies and collections without a poster, backdrop, logo, thumb or banner, as the last check found them. The check runs daily (System > Tasks > Check Missing Artwork) and only reports, unless **Fill Episode Pictures Daily** is on in Settings > General > Artwork. Filling takes the picture Shoko has for an episode, or else TMDB's still, which it also stores in Shoko (this needs an administrator's key). It leaves pictures that are an episode's own. Where neither has one, choose or upload one on the Artwork page. Posters, backdrops, logos, thumbs and banners are filled from Shoko and every site that is on, in the language set in Settings > General > Artwork, where each kind can also be filled daily. |
-| Activity > Wrong Audio | **Keep**, **Move**, **Delete**, **Move All** | Keep a file off the list, move one or every file into the Wrong Audio Folder, or delete one through Shoko. |
-| Activity > Timings | | How long each recent episode took from its release until Shoko identified it, step by step, with the typical (median) time of each step: published, found and grabbed, downloaded, handed to Shoko, identified. Franchises that want English audio count from the dub's release, the others from the subbed one; without a known time, from the release's publication. Downloads from before 0.1.34 have fewer steps. The page also lists the settings that add a wait, in Sonoko and in Jellyfin. |
-| Activity > Duplicates | **Move**, **Delete**, **Move All** | Move one or every extra copy into the Duplicates Folder (Move All keeps the best copy of each episode and never the only copy), or delete one through Shoko. |
-| System > Backup | Back up, restore | Make a backup now, or restore one (Sonoko restarts). |
+Make a backup now, download one, or restore one. Sonoko restarts after a restore. Keep a copy outside Sonoko's folder, together
+with your `SONOKO_SECRET_KEY`.
