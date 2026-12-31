@@ -618,6 +618,9 @@ Shoko links them to.
   refuses anything but a `BoxSet`, whose folder holds only its own metadata.
 - **Locking:** collections are made locked, so no metadata site renames them. An update sends the lock back unchanged: a
   changed one would go to every show in the collection.
+- **Contents go in last:** on the real Jellyfin, a collection made with its items and then labelled came out empty. So it
+  is made empty, labelled, filled, and read back, and what is missing goes in again. The same after a rename.
+- **Asking as a user:** with an API key alone Jellyfin answers no single item, and says a collection is empty.
 - **Names:** Jellyfin keeps a collection in a folder named after it, so a second one of the same name would be the first. A
   taken name is reported, never reused.
 - **Reading:** lists of shows ask with `CollapseBoxSetItems=false`, or Jellyfin's grouping would answer the collection.
