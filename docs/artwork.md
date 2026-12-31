@@ -451,7 +451,7 @@ Not every combination is worth running. Cover each line at least once, and all t
 | Shoko announces every image change. With Shokofin’s **Metadata Events** on, a bulk fill could set off many Jellyfin refreshes. | Work in small batches, and suggest turning those events off during a bulk fill |
 | Overrides vanish between a regrouping and Sonoko’s next check | Accepted: the shared picture shows until the scan ends |
 | Shokofin changes how it picks images | The live tests in phase 0 catch it. Pin the tested version in the docs. |
-| MediUX objects to third-party use | It is one module and can be removed |
+| MediUX changes or limits its public API, which it calls pre-release | Reading it is open to any app today, with no key. It is one module, so it can be adapted or removed |
 
 **A cleaner fix for shared entries** would be for Shokofin to use a Shoko group’s preferred image for the show. That is a small change to suggest to the Shokofin project. If accepted, most overrides, and Sonoko’s existing group images, would start working on their own.
 
