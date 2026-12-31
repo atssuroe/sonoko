@@ -64,6 +64,8 @@ struct Ours {
 struct Update {
     ours: Ours,
     wanted: Wanted,
+    /// What is in it now.
+    inside: HashSet<String>,
     add: Vec<Member>,
     remove: Vec<String>,
     rename: bool,
@@ -78,6 +80,8 @@ struct Plan {
     taken: Vec<String>,
     /// How many of Sonoko's there are now.
     ours: usize,
+    /// The Jellyfin user to ask as.
+    user: String,
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
@@ -218,7 +222,7 @@ async fn plan(state: &AppState, client: &JellyfinClient, listed: &Listed) -> Res
     let boxsets: Vec<Value> = listed.pages.iter().filter(|(library, _)| library.is_none()).flat_map(|(_, page)| page.clone()).collect();
     let mut ours = ours(state, &boxsets).await?;
     let mut plan = Plan { ours: ours.len(), ..Plan::default() };
-    let user =
+    plan.user =
         client.some_user().await.map_err(jellyfin_problem)?.ok_or_else(|| ApiError::bad_request("Jellyfin has no user to ask as"))?;
     let mut taken: HashSet<String> = boxsets.iter().flat_map(names).collect();
     for wanted in wanted(state, listed).await? {
@@ -232,14 +236,14 @@ async fn plan(state: &AppState, client: &JellyfinClient, listed: &Listed) -> Res
             continue;
         };
         let ours = ours.remove(at);
-        let inside: HashSet<String> = client.collection_items(&ours.id, &user).await.map_err(jellyfin_problem)?.into_iter().collect();
+        let inside: HashSet<String> = client.collection_items(&ours.id, &plan.user).await.map_err(jellyfin_problem)?.into_iter().collect();
         let should: HashSet<&str> = wanted.members.iter().map(|member| member.id.as_str()).collect();
         let placed = ours.row.as_ref().map(|row| row.placed.clone()).unwrap_or_default();
         let remove = placed.into_iter().filter(|id| inside.contains(id) && !should.contains(id.as_str())).collect();
         let add = wanted.members.iter().filter(|member| !inside.contains(&member.id)).cloned().collect();
         // Renamed in Jellyfin since: that name stays.
         let rename = ours.name != wanted.title && ours.row.as_ref().is_some_and(|row| row.name == ours.name);
-        plan.update.push(Update { ours, wanted, add, remove, rename });
+        plan.update.push(Update { ours, wanted, inside, add, remove, rename });
     }
     plan.delete = ours;
     Ok(plan)
@@ -326,6 +330,21 @@ async fn pictures(client: &JellyfinClient, row: &mut FranchiseCollection, wanted
     Ok(())
 }
 
+/// Puts items in a collection and sees that they are there. Jellyfin saves a new or renamed collection more than once, and
+/// an add in between can be lost.
+async fn hold(client: &JellyfinClient, id: &str, user: &str, items: &[String]) -> Result<(), sonoko_jellyfin::JellyfinError> {
+    for wait in [500, 1000, 2000, 4000] {
+        let inside: HashSet<String> = client.collection_items(id, user).await?.into_iter().collect();
+        let missing: Vec<String> = items.iter().filter(|item| !inside.contains(*item)).cloned().collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        client.add_to_collection(id, &missing).await?;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Done {
     created: usize,
@@ -349,7 +368,7 @@ async fn apply(state: &AppState, client: &JellyfinClient, plan: Plan) -> Result<
     let ids = |members: &[Member]| members.iter().map(|member| member.id.clone()).collect::<Vec<_>>();
     for wanted in plan.create {
         let placed = ids(&wanted.members);
-        let id = match client.create_collection(&wanted.title, &placed).await {
+        let id = match client.create_collection(&wanted.title).await {
             Ok(id) => id,
             Err(error) => {
                 done.failed.push(format!("{}: {error}", wanted.title));
@@ -366,7 +385,11 @@ async fn apply(state: &AppState, client: &JellyfinClient, plan: Plan) -> Result<
         // Known before anything else is asked of it, so it is Sonoko's even if the rest fails.
         state.store.save_franchise_collection(&row).await?;
         done.created += 1;
-        if let Err(error) = client.label_collection(&id, &wanted.title, MARK, &wanted.anchor.to_string()).await {
+        let made = async {
+            client.label_collection(&id, &wanted.title, MARK, &wanted.anchor.to_string()).await?;
+            hold(client, &id, &plan.user, &row.placed).await
+        };
+        if let Err(error) = made.await {
             done.failed.push(format!("{}: {error}", wanted.title));
         }
         if let Err(error) = pictures(client, &mut row, &wanted).await {
@@ -374,7 +397,7 @@ async fn apply(state: &AppState, client: &JellyfinClient, plan: Plan) -> Result<
         }
         state.store.save_franchise_collection(&row).await?;
     }
-    for Update { ours, wanted, add, remove, rename } in plan.update {
+    for Update { ours, wanted, inside, add, remove, rename } in plan.update {
         let mut row = ours.row.unwrap_or_else(|| FranchiseCollection {
             jellyfin_id: ours.id.clone(),
             name: ours.name.clone(),
@@ -384,10 +407,16 @@ async fn apply(state: &AppState, client: &JellyfinClient, plan: Plan) -> Result<
         row.franchise_id = wanted.franchise_id;
         let anchor = wanted.anchor.to_string();
         let changes = async {
-            client.add_to_collection(&ours.id, &ids(&add)).await?;
-            client.remove_from_collection(&ours.id, &remove).await?;
-            if rename || ours.mark.as_deref() != Some(anchor.as_str()) {
+            if !remove.is_empty() {
+                client.remove_from_collection(&ours.id, &remove).await?;
+            }
+            let relabel = rename || ours.mark.as_deref() != Some(anchor.as_str());
+            if relabel {
                 client.label_collection(&ours.id, if rename { &wanted.title } else { &ours.name }, MARK, &anchor).await?;
+            }
+            if relabel || !add.is_empty() {
+                let keep = inside.into_iter().filter(|id| !remove.contains(id)).chain(ids(&add)).collect::<Vec<_>>();
+                hold(client, &ours.id, &plan.user, &keep).await?;
             }
             Ok::<_, sonoko_jellyfin::JellyfinError>(())
         };

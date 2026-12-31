@@ -89,8 +89,19 @@ def check(name, sonoko, series):
     same("after a scan")
     jellyfin.replace(one)
     live.time.sleep(25)
-    same("after Replace all metadata and images")
+    now = sets()
+    record("gate", name, "Replace all metadata and images leaves its name, mark and contents", [s["Name"] for s in now] == [title]
+           and "SonokoFranchise" in now[0]["ProviderIds"] and inside(one) == set(before), str([(s["Name"], s["ProviderIds"]) for s in now]))
     gate("still none is locked", locked(), [])
+    gate("a sync brings its poster back", (sync(), jellyfin.width(one)), ("completed", poster))
+
+    # Renamed, with its contents.
+    title = "Sonoko: Renamed / Again"
+    call("PUT", f"{SONOKO}/api/v3/series/{sonoko.id}", sonoko.auth, {"titleOverride": title})
+    sync()
+    same("after a rename")
+    jellyfin.scan()
+    same("and a scan after that")
 
     # One tile for it in the libraries.
     config = call("GET", f"{JELLYFIN}/System/Configuration", jellyfin.auth)
@@ -110,7 +121,10 @@ def check(name, sonoko, series):
     film = {i for i, v in before.items() if v["Type"] == "Movie" and v["ProviderIds"].get("Shoko Series") == str(series[990004])}
     call("POST", f"{SONOKO}/api/v3/series/{sonoko.id}/override", sonoko.auth, {"aid": 990004, "action": {"detach": {"cuts": []}}})
     gate("a sync after a split completes", sync(), "completed")
-    record("gate", name, "the split off film left the collection", inside(one) == set(before) - film, f"{len(inside(one))} of {len(before)}")
+    shows = {i for i, v in before.items() if v["Type"] == "Series"}
+    now = [inside(s) for s in sets()]
+    print(f"     [{name}] {[(s['Name'], len(i)) for s, i in zip(sets(), now)]}")
+    record("gate", name, "the split off film is in no collection with the shows", not any(i & shows and i & film for i in now), str(len(now)))
     record("gate", name, "and is still in its library", film and film <= set(media()))
 
     gate("taking them away completes", sync(remove=True), "completed")

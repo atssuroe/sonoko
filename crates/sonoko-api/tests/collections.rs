@@ -103,7 +103,7 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
             let name = &query["name"];
             let item = json!({ "Id": id, "Name": name, "Type": "BoxSet", "LockData": true, "Overview": "kept",
                                "Path": format!("/config/data/collections/{name} [boxset]"), "ProviderIds": {} });
-            world.sets.insert(id.clone(), BoxSet { item, inside: ids() });
+            world.sets.insert(id.clone(), BoxSet { item, inside: vec![] });
             ok(json!({ "Id": id }))
         }
         (verb, ["Collections", id, "Items"]) => {
@@ -125,6 +125,8 @@ async fn answer(State(world): State<Shared>, method: Method, uri: Uri, body: Byt
             let set = world.sets.get_mut(*id).expect("only collections are changed");
             assert_eq!((&sent["LockData"], &sent["Overview"]), (&json!(true), &json!("kept")), "the rest goes back as it was");
             set.item = sent;
+            // On the real one an update can lose what is in it.
+            set.inside.clear();
             done()
         }
         ("DELETE", ["Items", id]) => {

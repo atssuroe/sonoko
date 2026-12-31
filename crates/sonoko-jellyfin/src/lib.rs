@@ -306,16 +306,12 @@ impl JellyfinClient {
         Ok(items(&page).iter().filter_map(|item| field(item, "Id")?.as_str().map(str::to_string)).collect())
     }
 
-    /// `POST /Collections`: a new collection holding these items. It is locked, so no metadata site takes it for a
-    /// collection of its own and renames it.
-    pub async fn create_collection(&self, name: &str, ids: &[String]) -> Result<String, JellyfinError> {
-        // The rest is added after: the IDs go in the address.
-        let (first, rest) = ids.split_at(ids.len().min(IDS));
+    /// `POST /Collections`: a new, empty collection. It is locked, so no metadata site takes it for a collection of its own
+    /// and renames it.
+    pub async fn create_collection(&self, name: &str) -> Result<String, JellyfinError> {
         let name: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
-        let route = format!("Collections?name={name}&ids={}&isLocked=true", id_list(first)?);
-        let made = self.post(&route).await?;
+        let made = self.post(&format!("Collections?name={name}&isLocked=true")).await?;
         let id = field(&made, "Id").and_then(Value::as_str).ok_or_else(|| JellyfinError::Decode { route: "Collections".into() })?;
-        self.add_to_collection(id, rest).await?;
         Ok(id.to_string())
     }
 
