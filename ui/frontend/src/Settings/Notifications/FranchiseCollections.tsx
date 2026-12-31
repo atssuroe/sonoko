@@ -10,6 +10,7 @@ import {
 import Alert from 'Components/Alert';
 import FieldSet from 'Components/FieldSet';
 import FormInput from 'Components/Form/FormInput';
+import FormInputHelpText from 'Components/Form/FormInputHelpText';
 import FormLabel from 'Components/Form/FormLabel';
 import FormRow from 'Components/Form/FormRow';
 import Button from 'Components/Link/Button';
@@ -184,10 +185,12 @@ function FranchiseCollections() {
 
       <FormRow>
         <FormLabel>{translate('FranchiseCollectionsEnable')}</FormLabel>
+        <FormInputHelpText
+          text={translate('FranchiseCollectionsEnableHelpText')}
+        />
         <FormInput
           type={inputTypes.CHECK}
           name="enabled"
-          helpText={translate('FranchiseCollectionsEnableHelpText')}
           onChange={handleChange}
           {...settings.enabled}
         />
