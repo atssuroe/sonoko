@@ -154,7 +154,7 @@ impl JellyfinClient {
     /// `GET /Items` (shows only, every library): each show's `Id`, `Name` and `ProviderIds`.
     pub async fn shows(&self) -> Result<Vec<Value>, JellyfinError> {
         let page =
-            self.get("Items?Recursive=true&IncludeItemTypes=Series&Fields=ProviderIds&EnableImages=false&EnableUserData=false").await?;
+            self.get("Items?Recursive=true&IncludeItemTypes=Series&CollapseBoxSetItems=false&Fields=ProviderIds&EnableImages=false&EnableUserData=false").await?;
         Ok(items(&page))
     }
 
@@ -243,6 +243,8 @@ pub const IMAGE_KINDS: [&str; 7] = ["Primary", "Backdrop", "Logo", "Banner", "Th
 
 /// How many items one page of a library asks for.
 const PAGE: usize = 1000;
+/// How many item IDs go in one address.
+const IDS: usize = 50;
 
 impl JellyfinClient {
     /// `GET /Library/VirtualFolders`: the libraries.
@@ -293,7 +295,86 @@ impl JellyfinClient {
 
     /// `GET /Items`: every collection.
     pub async fn collections(&self) -> Result<Vec<Value>, JellyfinError> {
-        self.all("IncludeItemTypes=BoxSet&Fields=ProviderIds").await
+        self.all("IncludeItemTypes=BoxSet&Fields=ProviderIds,Path").await
+    }
+
+    /// `GET /Items?ParentId=`: the IDs of what is in a collection.
+    pub async fn collection_items(&self, collection_id: &str) -> Result<Vec<String>, JellyfinError> {
+        let route = format!("Items?ParentId={}&CollapseBoxSetItems=false&EnableImages=false&EnableUserData=false", safe_id(collection_id)?);
+        let page = self.get_within(&route, Duration::from_secs(60)).await?;
+        Ok(items(&page).iter().filter_map(|item| field(item, "Id")?.as_str().map(str::to_string)).collect())
+    }
+
+    /// `POST /Collections`: a new collection holding these items. It is locked, so no metadata site takes it for a
+    /// collection of its own and renames it.
+    pub async fn create_collection(&self, name: &str, ids: &[String]) -> Result<String, JellyfinError> {
+        // The rest is added after: the IDs go in the address.
+        let (first, rest) = ids.split_at(ids.len().min(IDS));
+        let name: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+        let route = format!("Collections?name={name}&ids={}&isLocked=true", id_list(first)?);
+        let made = self.post(&route).await?;
+        let id = field(&made, "Id").and_then(Value::as_str).ok_or_else(|| JellyfinError::Decode { route: "Collections".into() })?;
+        self.add_to_collection(id, rest).await?;
+        Ok(id.to_string())
+    }
+
+    /// `POST /Collections/{id}/Items`.
+    pub async fn add_to_collection(&self, collection_id: &str, ids: &[String]) -> Result<(), JellyfinError> {
+        for ids in ids.chunks(IDS) {
+            let route = format!("Collections/{}/Items?ids={}", safe_id(collection_id)?, id_list(ids)?);
+            self.change(reqwest::Method::POST, &route, None).await?;
+        }
+        Ok(())
+    }
+
+    /// `DELETE /Collections/{id}/Items`: takes items out of a collection. The items stay in their library.
+    pub async fn remove_from_collection(&self, collection_id: &str, ids: &[String]) -> Result<(), JellyfinError> {
+        for ids in ids.chunks(IDS) {
+            let route = format!("Collections/{}/Items?ids={}", safe_id(collection_id)?, id_list(ids)?);
+            self.change(reqwest::Method::DELETE, &route, None).await?;
+        }
+        Ok(())
+    }
+
+    /// `POST /Items/{id}`: names a collection and gives it a provider ID. All else is sent back as it was: Jellyfin takes
+    /// what is left out for emptied, and a changed lock would go to everything in the collection.
+    pub async fn label_collection(&self, collection_id: &str, name: &str, provider: &str, value: &str) -> Result<(), JellyfinError> {
+        let mut item = self.collection(collection_id).await?;
+        item["Name"] = Value::from(name);
+        if !item["ProviderIds"].is_object() {
+            item["ProviderIds"] = Value::Object(Default::default());
+        }
+        item["ProviderIds"][provider] = Value::from(value);
+        let route = format!("Items/{}", safe_id(collection_id)?);
+        self.change(reqwest::Method::POST, &route, Some((item.to_string(), "application/json"))).await
+    }
+
+    /// `DELETE /Items/{id}`, for a collection only: on anything else Jellyfin would delete the files.
+    pub async fn delete_collection(&self, collection_id: &str) -> Result<(), JellyfinError> {
+        self.collection(collection_id).await?;
+        self.change(reqwest::Method::DELETE, &format!("Items/{}", safe_id(collection_id)?), None).await
+    }
+
+    /// `GET /Items/{id}`, if it is a collection.
+    async fn collection(&self, id: &str) -> Result<Value, JellyfinError> {
+        let item = self.get(&format!("Items/{}", safe_id(id)?)).await?;
+        match field(&item, "Type").and_then(Value::as_str) {
+            Some("BoxSet") => Ok(item),
+            _ => Err(JellyfinError::BadId(id.chars().take(40).collect())),
+        }
+    }
+
+    /// `GET /System/Configuration`: whether libraries show a collection in place of the films, and of the shows, in it.
+    pub async fn groups_into_collections(&self) -> Result<(bool, bool), JellyfinError> {
+        let config = self.get("System/Configuration").await?;
+        let on = |name: &str| field(&config, name).and_then(Value::as_bool) == Some(true);
+        Ok((on("EnableGroupingMoviesIntoCollections"), on("EnableGroupingShowsIntoCollections")))
+    }
+
+    async fn post(&self, route: &str) -> Result<Value, JellyfinError> {
+        let response = self.send(reqwest::Method::POST, route, None).await?;
+        let text = response.text().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;
+        serde_json::from_str(&text).map_err(|_| JellyfinError::Decode { route: route.split('?').next().unwrap_or(route).into() })
     }
 
     /// `GET /Items`: every episode of a library, with its provider IDs and picture.
@@ -364,6 +445,10 @@ impl JellyfinClient {
     }
 
     async fn change(&self, method: reqwest::Method, route: &str, body: Option<(String, &str)>) -> Result<(), JellyfinError> {
+        self.send(method, route, body).await.map(|_| ())
+    }
+
+    async fn send(&self, method: reqwest::Method, route: &str, body: Option<(String, &str)>) -> Result<reqwest::Response, JellyfinError> {
         let url = self.base.join(route).map_err(|_| JellyfinError::Decode { route: route.into() })?;
         let mut request = self
             .http
@@ -374,14 +459,15 @@ impl JellyfinClient {
             Some((body, content_type)) => request.header("Content-Type", content_type).body(body),
             None => request.header("Content-Length", "0"),
         };
-        let status = request.send().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?.status();
+        let response = request.send().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;
+        let status = response.status();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             return Err(JellyfinError::Unauthorized(status.as_u16()));
         }
         if !status.is_success() {
             return Err(JellyfinError::Status { status: status.as_u16(), route: route.split('?').next().unwrap_or(route).into() });
         }
-        Ok(())
+        Ok(response)
     }
 
     /// `GET /Items/{id}/Images/{kind}`: an image, scaled down to a width. `None` when the item has none.
@@ -499,6 +585,10 @@ pub fn episode_image(episode: &Value) -> EpisodeImage {
 
 fn items(page: &Value) -> Vec<Value> {
     field(page, "Items").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn id_list(ids: &[String]) -> Result<String, JellyfinError> {
+    Ok(ids.iter().map(|id| safe_id(id)).collect::<Result<Vec<_>, _>>()?.join(","))
 }
 
 /// A Jellyfin item ID (hexadecimal, maybe with dashes), so it is safe in a path.

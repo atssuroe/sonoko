@@ -83,8 +83,9 @@ fn has(raw: &Value, slot: Slot) -> bool {
 
 /// Which franchise an item is of.
 pub(crate) struct Franchises {
-    anime: HashMap<i64, i64>,
-    of_anime: HashMap<i64, i64>,
+    /// Shoko series → anime.
+    pub(crate) anime: HashMap<i64, i64>,
+    pub(crate) of_anime: HashMap<i64, i64>,
     of_group: HashMap<i64, i64>,
 }
 

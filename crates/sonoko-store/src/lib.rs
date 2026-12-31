@@ -5,6 +5,7 @@
 
 mod artwork;
 mod cleanup;
+mod collections;
 mod feeds;
 mod grabs;
 mod group_meta;
@@ -33,6 +34,7 @@ use time::macros::format_description;
 
 pub use artwork::*;
 pub use cleanup::*;
+pub use collections::*;
 pub use feeds::*;
 pub use grabs::*;
 pub use group_meta::*;

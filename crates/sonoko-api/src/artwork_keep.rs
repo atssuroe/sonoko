@@ -44,7 +44,7 @@ pub(crate) async fn keys(state: &AppState, shoko: Option<&ShokoClient>, films: &
 }
 
 /// The tag of the picture an item shows in a slot.
-fn tag(raw: &Value, slot: Slot) -> Option<String> {
+pub(crate) fn tag(raw: &Value, slot: Slot) -> Option<String> {
     let found = match slot {
         Slot::Backdrop => field(raw, "BackdropImageTags").and_then(|tags| tags.get(0)),
         slot => field(raw, "ImageTags").and_then(|tags| field(tags, slot.kind())),

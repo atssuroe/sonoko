@@ -131,6 +131,8 @@ fn default_section(section: &str) -> Option<Value> {
             "url": "",
             "apiKey": "",
         })),
+        // Sonoko: a Jellyfin collection for each franchise (collections.rs).
+        "collections" => Some(json!({ "enabled": false })),
         // Sonoko: the sites artwork can be taken from, each off without its key (MediUX needs none).
         "artwork" => Some(json!({
             "tmdbToken": "",

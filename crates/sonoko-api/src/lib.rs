@@ -20,6 +20,7 @@ pub mod auth;
 mod calendar;
 mod catchup;
 mod cleanup;
+mod collections;
 pub mod events;
 mod feeds;
 mod files;
@@ -154,6 +155,8 @@ pub struct AppState {
     pub file_audio_cache: search::FileAudioCache,
     /// The Artwork pages as last read, and the lock choices are made under.
     pub artwork: artwork_change::ArtworkState,
+    /// When the franchise collections were last synced.
+    pub collections: collections::Checked,
     /// Decided releases from recent searches, for grabbing by guid.
     pub releases: grab::ReleaseCache,
     /// The queue's in-memory part: unknown client items, the poll lock.
@@ -196,6 +199,7 @@ impl AppState {
             audio_cache: search::AudioCache::default(),
             file_audio_cache: search::FileAudioCache::default(),
             artwork: artwork_change::ArtworkState::default(),
+            collections: collections::Checked::default(),
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),
@@ -353,6 +357,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/season", get(schedule::season))
         .route("/api/v3/shoko/groups/preview", get(groups::preview))
         .route("/api/v3/franchise/audit", get(audit::report))
+        .route("/api/v3/jellyfin/collections", get(collections::preview))
         .route("/api/v3/franchise/audit/restore", post(audit::restore))
         .route("/api/v3/franchise/audit/keep", put(audit::keep))
         .route("/api/v3/torrentfeed", get(feeds::list).post(feeds::add))

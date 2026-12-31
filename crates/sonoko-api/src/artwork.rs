@@ -310,6 +310,13 @@ pub(crate) struct Listed {
     pub(crate) pages: Vec<(Option<usize>, Vec<Value>)>,
 }
 
+impl Listed {
+    /// Shokofin's settings, if Jellyfin gave them.
+    pub(crate) fn shokofin(&self) -> Option<&Value> {
+        self.config.as_ref().ok()
+    }
+}
+
 pub(crate) async fn list(state: &AppState) -> Result<Listed, ApiError> {
     let client = crate::jellyfin::stored_client(state)
         .await

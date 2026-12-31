@@ -31,7 +31,8 @@ async fn scheduled_tasks_are_listed_and_editable() {
             "CheckArtwork",
             "CheckMissingArtwork",
             "FollowArtworkSets",
-            "FillArtwork"
+            "FillArtwork",
+            "SyncFranchiseCollections"
         ]
     );
     assert_eq!(tasks[3]["interval"], 15);
@@ -56,7 +57,8 @@ async fn scheduled_tasks_are_listed_and_editable() {
             "CheckArtwork",
             "CheckMissingArtwork",
             "FollowArtworkSets",
-            "FillArtwork"
+            "FillArtwork",
+            "SyncFranchiseCollections"
         ]
     );
     let edited = api(&state, "PUT", "/api/v3/system/task/3", Some(json!({ "interval": 720, "enabled": false }))).await;
