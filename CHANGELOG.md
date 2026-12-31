@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-30
+
 ### Added
 
 - **Franchise Collections** (Settings > Connect): a Jellyfin collection for each franchise with two or more shows or movies
