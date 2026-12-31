@@ -210,8 +210,8 @@ Now open a franchise and press **Search Monitored**, or press **Search All Missi
 
 Sonoko is young and changes quickly; the [changelog](CHANGELOG.md) lists every release. Automatic tests run it against real
 copies of Shoko Server 6.0.1, Jellyfin 12.4 with Shokofin 6.1.1, qBittorrent 4.6 and 5.3, SABnzbd 4.2 and 5.2, Prowlarr 3.1,
-Sonarr 4.0, Anime Tosho and MediUX. TMDB, fanart.tv and TheTVDB
-need keys, so the tests use made-up answers for those. Please report problems in
+Sonarr 4.0, Anime Tosho and MediUX. TMDB and fanart.tv
+need keys, so the tests use made-up answers for them, but both work in use. TheTVDB hasn't been tried with a real key. Please report problems in
 [Issues](https://github.com/atssuroe/sonoko/issues).
 
 ## License
@@ -220,5 +220,5 @@ GPL-3.0. Sonoko ports code and test data from Sonarr, which makes it a derivativ
 front end (copyright Mark McDowall, Keivan Beigi, Taloth Saldono and Sonarr contributors), changed for Sonoko;
 [`ui/UPSTREAM.md`](ui/UPSTREAM.md) records the upstream commit and what changed.
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata provided by TheTVDB; please consider
+This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata provided by [TheTVDB](https://thetvdb.com); please consider
 adding missing information or subscribing. Sonoko is not affiliated with Sonarr, Shoko, AniDB, Jellyfin or MediUX.

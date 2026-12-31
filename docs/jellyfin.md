@@ -64,7 +64,7 @@ Shoko's own pictures are always offered. Turn the others on in **Settings > Gene
 | **MediUX** | Posters, title cards and whole matching sets | Nothing: tick the box |
 | **TMDB** | Posters, backdrops, logos, episode stills | A free **Read Access Token** |
 | **fanart.tv** | Logos, banners, clear art, discs | A free **Personal Key** |
-| **TheTVDB** | Banners. Shows only | A v4 **API Key**, and a PIN if the key is user-supported |
+| **TheTVDB** | Banners. Shows only | A v4 **API Key**. A user-supported key also needs a paid subscription's PIN; a licensed one doesn't |
 
 Opening the picture window sends these sites the TMDB or TVDB ID of the show or film. Nothing is taken unless you choose it, or
 ask Sonoko to fill in what is missing.

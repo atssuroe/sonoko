@@ -390,7 +390,7 @@ Also covered: seasons, collections, and one film of a two-film series, in AniDB 
 
 The picture window offers pictures from Shoko, MediUX, TMDB and fanart.tv, and says which TMDB season it took the anime for. On December 29, 2026 a poster from the real MediUX went through Shoko to Jellyfin and stayed after a scan and after “Replace existing images”.
 
-**The gate is only partly passed.** It asks for all four sources, and TMDB and fanart.tv need keys the tests don’t have. Both were tested against made-up answers only.
+**All four sources work.** TMDB and fanart.tv need keys the tests don’t have, so the tests use made-up answers for them. Both were confirmed with real keys on December 31, 2026.
 
 | Finding | What Sonoko does |
 | --- | --- |
@@ -399,7 +399,7 @@ The picture window offers pictures from Shoko, MediUX, TMDB and fanart.tv, and s
 | Two anime linked to seasons 1 and 2 of one TMDB show were each matched to theirs, at 100% | Offers that season’s posters first |
 | Under 60% agreement the season is uncertain (tested with made-up links) | Warns, and lets you pick the season. Nothing is ever chosen by itself. |
 
-**Not done or tested:** real answers from TMDB and fanart.tv, MediUX backdrops and logos, collections, and picking a season on a real Shoko. TMDB’s terms ask for its logo beside the notice on System > Status, which still has to be added before a public release.
+**Not done or tested:** MediUX backdrops and logos, collections, and picking a season on a real Shoko. TMDB’s terms ask for its logo beside the notice on System > Status, which still has to be added before a public release.
 
 ### What episodes, thumbs and banners showed
 
@@ -417,7 +417,7 @@ Filling is the first of phase 5’s rules, for episodes alone: Shoko’s picture
 
 Filling with a real TMDB token was confirmed in use on December 29, 2026, and MediUX’s title cards by the live tests.
 
-**Not done or tested:** fanart.tv’s thumbs, banners, clear art and discs, and MediUX’s thumbs, were tested on made-up answers only. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
+**Not done or tested:** fanart.tv’s thumbs, banners, clear art and discs, and MediUX’s thumbs, were tested on made-up answers only at the time. A `-thumb.jpg` beside a video, which Jellyfin uses first in Strict and Lax mode, isn’t looked for. Filled pictures can’t be undone as one change; choose another on the episode instead.
 
 ### What phase 5 showed
 

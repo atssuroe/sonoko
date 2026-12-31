@@ -600,9 +600,9 @@ TMDB season an anime is (`match_season`, migration 0026) and setting it by hand,
 
 **Gate**: candidates from all four sources for one matched anime; an uncertain match is never used automatically.
 
-**Partly passed**: Shoko and MediUX on real software (the `artwork` workflow's `sources` job,
-`scripts/live_artwork_sources_check.py`). TMDB and fanart.tv need keys and were only tested on made-up answers; run
-Settings > General > Artwork > Test with real ones to finish it. See `docs/artwork.md`, "What phase 4 showed".
+**Passed**: Shoko and MediUX on real software (the `artwork` workflow's `sources` job,
+`scripts/live_artwork_sources_check.py`). TMDB and fanart.tv need keys and the tests use made-up answers for them; both were
+confirmed with real keys on December 31, 2026. See `docs/artwork.md`, "What phase 4 showed".
 
 **Added after it**: episodes' pictures, thumbs, banners, clear art and discs, and the check for missing artwork with its
 filling of episodes (`artwork_missing.rs`), which is phase 5's first rule. Checked on real software by the `episodes`
