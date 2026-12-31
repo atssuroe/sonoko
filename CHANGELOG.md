@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-30
+
 ### Added
 
 - **Franchise Audit** (Series > Franchise Audit): compares every franchise with AniDB's relations and lists the series and
