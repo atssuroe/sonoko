@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-31
+
 ### Added
 
 - **Move and keep seeding** (Settings > Download Clients > Torrents): qBittorrent moves a finished torrent into Shoko's folder
