@@ -27,6 +27,8 @@ pub struct QueueState {
     last_full_poll: Arc<Mutex<Option<Instant>>>,
     /// One poll at a time.
     pub(crate) running: Arc<tokio::sync::Mutex<()>>,
+    /// Whether a close follow is running (`follow_closely`).
+    close: Arc<std::sync::atomic::AtomicBool>,
     /// Grabs whose hand-off is running.
     handing_off: Arc<Mutex<HashSet<i64>>>,
 }
@@ -59,12 +61,16 @@ fn seconds_since(at: Option<&str>) -> i64 {
 /// Tells the browsers the queue changed: the queue page, episode rows' queue icons, the sidebar count, and
 /// episode statuses.
 pub async fn notify(state: &AppState) {
+    notify_queue(state).await;
+    state.hub.send("series", "sync", json!({}));
+}
+
+async fn notify_queue(state: &AppState) {
     state.hub.send("queue", "updated", json!({}));
     state.hub.send("queue/details", "updated", json!({}));
     if let Ok(status) = crate::activity::status_value(state).await {
         state.hub.send("queue/status", "updated", status);
     }
-    state.hub.send("series", "sync", json!({}));
 }
 
 /// Asks for a poll now (after a grab, or when a target was picked).
@@ -86,8 +92,56 @@ fn status_name(status: ItemStatus) -> &'static str {
     }
 }
 
+/// How often the clients are asked while a download is about to finish, or Shoko is reading a placed file.
+const CLOSE_POLL: Duration = Duration::from_secs(10);
+
+/// Whether a grab is worth following every few seconds: nearly downloaded and moving on, finished but not handed off,
+/// or just placed. A torrent waiting to seed, or stuck near its end, is left to the ordinary poll.
+fn close(grab: &GrabRow) -> bool {
+    let status = grab.client_status.as_deref().unwrap_or_default();
+    match grab.state.as_str() {
+        "grabbed" | "downloading" => match status {
+            "completed" => !grab.seeding,
+            "postProcessing" => true,
+            _ => {
+                let near = grab.progress >= 0.95 || grab.eta_seconds.is_some_and(|eta| (1..=180).contains(&eta));
+                near && seconds_since(grab.last_progress_at.as_deref()) <= 600
+            }
+        },
+        "placed" | "hashing" => seconds_since(grab.placed_at.as_deref()) <= 900,
+        _ => false,
+    }
+}
+
+/// Polls every few seconds while a grab is worth it, beside the ordinary poll. One such follow at a time.
+async fn follow_closely(state: &AppState) {
+    use std::sync::atomic::Ordering;
+    let worth = async |state: &AppState| state.store.active_grabs().await.is_ok_and(|grabs| grabs.iter().any(close));
+    if !worth(state).await || state.queue.close.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        while worth(&state).await {
+            tokio::time::sleep(CLOSE_POLL).await;
+            if let Err(error) = poll_once(&state, false, true).await {
+                tracing::debug!(?error, "a close poll failed; the ordinary poll goes on");
+                break;
+            }
+        }
+        state.queue.close.store(false, Ordering::SeqCst);
+    });
+}
+
 /// One poll of every client.
 pub async fn poll(state: &AppState, manual: bool) -> JobResult {
+    let outcome = poll_once(state, manual, false).await;
+    follow_closely(state).await;
+    outcome
+}
+
+/// `quiet`: tells the browsers about the queue only, not to read the series again.
+async fn poll_once(state: &AppState, manual: bool, quiet: bool) -> JobResult {
     let _one_at_a_time = state.queue.running.lock().await;
     let retry = |error: &dyn std::fmt::Display| JobError::Retry(error.to_string());
     let grabs = state.store.active_grabs().await.map_err(|error| retry(&error))?;
@@ -173,7 +227,11 @@ pub async fn poll(state: &AppState, manual: bool) -> JobResult {
     crate::handoff::recheck_imported_audio(state).await;
     crate::handoff::recheck_verified_other(state).await;
     crate::cleanup::refresh_health(state).await;
-    notify(state).await;
+    if quiet {
+        notify_queue(state).await;
+    } else {
+        notify(state).await;
+    }
     Ok(if notes.is_empty() {
         format!("{} download(s) followed", downloading.len())
     } else {
@@ -223,6 +281,7 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             fail_grab(state, grab, item.error.as_deref().unwrap_or("The download client reports a failure")).await?;
         }
         ItemStatus::Completed => {
+            state.store.set_grab_finished(grab.id).await?;
             if grab.client_status.as_deref() != Some("completed") {
                 state.events.publish(Event::DownloadCompleted { grab: GrabRef::from(grab), output_path: item.output_path.clone() });
             }
@@ -321,7 +380,8 @@ pub async fn fail_grab(state: &AppState, grab: &GrabRow, reason: &str) -> Result
 /// stops them), usenet at once. A usenet job's video files were moved to Shoko, so its folder holds only leftovers
 /// (samples, .nfo and .par2 files): SABnzbd deletes them with the job. Unrecognized usenet jobs go too, since their
 /// files are in Shoko's folder either way. Hardlinked torrents keep their data (it is the other name of Shoko's file),
-/// and moved torrents already left the client at the hand-off.
+/// and moved torrents already left the client at the hand-off. A torrent seeding Shoko's own file (Move and keep
+/// seeding) leaves its data too: it is the library's.
 async fn clean_up(state: &AppState, client_id: i64, client: &sonoko_clients::DownloadClient, items: &[ClientItem]) {
     let Ok(grabs) = state.store.finished_grabs_on_client(client_id).await else { return };
     for grab in grabs {

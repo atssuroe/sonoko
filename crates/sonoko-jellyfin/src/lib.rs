@@ -369,6 +369,12 @@ impl JellyfinClient {
         Ok((on("EnableGroupingMoviesIntoCollections"), on("EnableGroupingShowsIntoCollections")))
     }
 
+    /// `GET /System/Configuration`: how many seconds Jellyfin waits after a change in a library before it looks.
+    pub async fn library_monitor_delay(&self) -> Result<Option<i64>, JellyfinError> {
+        let config = self.get("System/Configuration").await?;
+        Ok(field(&config, "LibraryMonitorDelay").and_then(Value::as_i64))
+    }
+
     async fn post(&self, route: &str) -> Result<Value, JellyfinError> {
         let response = self.send(reqwest::Method::POST, route, None).await?;
         let text = response.text().await.map_err(|error| JellyfinError::Transport(error.without_url().to_string()))?;

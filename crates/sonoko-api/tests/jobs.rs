@@ -32,7 +32,8 @@ async fn scheduled_tasks_are_listed_and_editable() {
             "CheckMissingArtwork",
             "FollowArtworkSets",
             "FillArtwork",
-            "SyncFranchiseCollections"
+            "SyncFranchiseCollections",
+            "RefreshReleaseTimes"
         ]
     );
     assert_eq!(tasks[3]["interval"], 15);

@@ -8,10 +8,13 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use jiff::{SignedDuration, Timestamp};
 use sonoko_decision::decide::{Rejection, RejectionType, decide_all, sort_best};
+use sonoko_decision::language::AudioRule;
 use sonoko_jobs::{JobError, JobResult};
 use sonoko_prowlarr::SearchQuery;
 
+use crate::releases::Kept;
 use crate::search::{Loaded, Purpose};
 use crate::{ApiError, AppState};
 
@@ -21,28 +24,54 @@ pub struct RssState {
     last: Arc<Mutex<Option<Instant>>>,
 }
 
-/// How far back an entry's latest aired episode may be for the entry to count as airing.
+/// How long after an entry's latest release the entry still counts as airing.
 const AIRING_DAYS: i64 = 30;
+/// How long after its Japanese airing an episode with no known dub time may still be dubbed, for franchises that want
+/// English audio.
+const DUB_DAYS: i64 = 365;
+/// How long before its release an episode's releases are taken: AniDB's dates are Japan's, a day ahead of much of the
+/// world, and sites publish a little early.
+const EARLY_HOURS: i64 = 24;
 
-/// Monitored episodes of entries that are airing: an entry with an unaired regular episode, or one aired in the
-/// last 30 days. Episodes with a file stay in, for upgrades; the decision engine judges those.
-pub(crate) fn airing_wanted(loaded: &Loaded) -> HashSet<i64> {
-    let since = jiff::Timestamp::now()
-        .checked_sub(jiff::SignedDuration::from_hours(AIRING_DAYS * 24))
-        .map(|at| at.to_string()[..10].to_string())
-        .unwrap_or_default();
+/// Monitored episodes of entries that are airing. An episode's release is the one its franchise's audio rule names
+/// (`releases.rs`): the dub's time for English audio, else the subbed release's, else its AniDB date. An entry is
+/// airing with a regular episode still to come, or released in the last 30 days; one that wants English audio, also
+/// while an episode aired in Japan within a year has no known dub time, since its dub may come any day. Episodes with
+/// a file stay in, for upgrades; the decision engine judges those.
+fn airing_wanted(loaded: &Loaded, kept: &Kept, now: Timestamp) -> HashSet<i64> {
+    let day = |hours: i64| (now + SignedDuration::from_hours(hours)).to_string()[..10].to_string();
+    let (recent, dubbable, soon) = (day(-AIRING_DAYS * 24), day(-DUB_DAYS * 24), day(EARLY_HOURS));
+    let rule = |franchise: i64| loaded.context.rules.get(&franchise).map_or(AudioRule::Any, |rules| rules.audio);
+    let since = now - SignedDuration::from_hours(AIRING_DAYS * 24);
+    let aired_since = |episode: &sonoko_store::CatalogEpisode, date: &str| episode.air_date.as_deref().is_some_and(|at| at >= date);
     let airing: BTreeSet<(i64, i64)> = loaded
         .episodes
         .values()
         .filter(|episode| episode.ep_type == 1)
-        .filter(|episode| episode.status == "unaired" || episode.air_date.as_deref().is_some_and(|date| date >= since.as_str()))
+        .filter(|episode| {
+            let rule = rule(episode.franchise_id);
+            let release = kept.at(rule, episode.eid);
+            episode.status == "unaired"
+                || release.is_some_and(|at| at >= since)
+                || aired_since(episode, &recent)
+                || (rule == AudioRule::English && release.is_none() && episode.status == "missing" && aired_since(episode, &dubbable))
+        })
         .map(|episode| (episode.franchise_id, episode.aid))
         .collect();
+    let out = |episode: &sonoko_store::CatalogEpisode| match episode.status.as_str() {
+        "missing" | "have" => true,
+        // Not a date's place to refuse a release that is there: AniDB's day may not have come in UTC yet.
+        "unaired" => {
+            kept.at(rule(episode.franchise_id), episode.eid).is_some_and(|at| at <= now + SignedDuration::from_hours(EARLY_HOURS))
+                || episode.air_date.as_deref().is_some_and(|at| at.len() == 10 && at <= soon.as_str())
+        }
+        _ => false,
+    };
     loaded
         .episodes
         .values()
         .filter(|episode| airing.contains(&(episode.franchise_id, episode.aid)))
-        .filter(|episode| episode.monitored && episode.ep_type <= 2 && matches!(episode.status.as_str(), "missing" | "have"))
+        .filter(|episode| episode.monitored && episode.ep_type <= 2 && out(episode))
         .filter(|episode| loaded.franchises.get(&episode.franchise_id).is_some_and(|franchise| franchise.monitored))
         .map(|episode| episode.eid)
         .collect()
@@ -89,7 +118,8 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
         return Err(JobError::Retry(unread.join("; ")));
     }
     let mut loaded = crate::search::load(state, true).await.map_err(fail)?;
-    let wanted = airing_wanted(&loaded);
+    let kept = Kept::load(state).await.map_err(fail)?;
+    let wanted = airing_wanted(&loaded, &kept, Timestamp::now());
     let found = releases.len();
     let mut decisions = decide_all(&loaded.context, releases);
     for decision in &mut decisions {

@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Move and keep seeding** (Settings > Download Clients > Torrents): qBittorrent moves a finished torrent into Shoko's folder
+  itself and goes on seeding it there. Shoko gets the file at once, there is one copy, and the folders can be on different
+  drives. Needs qBittorrent 5.0 or later that can write to Shoko's folder; Sonoko checks that when you choose it.
+- **Timings** (Activity > Timings): how long recent episodes took from release to being identified by Shoko, step by step,
+  and which settings make them wait.
+
+### Changed
+
+- RSS sync goes by the release each franchise's audio rule names. For English audio that is the dub, so an anime that ended
+  in Japan is still followed while its dub comes out. Before, its releases were refused 30 days after the last Japanese
+  episode.
+- A download about to finish, or just handed to Shoko, is checked every 10 seconds instead of every minute.
+
+### Fixed
+
+- RSS sync refused a new episode's release until AniDB's date for it, which is Japan's, had also begun in UTC. That could
+  take about nine hours, or longer when nothing else made Sonoko look at its episodes again.
+
 ## [0.1.33] - 2026-12-30
 
 ### Added

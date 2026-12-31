@@ -91,6 +91,13 @@ pub(crate) async fn seed_limits(state: &AppState, indexer_id: i64, client: &Down
     (ratio, time)
 }
 
+/// When a release was published, from its age. Indexers with no date report an age of 0 or less.
+fn published_at(age_minutes: f64) -> Option<String> {
+    #[allow(clippy::cast_possible_truncation)]
+    let seconds = (age_minutes * 60.0) as i64;
+    (seconds > 0).then(|| sonoko_store::format_time(time::OffsetDateTime::now_utc() - time::Duration::seconds(seconds)))
+}
+
 /// SABnzbd's priority (bible): recently aired → high, upgrade → low, else normal.
 async fn priority(state: &AppState, eids: &[i64]) -> i64 {
     let Ok(episodes) = state.store.catalog_episodes().await else { return 0 };
@@ -100,7 +107,19 @@ async fn priority(state: &AppState, eids: &[i64]) -> i64 {
     }
     let fortnight_ago =
         jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(14 * 24)).map(|at| at.to_string()).unwrap_or_default();
-    if mine.iter().any(|episode| episode.air_date.as_deref().is_some_and(|date| date >= &fortnight_ago[..10])) { 1 } else { 0 }
+    // Recent by the release the franchise's audio rule names: a new dub of an old episode is recent too.
+    let dubbed = match mine.first() {
+        Some(episode) => {
+            crate::search::audio_rule(state, episode.franchise_id).await.is_ok_and(|rule| crate::releases::kind_of(rule) == "dub")
+        }
+        None => false,
+    };
+    let dubs = if dubbed { state.store.release_times("dub").await.unwrap_or_default() } else { HashMap::new() };
+    let recent = mine.iter().any(|episode| {
+        episode.air_date.as_deref().is_some_and(|date| date >= &fortnight_ago[..10])
+            || dubs.get(&episode.eid).is_some_and(|at| at.as_str() >= fortnight_ago.as_str())
+    });
+    i64::from(recent)
 }
 
 /// Grabs a decided release: fetches it, adds it to a client, records the grab and history, and marks its episodes
@@ -181,6 +200,7 @@ pub async fn grab(
         crc32: parsed.and_then(|parsed| parsed.crc32.clone()),
         version: i64::from(decision.quality.revision.version),
         trigger: trigger.into(),
+        published_at: published_at(release.age_minutes),
         ..GrabRow::default()
     };
     let id = state.store.insert_grab(&row).await?;

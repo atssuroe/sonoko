@@ -5,6 +5,7 @@ import Duplicates from 'Activity/Duplicates/Duplicates';
 import History from 'Activity/History/History';
 import MissingArtwork from 'Activity/MissingArtwork/MissingArtwork';
 import Queue from 'Activity/Queue/Queue';
+import Timings from 'Activity/Timings/Timings';
 import WrongAudio from 'Activity/WrongAudio/WrongAudio';
 import AddNewSeries from 'AddSeries/AddNewSeries/AddNewSeries';
 import CalendarPage from 'Calendar/CalendarPage';
@@ -85,6 +86,7 @@ export function appRouteElements() {
       <Route path="/activity/duplicates" element={<Duplicates />} />
 
       <Route path="/activity/wrongaudio" element={<WrongAudio />} />
+      <Route path="/activity/timings" element={<Timings />} />
 
       <Route path="/activity/artwork" element={<MissingArtwork />} />
 

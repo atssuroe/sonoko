@@ -1,0 +1,13 @@
+.waits {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.release {
+  color: var(--inkMuted);
+  overflow-wrap: anywhere;
+}
+
+.warning {
+  margin-bottom: 10px;
+}

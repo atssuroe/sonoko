@@ -790,7 +790,7 @@ async fn check_path_map(state: &AppState, map: &PathMapRow) -> Result<String, St
     }
 }
 
-fn rand_suffix() -> String {
+pub(crate) fn rand_suffix() -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.subsec_nanos()).unwrap_or(0);
     format!("{}-{nanos}", std::process::id())
 }
@@ -899,6 +899,44 @@ pub async fn delete_path_map(State(state): State<AppState>, Path(id): Path<i64>)
 
 // ── The health job ──────────────────────────────────────────────────────────
 
+/// What stops Move and keep seeding: no qBittorrent, or one that does not see Shoko's drop folder.
+pub(crate) async fn seed_in_place_problems(state: &AppState) -> Result<Vec<String>, ApiError> {
+    let maps = state.store.path_maps().await?;
+    let folders = state.store.folders().await?;
+    let clients: Vec<_> =
+        state.store.download_clients().await?.into_iter().filter(|row| row.enable && row.implementation == "QBittorrent").collect();
+    if clients.is_empty() {
+        return Ok(vec!["Move and keep seeding needs an enabled qBittorrent".into()]);
+    }
+    let Some(folder) = folders.iter().filter(|folder| folder.drop_source).min_by_key(|folder| folder.id) else {
+        return Ok(vec!["Shoko has no drop source folder to move torrents into".into()]);
+    };
+    let root = crate::handoff::to_local(&maps, "shoko", None, &folder.path);
+    let mut problems = Vec::new();
+    for row in clients {
+        let seen = match crate::grab::client_for(state, &row).await {
+            Ok(client) => crate::handoff::client_sees(&client, &maps, row.id, &root).await,
+            Err(error) => Err(error.message()),
+        };
+        if let Err(problem) = seen {
+            problems.push(format!("{}: {problem}", row.name));
+        }
+    }
+    Ok(problems)
+}
+
+/// Whether Shoko renames or moves files on import, which breaks a torrent seeding them. Kept as a warning, since the
+/// download itself still reaches the library.
+async fn renaming_warning(state: &AppState) -> Option<String> {
+    let what = match state.shoko.client()?.relocates_on_import().await.ok()? {
+        (true, true) => "renames and moves",
+        (true, false) => "renames",
+        (false, true) => "moves",
+        (false, false) => return None,
+    };
+    Some(format!("Shoko {what} files on import, so torrents set to Move and keep seeding stop seeding once Shoko knows them"))
+}
+
 /// The `CheckHealth` job: every service checked for System > Status (enabled clients reachable with their category,
 /// Jellyfin and Shokofin among them), and every path map resolving (bible, "Observability").
 pub async fn check_health(state: &AppState) -> JobResult {
@@ -924,6 +962,12 @@ pub async fn check_health(state: &AppState) -> JobResult {
                 format!("The path map {} → {}: {problem}", map.remote_prefix, map.local_prefix),
             ));
         }
+    }
+    let handoff = crate::handoff::settings(state).await.map_err(|error| JobError::Retry(error.message()))?;
+    if handoff.seed_in_place {
+        let problems = seed_in_place_problems(state).await.map_err(|error| JobError::Retry(error.message()))?;
+        map_checks.extend(problems.into_iter().map(|problem| finding("PathMapCheck", HealthLevel::Error, problem)));
+        map_checks.extend(renaming_warning(state).await.map(|warning| finding("ShokoRenameCheck", HealthLevel::Warning, warning)));
     }
     state.health.set("pathmaps", map_checks);
     Ok(format!("Checked {} services and the path maps", services.len()))

@@ -74,7 +74,8 @@ fn default_section(section: &str) -> Option<Value> {
             "removeReplacedFiles": false,
             "stallTimeout": 360,
             "redownloadFailed": true,
-            // Sonoko: how torrents reach Shoko. "hardlink" keeps them seeding; "move" takes them out of the client.
+            // Sonoko: how torrents reach Shoko. "hardlink" keeps them seeding; "move" takes them out of the client;
+            // "seedThenMove" waits for their seeding limits; "moveAndSeed" has the client move them and seed on.
             "torrentTransfer": "hardlink",
             // Sonoko: where files leave the library for checking (paths in Sonoko's container), and whether the
             // Check Library Files task moves them there by itself.
@@ -227,6 +228,14 @@ pub async fn put_section(
     let Some(Value::Object(defaults)) = default_section(&section) else { return Err(ApiError::not_found()) };
     let Value::Object(body) = body else { return Err(ApiError::bad_request("expected an object")) };
     let mut current = stored_section(&state, &section).await?;
+    // Move and keep seeding is checked when chosen: the client has to see Shoko's folder.
+    if section == "handoff"
+        && body.get("torrentTransfer").and_then(Value::as_str) == Some(crate::handoff::SEED_IN_PLACE)
+        && current.get("torrentTransfer").and_then(Value::as_str) != Some(crate::handoff::SEED_IN_PLACE)
+        && let Some(problem) = crate::integrations::seed_in_place_problems(&state).await?.into_iter().next()
+    {
+        return Err(crate::integrations::validation_failure("torrentTransfer", problem));
+    }
     for (key, value) in body {
         if let Some(default) = defaults.get(&key) {
             let same_kind = std::mem::discriminant(default) == std::mem::discriminant(&value);

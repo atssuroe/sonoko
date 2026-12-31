@@ -236,6 +236,7 @@ pub async fn keep(State(state): State<AppState>, UrlPath(file): UrlPath<i64>, Js
 pub async fn delete(State(state): State<AppState>, UrlPath(id): UrlPath<i64>) -> Result<Json<Value>, ApiError> {
     let shoko = state.shoko.client().ok_or_else(|| ApiError::bad_request("Shoko is not connected"))?;
     let location = state.store.library_location(id).await?.ok_or_else(ApiError::not_found)?;
+    crate::handoff::stop_seeding(&state, location.shoko_file_id).await;
     shoko.delete_file_location(id).await.map_err(|error| ApiError::bad_request(format!("Shoko did not delete it: {error}")))?;
     state.store.forget_location(location.shoko_file_id, id).await?;
     let franchise =
@@ -315,6 +316,7 @@ pub async fn move_location(state: &AppState, location_id: i64, reason: Reason) -
     };
     let name = source.file_name().map(|name| name.to_os_string()).ok_or("the file has no name")?;
     let directory = folder.join(crate::handoff::safe_name(&title));
+    crate::handoff::stop_seeding(state, location.shoko_file_id).await;
     let target = tokio::task::spawn_blocking(move || move_file(&source, &directory, &name)).await.map_err(|error| error.to_string())??;
     if let Err(error) = shoko.forget_file_location(location_id).await {
         return Err(format!("Moved it to {}, but Shoko did not forget the location: {error}", target.display()));

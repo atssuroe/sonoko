@@ -725,6 +725,9 @@ pub(crate) async fn duplicate_groups(state: &AppState) -> Result<Vec<Value>, Api
 pub async fn delete_location(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<Value>, ApiError> {
     let shoko = state.shoko.client().ok_or_else(|| ApiError::bad_request("Shoko is not connected"))?;
     let location = state.store.library_location(id).await?;
+    if let Some(location) = &location {
+        crate::handoff::stop_seeding(&state, location.shoko_file_id).await;
+    }
     shoko.delete_file_location(id).await.map_err(|error| ApiError::bad_request(format!("Shoko did not delete it: {error}")))?;
     if let Some(location) = &location {
         // Gone from the list at once, before Shoko's event says so.

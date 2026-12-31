@@ -36,6 +36,13 @@ const torrentTransferOptions: EnhancedSelectInputValue<string>[] = [
       return translate('TorrentTransferHardlink');
     },
   },
+  // Sonoko: qBittorrent moves the files itself and seeds them from Shoko's folder.
+  {
+    key: 'moveAndSeed',
+    get value() {
+      return translate('TorrentTransferMoveAndSeed');
+    },
+  },
   {
     key: 'move',
     get value() {
@@ -60,6 +67,7 @@ function HandoffOptions() {
     settings,
     hasPendingChanges,
     isSaving,
+    saveError,
     saveSettings,
     updateSetting,
   } = useManageSettings<HandoffSettingsModel>('/settings/handoff');
@@ -71,6 +79,13 @@ function HandoffOptions() {
     },
     [updateSetting]
   );
+
+  // Beside Save as well: the field the server names may be far above it.
+  const problems = Array.isArray(saveError?.statusBody)
+    ? (saveError.statusBody as { errorMessage?: string }[])
+        .map(({ errorMessage }) => errorMessage)
+        .filter((message) => !!message)
+    : [];
 
   const handleSavePress = useCallback(() => saveSettings(), [saveSettings]);
 
@@ -216,6 +231,12 @@ function HandoffOptions() {
           >
             {translate('Save')}
           </SpinnerButton>
+
+          {problems.map((problem) => (
+            <Alert key={problem} kind={kinds.DANGER}>
+              {problem}
+            </Alert>
+          ))}
         </Form>
       ) : null}
     </FieldSet>

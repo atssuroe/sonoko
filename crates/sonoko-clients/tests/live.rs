@@ -187,11 +187,35 @@ async fn live_qbittorrent() {
     assert!(matches!(waiting.status, ItemStatus::Downloading | ItemStatus::Queued | ItemStatus::Warning), "{waiting:?}");
     assert!(client.files(magnet_hash).await.unwrap().is_empty(), "no metadata yet");
 
+    // Moving it (Move and keep seeding): the files are in the new folder, made for it, and it goes on seeding there.
+    let library = save.with_file_name(format!("library-{}", std::process::id())).join("12 Live Show");
+    client.move_to(&hash, library.to_str().unwrap()).await.unwrap();
+    let moved = until("the move", async || {
+        client.list().await.unwrap().into_iter().find(|item| {
+            item.id == hash && item.status == ItemStatus::Completed && {
+                item.output_path.as_deref().map(std::path::Path::new) == Some(library.join(&name).as_path())
+            }
+        })
+    })
+    .await;
+    assert!(moved.seeding, "{moved:?}");
+    assert!(library.join(&name).join("Live.Show.S01E01.mkv").is_file());
+    assert!(!save.join(&name).join("Live.Show.S01E01.mkv").exists(), "moved, not copied");
+    // A folder's names, from 5.0 on.
+    match client.folder(library.to_str().unwrap()).await {
+        Ok(names) => {
+            assert_eq!(names, [name.as_str()]);
+            assert!(matches!(client.folder("/no/such/folder").await, Err(ClientError::Rejected(_))));
+        }
+        Err(ClientError::Unsupported(why)) => eprintln!("no folder listing: {why}"),
+        Err(error) => panic!("{error}"),
+    }
+
     // Removing, with the data.
     client.remove(magnet_hash, true).await.unwrap();
     client.remove(&hash, true).await.unwrap();
     until("the torrents to go", async || client.list().await.unwrap().is_empty().then_some(())).await;
-    until("the data to go", async || (!save.join(&name).exists()).then_some(())).await;
+    until("the data to go", async || (!library.join(&name).exists()).then_some(())).await;
 }
 
 // ── SABnzbd ─────────────────────────────────────────────────────────────────

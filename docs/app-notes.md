@@ -256,7 +256,7 @@ duplicate, late or reordered events are harmless.
   request. RSS-enabled indexers are the ones with "RSS" ticked in Settings → Indexers; the feature switch is
   `enableRss` in the `indexer` settings section, separate from those per-indexer switches. Both are named
   `enableRss`, so a page script that clicks by field name must say which one it means.
-- **"Airing"** for RSS sync: an entry with an unaired regular episode, or one aired in the last 30 days.
+- **"Airing"** for RSS sync goes by the release its franchise's audio rule names; see "Release times".
 - **Re-search on delete** is recorded where it is certain: in the episode status refresh, the moment an episode stops
   being covered by Shoko's files. It does not fire when Sonoko itself deletes a replaced or duplicate file, because the
   episode still has a file then.
@@ -551,6 +551,47 @@ queue (`queue::waits_to_move`) holds a finished torrent while qBittorrent report
 (`stoppedUP`/`pausedUP`), the hand-off moves its files, then removes it from the client with what is left of its
 data, as Move does. The queue shows it as "Seeding" meanwhile. Hardlink and Move are unchanged and apply to feed torrents as to any
 other.
+
+## Release times
+
+`sonoko-api/src/releases.rs` answers when an episode is out for the audience its franchise's audio rule names: the
+English dub (AnimeSchedule.net's dub timetable) for English audio, else the subbed release (Shoko's airing calendar or
+AnimeSchedule.net). The calendar reads times for its range. The task `RefreshReleaseTimes` keeps those from a week back
+(35 days on its first run after a start) to two weeks ahead in `episode_release`, one row per episode and kind. When a
+timetable was read in full, rows in that window it no longer has are dropped. Every run (15 min) also refreshes
+episode statuses: nothing else turns `unaired` into `missing` when a day simply passes.
+
+RSS sync (`airing_wanted`) uses them so:
+
+- An entry is airing with an unaired regular episode, or one released (by its rule) or aired in the last 30 days. For
+  English audio, also with a missing episode aired in Japan within a year whose dub time is unknown.
+- An `unaired` episode is wanted when its release time or AniDB date is at most 24 hours ahead. AniDB dates episodes by
+  Japan's calendar, so a late-night broadcast is still "tomorrow" in UTC. Further ahead stays refused: such a release is
+  more likely another season's episode of that number.
+
+## Move and keep seeding
+
+`torrentTransfer: moveAndSeed`. The hand-off asks qBittorrent to move the finished torrent (`torrents/setLocation`) to
+the folder it would have placed the files in, waits up to 15 s, and records the files where they arrive
+(`grab.seeds_in_place`). A longer move shows as post-processing, and a later poll finishes the hand-off. Before every
+move, `client_sees` makes a folder in Shoko's drop folder and looks for it in qBittorrent's own listing
+(`app/getDirectoryContent`, WebUI API 2.11): without that, a missing path map would have qBittorrent move files to a
+path inside its own container. The same check runs when the setting is chosen and with the health checks, which also warn
+when Shoko renames or moves files on import (`GET /api/v3/Settings`, `Plugins.Renamer`).
+
+The torrent holds the library's only copy, so `handoff::stop_seeding` takes it out of the client, keeping the data,
+before Sonoko deletes or moves such a file. A file deleted in Shoko itself leaves qBittorrent reporting missing files.
+
+## Close polling
+
+The clients are polled every 60 s. While a download is within 3 minutes of its end (or past 95%) and moving, is
+finished and not handed off, or was placed less than 15 minutes ago, `queue::follow_closely` polls every 10 s in between,
+outside the job list. These polls tell the browsers about the queue only.
+
+## Timings
+
+`GET /timings` works out each step from the grab's own times: `published_at` (from the release's age when grabbed) and
+`finished_at` are kept from 0.1.34 on. `GET /timings/waits` lists the settings that add a wait.
 
 ## Shoko group sync
 

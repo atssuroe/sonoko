@@ -30,4 +30,5 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `image-upload.json` | `POST /api/v3/Image/Management/Upload` |
 | `plugin-status.json` | `GET /api/plugin/sonoko/v1/status` (companion plugin, camelCase) |
 | `plugin-fetch.json` | `POST /api/plugin/sonoko/v1/fetch?aid=9005` (202) |
+| `settings.json` | `GET /api/v3/Settings`: only the rename and move part (`Plugins.Renamer`) Sonoko reads; shape from `Settings/RelocationSettings.cs` |
 | `signalr-*.json` | Aggregate hub messages: `{target, arguments}` as the client receives them |

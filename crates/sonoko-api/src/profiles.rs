@@ -540,6 +540,16 @@ pub(crate) async fn delay_profiles(state: &AppState) -> Result<Vec<DelayProfile>
     Ok(all)
 }
 
+/// The longest wait, in minutes, any delay profile puts on a protocol it uses.
+pub(crate) async fn longest_delay(state: &AppState) -> Result<i64, ApiError> {
+    let delays = delay_profiles(state).await?.into_iter().map(|profile| {
+        let usenet = if profile.enable_usenet { profile.usenet_delay } else { 0 };
+        let torrent = if profile.enable_torrent { profile.torrent_delay } else { 0 };
+        usenet.max(torrent)
+    });
+    Ok(delays.max().unwrap_or(0))
+}
+
 async fn save_delay_profiles(state: &AppState, profiles: &[DelayProfile]) -> Result<(), ApiError> {
     for profile in profiles {
         state

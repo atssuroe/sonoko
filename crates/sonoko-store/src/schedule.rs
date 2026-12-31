@@ -28,6 +28,41 @@ impl Store {
         Ok(rows.iter().map(|row| (row.get(0), (row.get(1), row.get(2)))).collect())
     }
 
+    /// Every kept release time of a kind (`dub` or `sub`), by episode.
+    pub async fn release_times(&self, kind: &str) -> Result<HashMap<i64, String>> {
+        let rows = sqlx::query("SELECT eid, released_at FROM episode_release WHERE kind = ?").bind(kind).fetch_all(self.pool()).await?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
+    /// Keeps release times of a kind: `(episode, time, source)`. With `window` (the times a complete timetable
+    /// covered), episodes kept in it that the timetable no longer has there are dropped: they were put off.
+    pub async fn keep_release_times(&self, kind: &str, times: &[(i64, String, &str)], window: Option<(&str, &str)>) -> Result<()> {
+        let mut tx = self.begin().await?;
+        if let Some((from, to)) = window {
+            sqlx::query("DELETE FROM episode_release WHERE kind = ? AND released_at >= ? AND released_at <= ?")
+                .bind(kind)
+                .bind(from)
+                .bind(to)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for (eid, at, source) in times {
+            sqlx::query(
+                "INSERT INTO episode_release (eid, kind, released_at, source, updated_at) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (eid, kind) DO UPDATE SET released_at = excluded.released_at, source = excluded.source, updated_at = excluded.updated_at",
+            )
+            .bind(eid)
+            .bind(kind)
+            .bind(at)
+            .bind(source)
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The Shoko group each franchise was last synced to.
     pub async fn shoko_group_links(&self) -> Result<HashMap<i64, i64>> {
         let rows = sqlx::query("SELECT franchise_id, shoko_group_id FROM shoko_group_link").fetch_all(self.pool()).await?;

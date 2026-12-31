@@ -58,13 +58,19 @@ pub struct GrabRow {
     pub audio_check: Option<String>,
     /// The audio tracks' languages Shoko reported.
     pub audio_tracks: Vec<String>,
+    /// When its indexer says the release was published.
+    pub published_at: Option<String>,
+    /// When the client was first seen to have finished it.
+    pub finished_at: Option<String>,
+    /// Moved into Shoko's folder by its client, which seeds it from there (Move and keep seeding).
+    pub seeds_in_place: bool,
 }
 
 const COLUMNS: &str = "id, franchise_id, eids_json, release_title, protocol, prowlarr_indexer_id, indexer, guid, info_hash, size,
     client_id, client_item_id, state, target_folder_id, placed_paths_json, shoko_file_ids_json, failure_reason, grabbed_at,
     completed_at, placed_at, verified_at, quality_id, custom_format_score, release_group, crc32, version, grab_trigger,
     client_status, progress, size_left, eta_seconds, output_path, seeding, last_progress_at, hashed_at, client_removed, files_chosen,
-    audio_check, audio_tracks_json, placed_sizes_json";
+    audio_check, audio_tracks_json, placed_sizes_json, published_at, finished_at, seeds_in_place";
 
 fn json_list<T: serde::de::DeserializeOwned>(text: Option<String>) -> Vec<T> {
     text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
@@ -112,6 +118,9 @@ fn grab_row(row: &SqliteRow) -> GrabRow {
         audio_check: row.get(37),
         audio_tracks: json_list(row.get(38)),
         placed_sizes: json_list(row.get(39)),
+        published_at: row.get(40),
+        finished_at: row.get(41),
+        seeds_in_place: row.get(42),
     }
 }
 
@@ -154,8 +163,8 @@ impl Store {
         let id = sqlx::query_scalar(
             "INSERT INTO grab (franchise_id, eids_json, release_title, protocol, prowlarr_indexer_id, indexer, guid, info_hash, size,
                                client_id, client_item_id, state, quality_id, custom_format_score, release_group, crc32, version,
-                               grab_trigger, grabbed_at, last_progress_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'grabbed', ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                               grab_trigger, grabbed_at, last_progress_at, published_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'grabbed', ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(grab.franchise_id)
         .bind(serde_json::to_string(&grab.eids).expect("a list serializes"))
@@ -176,6 +185,7 @@ impl Store {
         .bind(&grab.trigger)
         .bind(now())
         .bind(now())
+        .bind(&grab.published_at)
         .fetch_one(self.pool())
         .await?;
         Ok(id)
@@ -299,6 +309,34 @@ impl Store {
             .execute(self.pool())
             .await?;
         Ok(())
+    }
+
+    /// Records when the client was first seen to have finished the download.
+    pub async fn set_grab_finished(&self, id: i64) -> Result<()> {
+        sqlx::query("UPDATE grab SET finished_at = COALESCE(finished_at, ?) WHERE id = ?")
+            .bind(now())
+            .bind(id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Records that the client moved the torrent into Shoko's folder and seeds it from there.
+    pub async fn set_grab_seeds_in_place(&self, id: i64) -> Result<()> {
+        sqlx::query("UPDATE grab SET seeds_in_place = 1 WHERE id = ?").bind(id).execute(self.pool()).await?;
+        Ok(())
+    }
+
+    /// The newest downloads Shoko identified, for Activity > Timings.
+    pub async fn identified_grabs(&self, limit: i64) -> Result<Vec<GrabRow>> {
+        let rows = sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM grab WHERE state IN ('verified', 'verified_other') AND verified_at IS NOT NULL
+             ORDER BY verified_at DESC LIMIT ?"
+        ))
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.iter().map(grab_row).collect())
     }
 
     pub async fn set_grab_target(&self, id: i64, folder_id: i64) -> Result<()> {

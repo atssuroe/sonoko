@@ -624,6 +624,142 @@ async fn rss_sync_grabs_for_airing_entries_only_when_on() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A date `days` from now, in UTC.
+fn day(days: i64) -> String {
+    (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * days)).to_string()[..10].to_string()
+}
+
+/// Prowlarr's feed holding one usenet release of this title, and a SABnzbd that takes it, with RSS sync on.
+async fn feed_of(state: &AppState, title: &str) -> (MockServer, MockServer) {
+    let prowlarr = MockServer::start().await;
+    let release = json!([{ "guid": "feed-1", "ageMinutes": 30.0, "size": 1_400_000_000_i64, "indexerId": 1, "indexer": "Example Usenet",
+        "title": title, "downloadUrl": format!("{}/1/download", prowlarr.uri()), "protocol": "usenet", "grabs": 3,
+        "categories": [{ "id": 5070 }] }]);
+    for (route, body) in [
+        ("/api/v1/system/status", fixture("prowlarr-v1/system-status.json")),
+        ("/api/v1/indexer", fixture("prowlarr-v1/indexer.json")),
+        ("/api/v1/indexerstatus", "[]".to_string()),
+        ("/api/v1/search", release.to_string()),
+        ("/1/download", "<nzb>Kaiju</nzb>".to_string()),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&prowlarr)
+            .await;
+    }
+    let sab = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api"))
+        .and(query_param("mode", "addfile"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(fixture("sabnzbd-4/addfile.json"), "application/json"))
+        .mount(&sab)
+        .await;
+    sab_answers(&sab, json!({ "queue": { "slots": [] } }), json!({ "history": { "slots": [] } })).await;
+    add_client(state, "Sabnzbd", &sab, json!({ "apiKey": "sab-key" }), json!({})).await;
+    assert_eq!(api(state, "PUT", "/api/v3/settings/indexer", Some(json!({ "enableRss": true }))).await.status, 200);
+    let saved = api(state, "PUT", "/api/v3/config/prowlarr", Some(json!({ "url": prowlarr.uri(), "apiKey": "pk" }))).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    command(state, json!({ "name": "RefreshIndexers" })).await;
+    (prowlarr, sab)
+}
+
+async fn set_air_date(state: &AppState, eid: i64, date: &str) {
+    sqlx::query("UPDATE anidb_episode SET air_date = ? WHERE eid = ?").bind(date).bind(eid).execute(state.store.pool()).await.unwrap();
+}
+
+/// AniDB's dates are Japan's: an episode shown there just after midnight is still "tomorrow" in UTC. Its release is
+/// taken all the same, but not one for an episode days ahead.
+#[tokio::test]
+async fn rss_takes_a_release_whose_date_has_not_come_in_utc() {
+    let dir = scratch("tomorrow");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _servers = feed_of(&state, "[SubsPlease] Kaiju Gakuen - 11 (1080p)").await;
+    set_air_date(&state, 111, &day(3)).await;
+    set_air_date(&state, 112, "2099-01-01").await;
+    state.library.refresh_status().await.unwrap();
+    let early = command(&state, json!({ "name": "RssSync" })).await;
+    assert!(early["message"].as_str().unwrap().contains("0 accepted"), "three days ahead: {early}");
+    set_air_date(&state, 111, &day(1)).await;
+    let synced = command(&state, json!({ "name": "RssSync" })).await;
+    assert!(synced["message"].as_str().unwrap().contains("grabbed"), "{synced}");
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    assert_eq!(grab.eids, vec![111]);
+    assert!(grab.published_at.is_some(), "its age says when it was published");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// For English audio, the dub's release counts, not the Japanese one: an anime that ended in Japan months ago is still
+/// taken while its dub comes out, and a Japanese-only release never is.
+#[tokio::test]
+async fn rss_follows_the_dub_for_english_audio() {
+    for (title, audio, taken) in [
+        ("Kaiju.Gakuen.S01E05.1080p.WEB.H264.English.Dubbed-VARYG", "english", true),
+        ("Kaiju.Gakuen.S01E05.1080p.WEB.H264-VARYG", "english", false),
+        // Without the rule, an anime that ended months ago is not airing.
+        ("Kaiju.Gakuen.S01E05.1080p.WEB.H264.English.Dubbed-VARYG", "any", false),
+    ] {
+        let dir = scratch("dub");
+        let state = state().await;
+        let series = seed(&state, &dir).await;
+        for eid in 101..=112 {
+            set_air_date(&state, eid, &day(-120)).await;
+        }
+        state.library.refresh_status().await.unwrap();
+        api(&state, "PUT", &format!("/api/v3/series/{series}"), Some(json!({ "audioLanguage": audio }))).await;
+        let _servers = feed_of(&state, title).await;
+        let synced = command(&state, json!({ "name": "RssSync" })).await;
+        let message = synced["message"].as_str().unwrap();
+        assert_eq!(message.contains("grabbed"), taken, "{title} for {audio}: {message}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Activity > Timings: the steps of a download, from the release its franchise's audio rule names.
+#[tokio::test]
+async fn timings_count_from_the_release_the_audio_rule_names() {
+    let dir = scratch("timings");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    let row = sonoko_store::GrabRow {
+        franchise_id: Some(series),
+        eids: vec![105],
+        release_title: "Kaiju 05 dub".into(),
+        protocol: "usenet".into(),
+        published_at: Some("2026-12-30T10:20:00.000000Z".into()),
+        ..Default::default()
+    };
+    let id = state.store.insert_grab(&row).await.unwrap();
+    sqlx::query(
+        "UPDATE grab SET state = 'verified', grabbed_at = '2026-12-30T10:30:00.000000Z', finished_at = '2026-12-30T10:34:00.000000Z',
+           placed_at = '2026-12-30T10:35:00.000000Z', verified_at = '2026-12-30T12:35:00.000000Z' WHERE id = ?",
+    )
+    .bind(id)
+    .execute(state.store.pool())
+    .await
+    .unwrap();
+    state.store.keep_release_times("dub", &[(105, "2026-12-30T10:00:00Z".into(), "animeschedule")], None).await.unwrap();
+    state.store.keep_release_times("sub", &[(105, "2026-12-30T04:20:00Z".into(), "shoko")], None).await.unwrap();
+    let publish = |body: &Value| body["downloads"][0]["steps"][0].clone();
+    let sub = api(&state, "GET", "/api/v3/timings", None).await.body;
+    assert_eq!(
+        (publish(&sub), sub["downloads"][0]["releaseKind"].as_str()),
+        (json!({ "key": "publish", "seconds": 6 * 3600 }), Some("sub"))
+    );
+    api(&state, "PUT", &format!("/api/v3/series/{series}"), Some(json!({ "audioLanguage": "english" }))).await;
+    let dub = api(&state, "GET", "/api/v3/timings", None).await.body;
+    assert_eq!((publish(&dub), dub["downloads"][0]["releaseKind"].as_str()), (json!({ "key": "publish", "seconds": 1200 }), Some("dub")));
+    assert_eq!(dub["total"], 155 * 60);
+    assert_eq!(dub["downloads"][0]["episodeNumbers"], json!([5]));
+    assert_eq!(dub["medians"].as_array().unwrap().last().unwrap(), &json!({ "key": "identify", "seconds": 7200, "count": 1 }));
+    // RSS is off by default, dubs are wanted with no token for their times, and nothing else waits.
+    let waits = api(&state, "GET", "/api/v3/timings/waits", None).await.body;
+    let keys: Vec<&str> = waits.as_array().unwrap().iter().map(|wait| wait["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["rssOff", "dubTimes"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn an_episode_that_loses_its_file_is_searched_again() {
     let dir = scratch("lost");
@@ -914,6 +1050,169 @@ async fn torrents_can_be_moved_instead_of_hardlinked() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A stand-in for qBittorrent 5 on real folders: it lists them, and moves a torrent's file when asked. `inside` is
+/// where it sees `outside`, like a container with that folder mounted.
+#[derive(Clone)]
+struct FolderQbit {
+    outside: PathBuf,
+    inside: String,
+    file: std::sync::Arc<std::sync::Mutex<PathBuf>>,
+    hash: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+impl FolderQbit {
+    fn out(&self, path: &str) -> Option<PathBuf> {
+        let rest = path.strip_prefix(&self.inside)?;
+        Some(self.outside.join(rest.trim_start_matches('/')))
+    }
+}
+
+impl wiremock::Respond for FolderQbit {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        let form = |name: &str| {
+            url::form_urlencoded::parse(&request.body).find(|(key, _)| key == name).map(|(_, value)| value.to_string()).unwrap_or_default()
+        };
+        match request.url.path() {
+            "/api/v2/auth/login" => ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."),
+            "/api/v2/app/webapiVersion" => ResponseTemplate::new(200).set_body_string("2.11.2"),
+            "/api/v2/app/getDirectoryContent" => {
+                let asked = request.url.query_pairs().find(|(key, _)| key == "dirPath").unwrap().1.to_string();
+                match self.out(&asked).and_then(|path| std::fs::read_dir(path).ok()) {
+                    Some(entries) => {
+                        let names: Vec<String> =
+                            entries.map(|entry| format!("{asked}/{}", entry.unwrap().file_name().to_string_lossy())).collect();
+                        ResponseTemplate::new(200).set_body_json(names)
+                    }
+                    None => ResponseTemplate::new(404).set_body_string("Directory does not exist"),
+                }
+            }
+            "/api/v2/torrents/setLocation" => {
+                let target = self.out(&form("location")).unwrap();
+                std::fs::create_dir_all(&target).unwrap();
+                let mut file = self.file.lock().unwrap();
+                let moved = target.join(file.file_name().unwrap());
+                std::fs::rename(&*file, &moved).unwrap();
+                *file = moved;
+                ResponseTemplate::new(200)
+            }
+            "/api/v2/torrents/info" => {
+                let hash = self.hash.lock().unwrap().clone();
+                if hash.is_empty() {
+                    return ResponseTemplate::new(200).set_body_json(json!([]));
+                }
+                let file = self.file.lock().unwrap();
+                let at = format!("{}/{}", self.inside, file.strip_prefix(&self.outside).unwrap().display());
+                ResponseTemplate::new(200).set_body_json(json!([{ "hash": hash, "name": "x", "state": "stalledUP", "progress": 1.0,
+                    "eta": 8640000, "size": 52428800, "amount_left": 0, "content_path": at, "num_seeds": 3, "category": "sonoko" }]))
+            }
+            _ => ResponseTemplate::new(200).set_body_string("Ok."),
+        }
+    }
+}
+
+/// Move and keep seeding: refused until qBittorrent sees Shoko's folder; then qBittorrent moves the finished torrent
+/// there itself and keeps it, and it leaves the client, data kept, before its file leaves the library.
+#[tokio::test]
+async fn torrents_can_be_moved_by_the_client_and_go_on_seeding() {
+    let dir = scratch("moveseed");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _prowlarr = prowlarr(&state).await;
+    let choose = json!({ "torrentTransfer": "moveAndSeed" });
+    let none = api(&state, "PUT", "/api/v3/settings/handoff", Some(choose.clone())).await;
+    assert_eq!(none.status, 400);
+    assert!(none.body[0]["errorMessage"].as_str().unwrap().contains("needs an enabled qBittorrent"), "{}", none.body);
+
+    let finished = dir.join("downloads/[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv");
+    video(&finished, 50);
+    let fake = FolderQbit {
+        outside: dir.clone(),
+        inside: "/data".into(),
+        file: std::sync::Arc::new(std::sync::Mutex::new(finished.clone())),
+        hash: std::sync::Arc::default(),
+    };
+    let qbit = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(fake.clone()).mount(&qbit).await;
+    let client = add_client(&state, "QBittorrent", &qbit, json!({ "password": "pw" }), json!({ "username": "admin" })).await;
+
+    // qBittorrent has the folder under another path, and no path map says so.
+    let blind = api(&state, "PUT", "/api/v3/settings/handoff", Some(choose.clone())).await;
+    assert_eq!((blind.status.as_u16(), blind.body[0]["propertyName"].as_str()), (400, Some("torrentTransfer")), "{}", blind.body);
+    assert!(blind.body[0]["errorMessage"].as_str().unwrap().contains("does not see Sonoko's"), "{}", blind.body);
+    let map =
+        json!({ "service": "download_client", "downloadClientId": client, "remotePath": "/data/", "localPath": dir.display().to_string() });
+    let mapped = api(&state, "POST", "/api/v3/pathmap", Some(map)).await;
+    assert_eq!(mapped.status, 201, "{}", mapped.body);
+    let saved = api(&state, "PUT", "/api/v3/settings/handoff", Some(choose)).await;
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    assert_eq!(std::fs::read_dir(dir.join("drop")).unwrap().count(), 0, "the check cleans up after itself");
+
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = found
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|release| release["release"]["protocol"] == "torrent" && release["release"]["title"].as_str().unwrap().contains("- 05"))
+        .unwrap()
+        .clone();
+    let body = json!({ "guid": release["guid"], "indexerId": release["release"]["indexerId"] });
+    assert_eq!(api(&state, "POST", "/api/v3/release", Some(body)).await.status, 200);
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    *fake.hash.lock().unwrap() = grab.client_item_id.clone().unwrap();
+    command(&state, json!({ "name": "ClientPoll" })).await;
+    let mut placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    for _ in 0..200 {
+        if placed.state == "placed" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        placed = state.store.grab(grab.id).await.unwrap().unwrap();
+    }
+    assert_eq!(placed.state, "placed", "{placed:?}");
+    assert!(placed.seeds_in_place && !placed.client_removed && placed.finished_at.is_some(), "{placed:?}");
+    assert!(!finished.exists() && Path::new(&placed.placed_paths[0]).exists());
+    assert!(placed.placed_paths[0].starts_with(&dir.join("drop").display().to_string()), "{placed:?}");
+    assert_eq!(placed.placed_sizes, [50 * 1024 * 1024]);
+    let deletions = async || {
+        let requests = qbit.received_requests().await.unwrap();
+        let bodies = requests.iter().filter(|request| request.url.path() == "/api/v2/torrents/delete");
+        bodies.map(|request| String::from_utf8_lossy(&request.body).to_string()).collect::<Vec<_>>()
+    };
+    assert!(deletions().await.is_empty(), "it goes on seeding");
+
+    // Its file is deleted from the library: the torrent goes first, without its data.
+    let shoko = MockServer::start().await;
+    Mock::given(method("DELETE")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    let connected = api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+    assert_eq!(connected.status, 200, "{}", connected.body);
+    let mut tx = state.store.begin().await.unwrap();
+    let file = FileRow {
+        shoko_file_id: 90,
+        size: 52_428_800,
+        release_group: None,
+        group: None,
+        crc32: None,
+        version: Some(1),
+        locations: vec![LocationRow {
+            location_id: 91,
+            managed_folder_id: 1,
+            relative_path: "a.mkv".into(),
+            path: placed.placed_paths[0].clone(),
+        }],
+        episodes: vec![FileEpisodeRow { eid: 105, aid: 1, percent: 100, shoko_episode_id: None }],
+    };
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+    state.store.set_grab_shoko_files(grab.id, &[90]).await.unwrap();
+    let removed = api(&state, "DELETE", "/api/v3/duplicates/location/91", None).await;
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    let deleted = deletions().await;
+    assert!(deleted.len() == 1 && deleted[0].contains("deleteFiles=false"), "{deleted:?}");
+    assert!(state.store.grab(grab.id).await.unwrap().unwrap().client_removed);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Indexers set to interactive search only are never used by an automatic search, and a hand-off stopped by Sonoko's
 /// own setup (a download path it cannot read) keeps the download: no blocklist, no removal, no search again. Once the
 /// path works, the next poll hands it off.
@@ -1121,7 +1420,13 @@ fn torrent_of(file: &Path) -> Vec<u8> {
 /// search grabs a torrent whose file is already in qBittorrent's save path, qBittorrent checks it and seeds, and the
 /// hand-off hardlinks it into the Shoko drop source while it keeps seeding.
 #[tokio::test]
-async fn a_live_qbittorrent_grab_is_hardlinked_into_shoko() {
+async fn a_live_qbittorrent_grab_reaches_shoko_and_seeds() {
+    // One after the other: both use the same category.
+    live_grab("hardlink").await;
+    live_grab("moveAndSeed").await;
+}
+
+async fn live_grab(transfer: &str) {
     let (Ok(url), Ok(user), Ok(pass)) =
         (std::env::var("SONOKO_LIVE_QBIT_URL"), std::env::var("SONOKO_LIVE_QBIT_USER"), std::env::var("SONOKO_LIVE_QBIT_PASS"))
     else {
@@ -1145,18 +1450,18 @@ async fn a_live_qbittorrent_grab_is_hardlinked_into_shoko() {
     let save = http.get(base.join("api/v2/app/defaultSavePath").unwrap()).header("cookie", &cookie).send().await.unwrap();
     let save = PathBuf::from(save.text().await.unwrap().trim());
 
-    let dir = scratch("live-qbit");
+    let dir = scratch(&format!("live-qbit-{transfer}"));
     let state = state().await;
     let series = seed(&state, &dir).await;
     // Hardlinks need one file system: the drop source goes next to qBittorrent's downloads.
-    let drop = save.join(format!("sonoko-drop-{}", std::process::id()));
+    let drop = save.join(format!("sonoko-drop-{transfer}-{}", std::process::id()));
     std::fs::create_dir_all(&drop).unwrap();
     let mut tx = state.store.begin().await.unwrap();
     let folder = FolderRow { id: 1, name: "Drop".into(), path: drop.display().to_string(), drop_source: true, drop_destination: false };
     sonoko_store::replace_folders(&mut tx, &[folder]).await.unwrap();
     tx.commit().await.unwrap();
 
-    let title = format!("[Grp] Kaiju Gakuen - 07 (1080p) {}", std::process::id());
+    let title = format!("[Grp] Kaiju Gakuen - 07 (1080p) {transfer} {}", std::process::id());
     let file = save.join(format!("{title}.mkv"));
     let _ = std::fs::remove_file(&file);
     video(&file, 60);
@@ -1198,6 +1503,12 @@ async fn a_live_qbittorrent_grab_is_hardlinked_into_shoko() {
         tags_json: "[]".into(),
     };
     state.store.save_download_client(&client).await.unwrap().unwrap();
+    let chosen = api(&state, "PUT", "/api/v3/settings/handoff", Some(json!({ "torrentTransfer": transfer }))).await;
+    if chosen.status == 400 && chosen.body.to_string().contains("qBittorrent 5.0 or later") {
+        eprintln!("skipped {transfer}: {}", chosen.body);
+        return;
+    }
+    assert_eq!(chosen.status, 200, "{}", chosen.body);
 
     let done = command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [107] })).await;
     assert!(done["message"].as_str().unwrap().contains("grabbed"), "{done}");
@@ -1220,7 +1531,17 @@ async fn a_live_qbittorrent_grab_is_hardlinked_into_shoko() {
     assert!(link.starts_with(&drop) && link.file_name().unwrap().to_string_lossy().ends_with(".mkv"), "{link:?}");
     assert_eq!(link.parent().unwrap().file_name().unwrap().to_string_lossy(), format!("{} {title}", grab.id), "no .mkv on the folder");
     use std::os::unix::fs::MetadataExt;
-    assert_eq!(std::fs::metadata(&link).unwrap().ino(), std::fs::metadata(&file).unwrap().ino(), "hardlinked, not copied or moved");
+    if transfer == "hardlink" {
+        assert_eq!(std::fs::metadata(&link).unwrap().ino(), std::fs::metadata(&file).unwrap().ino(), "hardlinked, not copied or moved");
+    } else {
+        assert!(!file.exists() && link.is_file() && placed.seeds_in_place, "moved by qBittorrent: {placed:?}");
+        let items =
+            http.get(base.join("api/v2/torrents/info?category=sonoko-e2e").unwrap()).header("cookie", &cookie).send().await.unwrap();
+        let items: Value = items.json().await.unwrap();
+        let item = items.as_array().unwrap().iter().find(|item| item["hash"].as_str() == placed.info_hash.as_deref()).unwrap();
+        assert_eq!(item["content_path"].as_str(), link.to_str());
+        assert!(matches!(item["state"].as_str(), Some("uploading" | "stalledUP" | "queuedUP" | "forcedUP")), "seeding there: {item}");
+    }
     assert_eq!(episode_status(&state, series, 107).await, "grabbed");
 
     call("api/v2/torrents/delete")

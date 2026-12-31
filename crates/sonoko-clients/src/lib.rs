@@ -240,6 +240,35 @@ impl DownloadClient {
         Ok(())
     }
 
+    /// Moves a torrent's files to another folder (as the client sees it, made if needed), where it goes on seeding.
+    /// qBittorrent answers before the files have moved: the item is post-processing until they have.
+    pub async fn move_to(&self, id: &str, folder: &str) -> Result<(), ClientError> {
+        let form = [("hashes", id.to_string()), ("location", folder.to_string())];
+        match self.qbit(|http, base| Ok(http.post(base.join("api/v2/torrents/setLocation")?).form(&form)), "torrents/setLocation").await {
+            Err(ClientError::Rejected(_)) => Err(ClientError::Rejected(format!("qBittorrent cannot make the folder {folder}"))),
+            answer => answer.map(|_| ()),
+        }
+    }
+
+    /// The names in a folder as the client sees it (qBittorrent 5.0 and later).
+    pub async fn folder(&self, path: &str) -> Result<Vec<String>, ClientError> {
+        let version = self.qbit(|http, base| Ok(http.get(base.join("api/v2/app/webapiVersion")?)), "app/webapiVersion").await?;
+        let mut parts = version.trim().split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+        if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) < (2, 11) {
+            return Err(ClientError::Unsupported("this needs qBittorrent 5.0 or later".into()));
+        }
+        let route = format!("api/v2/app/getDirectoryContent?dirPath={}", url_encode(path));
+        match self.qbit(|http, base| Ok(http.get(base.join(&route)?)), "app/getDirectoryContent").await {
+            Ok(text) => {
+                let paths: Vec<String> = serde_json::from_str(&text)
+                    .map_err(|error| ClientError::Decode { route: "app/getDirectoryContent".into(), detail: error.to_string() })?;
+                Ok(paths.iter().map(|path| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()).collect())
+            }
+            Err(ClientError::Status { status: 404, .. }) => Err(ClientError::Rejected(format!("qBittorrent has no folder {path}"))),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Gives up on an item: removed with its data (Sonoko blocklists the release itself).
     pub async fn mark_failed(&self, id: &str) -> Result<(), ClientError> {
         self.remove(id, true).await

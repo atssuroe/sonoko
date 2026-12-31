@@ -41,6 +41,7 @@ fn title(kind: &str) -> String {
         "ClientPoll" => "Download Client Poll".into(),
         "HandOff" => "Hand-off to Shoko".into(),
         "RssSync" => "RSS Sync".into(),
+        "RefreshReleaseTimes" => "Refresh Release Times".into(),
         "DeletedEpisodeSearch" => "Re-search Deleted Episodes".into(),
         "CheckLibraryFiles" => "Check Library Files".into(),
         "MoveWrongAudio" => "Move Wrong Audio".into(),
@@ -107,6 +108,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     crate::artwork_sets::register(state);
     crate::artwork_fill::register(state);
     crate::collections::register(state);
+    crate::releases::register(state);
     crate::notifications::register(state);
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -164,6 +166,7 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     jobs.schedule(crate::artwork_sets::task());
     jobs.schedule(crate::artwork_fill::task());
     jobs.schedule(crate::collections::task());
+    jobs.schedule(crate::releases::task());
 
     let runner = jobs.start().await?;
     let mut updates = jobs.subscribe();

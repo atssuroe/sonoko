@@ -537,3 +537,15 @@ async fn an_episode_is_read_in_tmdbs_own_order() {
     let episode = shoko.tmdb_episode(440013).await.unwrap().unwrap();
     assert_eq!((episode.season_number, episode.episode_number, episode.season_id.as_str()), (1, 3, "44001"));
 }
+
+#[tokio::test]
+async fn whether_shoko_renames_or_moves_on_import() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/Settings"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("settings.json")))
+        .mount(&server)
+        .await;
+    let client = client(&server, ShokoAuth::ApiKey("key".into()));
+    assert_eq!(client.relocates_on_import().await.unwrap(), (true, false));
+}

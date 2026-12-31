@@ -36,6 +36,7 @@ mod notifications;
 pub mod plugin;
 mod profiles;
 mod queue;
+mod releases;
 mod research;
 mod rss;
 mod schedule;
@@ -43,6 +44,7 @@ mod search;
 mod series;
 mod services;
 mod settings;
+mod timings;
 pub mod ui;
 mod unknown;
 
@@ -66,6 +68,7 @@ use tokio::task::JoinHandle;
 use tower_http::trace::TraceLayer;
 
 pub use artwork_sources::SourcesState;
+pub use releases::refresh_release_times;
 pub use schedule::ScheduleState;
 
 pub use hub::Hub;
@@ -163,6 +166,7 @@ pub struct AppState {
     pub queue: queue::QueueState,
     /// When RSS sync last ran.
     pub rss: rss::RssState,
+    pub release_times: releases::ReleaseTimesState,
     /// The internal event bus (`/api/v3/ws` streams it).
     pub events: events::EventBus,
     /// AnimeSchedule.net's address and its cached season lists and timetables.
@@ -203,6 +207,7 @@ impl AppState {
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
             rss: rss::RssState::default(),
+            release_times: releases::ReleaseTimesState::default(),
             events: events::EventBus::default(),
             schedule: ScheduleState::default(),
             artwork_sources: SourcesState::default(),
@@ -351,6 +356,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/blocklist", get(activity::blocklist))
         .route("/api/v3/blocklist/bulk", delete(activity::unblock_bulk))
         .route("/api/v3/blocklist/{id}", delete(activity::unblock))
+        .route("/api/v3/timings", get(timings::list))
+        .route("/api/v3/timings/waits", get(timings::waits))
         .route("/api/v3/duplicates", get(activity::duplicates))
         .route("/api/v3/duplicates/location/{id}", delete(activity::delete_location))
         .route("/api/v3/duplicates/location/{id}/move", post(cleanup::move_duplicate))

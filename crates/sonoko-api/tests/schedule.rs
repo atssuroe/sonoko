@@ -254,3 +254,64 @@ async fn without_a_token_the_calendar_shows_anidb_dates() {
     assert_eq!(items.len(), 1);
     assert_eq!((items[0]["airDateUtc"].as_str(), items[0]["airSource"].as_str()), (Some("2026-12-15T12:00:00Z"), Some("anidb")));
 }
+
+/// The release times RSS sync and the timings go by: the dub's for a franchise that wants English audio, the subbed
+/// release's for the others. One taken off the timetable is forgotten.
+#[tokio::test]
+async fn release_times_are_kept_for_the_audio_each_franchise_wants() {
+    let server = MockServer::start().await;
+    let state = state_with(&server).await;
+    save_token(&state, "tok").await;
+    api(&state, "PUT", "/api/v3/settings/schedule", Some(json!({ "subSchedule": "animeschedule" }))).await;
+    let at = |hours: i64| (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(hours)).strftime("%Y-%m-%dT%H:%M:00Z").to_string();
+    let (dub, sub) = (at(30), at(-20));
+    let entry = |route: &str, number: i64, date: &str, kind: &str| {
+        let name = if kind == "dub" { "timetables-dub-2026-51.json" } else { "timetables-sub-2026-51.json" };
+        let mut entry = fixture(name)[0].clone();
+        entry["route"] = route.into();
+        entry["episodeNumber"] = number.into();
+        entry["episodeDate"] = date.into();
+        entry
+    };
+    let mounted = Mock::given(method("GET"))
+        .and(path("/timetables/dub"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([entry("psyren", 7, &dub, "dub")])))
+        .mount_as_scoped(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/timetables/sub"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!([entry("psyren", 9, &sub, "sub"), entry("tensei-shitara-ken-deshita-2", 12, &sub, "sub")])),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/anime"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(fixture("anime-by-anidb-ids.json")))
+        .mount(&server)
+        .await;
+    let episodes: Vec<Episode> = (1..=12).map(|number| (1, number, "2026-10-20")).collect();
+    seed(&state, &[(19765, episodes.clone(), false), (17789, episodes, false)], &[]).await;
+    add_franchise(&state, 19765, "english").await;
+    add_franchise(&state, 17789, "japanese").await;
+    // Called directly: the registered job would read the real AnimeSchedule, not this stand-in.
+    let done = sonoko_api::refresh_release_times(&state).await.unwrap();
+    assert_eq!(done, "Release times: 1 dubbed, 1 subbed episode(s)");
+    let eid = |aid: i64, number: i64| aid * 1000 + 100 + number;
+    // Not the subbed release of the anime that wants the dub.
+    assert_eq!(state.store.release_times("dub").await.unwrap(), [(eid(19765, 7), dub.clone())].into());
+    assert_eq!(state.store.release_times("sub").await.unwrap(), [(eid(17789, 12), sub.clone())].into());
+    drop(mounted);
+    let _none = Mock::given(method("GET"))
+        .and(path("/timetables/dub"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount_as_scoped(&server)
+        .await;
+    // The timetable is kept for an hour, so a fresh reader stands in for one read later.
+    let mut later = state.clone();
+    later.schedule = ScheduleState::new(format!("{}/", server.uri()).parse().unwrap());
+    sonoko_api::refresh_release_times(&later).await.unwrap();
+    assert!(state.store.release_times("dub").await.unwrap().is_empty(), "put off: forgotten");
+    assert_eq!(state.store.release_times("sub").await.unwrap().len(), 1);
+}

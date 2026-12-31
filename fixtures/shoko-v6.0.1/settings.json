@@ -1,0 +1,12 @@
+{
+  "Plugins": {
+    "EnabledPlugins": {},
+    "Priority": [],
+    "Renamer": {
+      "RenameOnImport": true,
+      "MoveOnImport": false,
+      "AllowRelocationInsideDestinationOnImport": true,
+      "ReplaceSameVideoAtDestination": false
+    }
+  }
+}

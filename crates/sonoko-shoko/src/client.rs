@@ -229,6 +229,14 @@ impl ShokoClient {
         self.get_optional(&format!("api/v3/File/{file_id}"), &[("include", "MediaInfo".to_string())]).await
     }
 
+    /// `GET /api/v3/Settings`: whether Shoko renames, and whether it moves, files on import. Nothing else is kept of the
+    /// answer.
+    pub async fn relocates_on_import(&self) -> Result<(bool, bool), ShokoError> {
+        let settings: serde_json::Value = self.get("api/v3/Settings", &[]).await?;
+        let renamer = &settings["Plugins"]["Renamer"];
+        Ok((renamer["RenameOnImport"].as_bool().unwrap_or(false), renamer["MoveOnImport"].as_bool().unwrap_or(false)))
+    }
+
     /// `GET /api/v3/ManagedFolder`: Shoko's managed folders.
     pub async fn managed_folders(&self) -> Result<Vec<ManagedFolder>, ShokoError> {
         self.get("api/v3/ManagedFolder", &[]).await

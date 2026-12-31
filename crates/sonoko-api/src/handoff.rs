@@ -17,6 +17,12 @@ const VIDEO_EXTENSIONS: [&str; 5] = ["mkv", "mp4", "avi", "m2ts", "webm"];
 /// Smaller files are samples.
 const SAMPLE_BYTES: u64 = 40 * 1024 * 1024;
 
+/// The `torrentTransfer` setting for Move and keep seeding.
+pub const SEED_IN_PLACE: &str = "moveAndSeed";
+/// How long a hand-off waits for the client to move a torrent. On one file system it takes no time; a longer move goes
+/// on in the client, and the poll picks it up.
+const MOVE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Hand-off settings (Settings → Download Clients → Hand-off).
 #[derive(Debug, Clone)]
 pub struct HandoffSettings {
@@ -26,6 +32,8 @@ pub struct HandoffSettings {
     /// Torrents are moved, like usenet downloads, instead of hardlinked: they leave the client and stop seeding.
     /// With Seed, then move, the queue holds them back until the client stops them (`queue::waits_to_move`).
     pub move_torrents: bool,
+    /// The client moves the torrent into Shoko's folder itself and seeds it from there (Move and keep seeding).
+    pub seed_in_place: bool,
 }
 
 pub async fn settings(state: &AppState) -> Result<HandoffSettings, ApiError> {
@@ -35,6 +43,7 @@ pub async fn settings(state: &AppState) -> Result<HandoffSettings, ApiError> {
         identify_timeout_minutes: section["shokoIdentifyTimeout"].as_i64().unwrap_or(120).max(1),
         remove_replaced_files: section["removeReplacedFiles"].as_bool().unwrap_or(false),
         move_torrents: matches!(section["torrentTransfer"].as_str(), Some("move" | "seedThenMove")),
+        seed_in_place: section["torrentTransfer"].as_str() == Some(SEED_IN_PLACE),
     })
 }
 
@@ -56,6 +65,20 @@ pub fn to_shoko(maps: &[PathMapRow], local: &Path) -> String {
     let text = local.to_string_lossy().to_string();
     maps.iter()
         .filter(|map| map.service == "shoko")
+        .filter_map(|map| {
+            let prefix = map.local_prefix.trim_end_matches('/');
+            let rest = text.strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
+            Some((prefix.len(), format!("{}{}", map.remote_prefix.trim_end_matches(['/', '\\']), rest)))
+        })
+        .max_by_key(|(length, _)| *length)
+        .map_or(text, |(_, remote)| remote)
+}
+
+/// A path Sonoko sees, as a download client sees it: its path maps read backwards.
+pub fn to_client(maps: &[PathMapRow], client_id: i64, local: &Path) -> String {
+    let text = local.to_string_lossy().to_string();
+    maps.iter()
+        .filter(|map| map.service == "download_client" && map.download_client_id == Some(client_id))
         .filter_map(|map| {
             let prefix = map.local_prefix.trim_end_matches('/');
             let rest = text.strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
@@ -242,10 +265,22 @@ fn transfer(source: &Path, destination: &Path, keep_source: bool) -> std::io::Re
 pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiError> {
     let maps = state.store.path_maps().await?;
     let settings = settings(state).await?;
-    let Some(output) = grab.output_path.as_deref() else {
+    let in_place = settings.seed_in_place && grab.protocol == "torrent" && !grab.client_removed;
+    // Where it is now: a torrent on its way into Shoko's folder is not where the last poll saw it.
+    let output = if in_place {
+        match current_item(state, grab).await? {
+            Some(item) if item.status == sonoko_clients::ItemStatus::PostProcessing => {
+                return Ok("The download client is still moving it".into());
+            }
+            item => item.and_then(|item| item.output_path),
+        }
+    } else {
+        grab.output_path.clone()
+    };
+    let Some(output) = output else {
         return Err(ApiError::bad_request("The client did not say where the download is"));
     };
-    let local_output = to_local(&maps, "download_client", Some(grab.client_id), output);
+    let mut local_output = to_local(&maps, "download_client", Some(grab.client_id), &output);
     let Some((folder, directory)) = target(state, grab, &maps, &settings).await? else {
         state.store.set_grab_state(grab.id, "needs_target", None).await?;
         state.events.publish(Event::HandoffNeedsTarget { grab: GrabRef::from(grab) });
@@ -253,6 +288,8 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
             .await;
         return Ok("No Shoko managed folder to place it in: pick one in the queue".into());
     };
+    let root = to_local(&maps, "shoko", None, &folder.path);
+    let moved_in = in_place && local_output.starts_with(&directory);
     let files = {
         let path = local_output.clone();
         tokio::task::spawn_blocking(move || collect(&path)).await.map_err(|error| ApiError::internal(error.to_string()))?
@@ -269,14 +306,14 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
         (files, None) => files,
         (Err(error), Some(_)) => Err(error),
     };
-    let files = match files {
+    let mut files = match files {
         Ok(files) if !files.is_empty() => files,
         Ok(_) => return fail(state, grab, &format!("No video files in {}", local_output.display())).await,
         Err(error) => {
             return blocked(state, grab, &format!("Cannot read {} ({error}): check the path maps", local_output.display())).await;
         }
     };
-    for file in &files {
+    for file in files.iter().filter(|_| !moved_in) {
         let (grab_copy, file_copy) = (grab.clone(), file.clone());
         let checked = tokio::task::spawn_blocking(move || check_file(&grab_copy, &file_copy))
             .await
@@ -285,13 +322,38 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
             return fail(state, grab, &reason).await;
         }
     }
+    if in_place {
+        if !moved_in {
+            match move_by_client(state, grab, &maps, &root, &directory).await? {
+                Moved::To(output) => local_output = output,
+                Moved::Moving => return Ok(format!("The download client is moving it into {}", folder.name)),
+                Moved::Blocked(reason) => return blocked(state, grab, &reason).await,
+            }
+            let path = local_output.clone();
+            let names: BTreeSet<_> = files.iter().filter_map(|file| file.file_name().map(std::ffi::OsStr::to_os_string)).collect();
+            let found = tokio::task::spawn_blocking(move || collect(&path)).await.map_err(|error| ApiError::internal(error.to_string()))?;
+            files =
+                found.unwrap_or_default().into_iter().filter(|file| file.file_name().is_some_and(|name| names.contains(name))).collect();
+            if files.is_empty() {
+                let reason = format!(
+                    "The download client moved it, but Sonoko cannot see it at {}: check the client's path map for Shoko's folder",
+                    local_output.display()
+                );
+                return blocked(state, grab, &reason).await;
+            }
+        }
+        let sizes = files.iter().map(|file| std::fs::metadata(file).map_or(0, |data| i64::try_from(data.len()).unwrap_or(i64::MAX)));
+        let sizes: Vec<i64> = sizes.collect();
+        let placed: Vec<String> = files.iter().map(|file| to_shoko(&maps, file)).collect();
+        state.store.set_grab_seeds_in_place(grab.id).await?;
+        return record_placed(state, grab, &folder, placed, &sizes, "moved, still seeding").await;
+    }
     // Torrents are hardlinked so they keep seeding, unless the setting says to move them. A moved torrent leaves its
     // client once every file is in Shoko's folder (below), not before: a hand-off stopped half way keeps it there.
     let keep_source = grab.protocol == "torrent" && !settings.move_torrents;
     let mut placed = Vec::new();
     let mut sizes = Vec::new();
     let mut how = "moved";
-    let root = to_local(&maps, "shoko", None, &folder.path);
     for file in &files {
         let destination = directory.join(file.file_name().unwrap_or_default());
         let (source, target_path, folder_path, root) = (file.clone(), destination.clone(), directory.clone(), root.clone());
@@ -327,7 +389,19 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     if grab.protocol == "torrent" && settings.move_torrents && !grab.client_removed {
         remove_moved_torrent(state, grab, &files).await?;
     }
-    state.store.set_grab_placed(grab.id, folder.id, &placed, &sizes).await?;
+    record_placed(state, grab, &folder, placed, &sizes, how).await
+}
+
+/// Records files placed in Shoko's folder and tells Shoko to look at them.
+async fn record_placed(
+    state: &AppState,
+    grab: &GrabRow,
+    folder: &FolderRow,
+    placed: Vec<String>,
+    sizes: &[i64],
+    how: &str,
+) -> Result<String, ApiError> {
+    state.store.set_grab_placed(grab.id, folder.id, &placed, sizes).await?;
     tracing::info!(grab = grab.id, release = %grab.release_title, files = placed.len(), how, folder = %folder.name, "placed a finished download in Shoko's folder");
     state.events.publish(Event::HandoffPlaced { grab: GrabRef::from(grab), folder: folder.name.clone(), paths: placed.clone() });
     let mut notified = 0;
@@ -348,6 +422,104 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     )
     .await;
     Ok(format!("Placed {} file(s) in {} ({how}); Shoko notified of {notified}", placed.len(), folder.name))
+}
+
+/// What asking the client to move a torrent came to.
+enum Moved {
+    /// There, at this path as Sonoko sees it.
+    To(PathBuf),
+    /// On its way: a later poll finds it there.
+    Moving,
+    Blocked(String),
+}
+
+/// A grab's item as its client has it now.
+async fn current_item(state: &AppState, grab: &GrabRow) -> Result<Option<sonoko_clients::ClientItem>, ApiError> {
+    let Some(row) = state.store.download_client(grab.client_id).await? else { return Ok(None) };
+    let client = crate::grab::client_for(state, &row).await?;
+    let items = client.list().await.map_err(|error| ApiError::bad_request(format!("{} did not answer: {error}", row.name)))?;
+    let id = grab.client_item_id.as_deref().unwrap_or_default();
+    Ok(items.into_iter().find(|item| item.id.eq_ignore_ascii_case(id)))
+}
+
+/// Move and keep seeding: has the client move the torrent into Shoko's folder, and waits a little for it. The client
+/// is first shown to see that folder, so a missing path map cannot send the files somewhere inside its container.
+async fn move_by_client(state: &AppState, grab: &GrabRow, maps: &[PathMapRow], root: &Path, directory: &Path) -> Result<Moved, ApiError> {
+    let row = state.store.download_client(grab.client_id).await?.ok_or_else(|| ApiError::bad_request("Its download client is gone"))?;
+    let client = crate::grab::client_for(state, &row).await?;
+    if let Err(problem) = client_sees(&client, maps, row.id, root).await {
+        return Ok(Moved::Blocked(format!("{} cannot move it into Shoko's folder: {problem}", row.name)));
+    }
+    // Bible, "Security": nothing goes outside a managed folder, through a link in it either.
+    let existing = directory.ancestors().find(|path| path.exists()).unwrap_or(root);
+    if !inside(root, existing).unwrap_or(false) {
+        return Ok(Moved::Blocked(format!("{} is not inside the managed folder {}", directory.display(), root.display())));
+    }
+    let id = grab.client_item_id.as_deref().unwrap_or_default();
+    if let Err(error) = client.move_to(id, &to_client(maps, row.id, directory)).await {
+        return Ok(Moved::Blocked(format!("{} did not move it into Shoko's folder: {error}", row.name)));
+    }
+    let started = std::time::Instant::now();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let items = client.list().await.map_err(|error| ApiError::bad_request(format!("{} did not answer: {error}", row.name)))?;
+        let Some(item) = items.iter().find(|item| item.id.eq_ignore_ascii_case(id)) else {
+            return Ok(Moved::Blocked(format!("{} no longer has the torrent", row.name)));
+        };
+        let moving = item.status == sonoko_clients::ItemStatus::PostProcessing;
+        let at = item.output_path.as_deref().map(|output| to_local(maps, "download_client", Some(row.id), output));
+        if let Some(at) = at.filter(|at| !moving && at.starts_with(directory)) {
+            return Ok(Moved::To(at));
+        }
+        if started.elapsed() >= MOVE_WAIT {
+            return Ok(if moving {
+                Moved::Moving
+            } else {
+                Moved::Blocked(format!("{} did not move it into Shoko's folder: check that it may write there", row.name))
+            });
+        }
+    }
+}
+
+/// Whether a client sees a folder Sonoko sees: a folder made in it must be in the client's own listing.
+pub async fn client_sees(client: &sonoko_clients::DownloadClient, maps: &[PathMapRow], client_id: i64, root: &Path) -> Result<(), String> {
+    let name = format!(".sonoko-path-check-{}", crate::integrations::rand_suffix());
+    let probe = root.join(&name);
+    std::fs::create_dir_all(probe.join("seen")).map_err(|error| format!("Sonoko cannot write in {}: {error}", root.display()))?;
+    let remote = to_client(maps, client_id, &probe);
+    let listed = client.folder(&remote).await;
+    let _ = std::fs::remove_dir_all(&probe);
+    match listed {
+        Ok(names) if names.iter().any(|name| name == "seen") => Ok(()),
+        Ok(_) | Err(sonoko_clients::ClientError::Rejected(_)) => Err(format!(
+            "it does not see Sonoko's {} at {}. Its container needs that folder, and the client a path map for it",
+            root.display(),
+            to_client(maps, client_id, root)
+        )),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Takes a torrent that seeds a library file out of its client, keeping the data, before that file is moved or
+/// deleted: a torrent moved into Shoko's folder has no copy of its own.
+pub async fn stop_seeding(state: &AppState, shoko_file_id: i64) {
+    let Ok(Some(grab)) = state.store.seeding_grab_of_file(shoko_file_id).await else { return };
+    if !grab.seeds_in_place {
+        return;
+    }
+    let (Some(item), Ok(Some(row))) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await) else { return };
+    let removed = match crate::grab::client_for(state, &row).await {
+        Ok(client) => client.remove(item, false).await.map_err(|error| error.to_string()),
+        Err(error) => Err(error.message()),
+    };
+    match removed {
+        Ok(()) => {
+            let _ = state.store.set_grab_client_removed(grab.id).await;
+        }
+        Err(error) => {
+            tracing::warn!(error, grab = grab.id, client = %row.name, "could not stop a torrent whose file is leaving the library")
+        }
+    }
 }
 
 /// A moved torrent (Move, or Seed, then move) leaves its client once its video files are in Shoko's folder, with its
@@ -641,6 +813,7 @@ async fn remove_replaced(state: &AppState, grab: &GrabRow, keep: &[i64]) {
     let Some(shoko) = state.shoko.client() else { return };
     let Ok(locations) = state.store.locations_for_episodes(&grab.eids).await else { return };
     for (file, location) in locations.into_iter().filter(|(file, _)| !keep.contains(file)) {
+        stop_seeding(state, file).await;
         match shoko.delete_file_location(location).await {
             Ok(()) => {
                 history(
