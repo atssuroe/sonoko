@@ -229,8 +229,8 @@ Recipe C's result without Shoko's groups: every anime its own show or movie, eac
    collections it made. For films as movies, turn on **Separate Movies from Shows**; in a Shows library they then need a
    Movies library on the same folders.
 2. Scan the library. Coming from the Shoko Group structure, its shows are made anew: back Jellyfin up first.
-3. Sonoko: Settings > Connect > **Franchise Collections**. Press **Preview Changes**, then turn on **Keep Collections in
-   Step**, save, and press **Sync Now**. The direction of Shoko Groups sync doesn't matter for this.
+3. Sonoko: Settings > Connect > **Franchise Collections**. Press **Preview Changes**, then tick **Enable**,
+   save, and press **Sync Now**. The direction of Shoko Groups sync doesn't matter for this.
 4. Jellyfin: turn on its settings to group movies, and shows, into collections. The library then shows one tile per
    franchise, and the shows and movies inside it.
 

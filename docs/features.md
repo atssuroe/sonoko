@@ -351,7 +351,8 @@ Failed sends are retried for timeouts and server errors, and never hold up a dow
 ### Jellyfin
 
 Lets System > Status show how Jellyfin and its Shokofin plugin are doing, and adds the **Jellyfin** and **Artwork**
-buttons to a franchise's page. Sonoko only reads from Jellyfin, except for the pictures you choose on the Artwork page.
+buttons to a franchise's page. Sonoko only changes pictures there (from
+the Artwork page) and, if you turn them on, its own franchise collections.
 
 | Setting | Effect |
 | --- | --- |
@@ -365,10 +366,10 @@ A Jellyfin collection for each franchise, holding its shows and movies as they a
 
 | Control | Effect |
 | --- | --- |
-| **Keep Collections in Step** | Syncs after each library scan, and at least once an hour. Off: the collections stay as they are. |
+| **Enable** | Syncs after each library scan, and at least once an hour. Off: the collections stay as they are. |
 | **Preview Changes** | Lists what a sync would create, change and delete, and says whether Jellyfin and Shokofin are set up for it. Works while it is off. |
 | **Sync Now** | Runs a sync. |
-| **Remove All** | Deletes every collection Sonoko made. Shows, movies and files stay. Turn **Keep Collections in Step** off first. |
+| **Remove All** | Deletes every collection Sonoko made. Shows, movies and files stay. Turn **Enable** off first. |
 
 - **Which franchises:** those with two or more different shows or movies in the libraries Shokofin fills. One film in two
   libraries counts once, and both copies are in the collection.
