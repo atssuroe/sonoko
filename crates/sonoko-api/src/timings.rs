@@ -44,9 +44,10 @@ struct Moments {
 }
 
 impl Moments {
-    /// Where its wait starts: its release, or the moment its publisher put it up when that came first.
+    /// Where its wait starts: its release, or the moment it was put up or grabbed when that came first (a release
+    /// ahead of its announced time).
     fn start(&self) -> Option<Timestamp> {
-        [self.released, self.published].into_iter().flatten().min().or(self.grabbed)
+        [self.released, self.published, self.grabbed].into_iter().flatten().min()
     }
 
     /// The steps with both ends known. Without a finish time (downloads from before it was kept), the download step
@@ -107,8 +108,12 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError
     let kept = Kept::load(&state).await?;
     let library_rule = library_rule(&state).await?;
     let franchises: BTreeMap<i64, _> = state.store.franchises().await?.into_iter().map(|row| (row.id, row)).collect();
-    let numbers: BTreeMap<i64, (i64, i64)> =
-        state.store.catalog_episodes().await?.into_iter().map(|episode| (episode.eid, (episode.ep_type, episode.ep_number))).collect();
+    let episodes_by_id: BTreeMap<i64, _> =
+        state.store.catalog_episodes().await?.into_iter().map(|episode| (episode.eid, episode)).collect();
+    let mut titles: BTreeMap<i64, String> = BTreeMap::new();
+    for (aid, title) in state.store.entry_titles().await? {
+        titles.entry(aid).or_insert(title);
+    }
     let mut downloads = Vec::new();
     let mut by_step: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
     let mut totals = Vec::new();
@@ -127,12 +132,16 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Value>, ApiError
         }
         let total = moments.verified.zip(moments.start()).map(|(end, start)| end.as_second() - start.as_second());
         totals.extend(total);
-        let mut episodes: Vec<(i64, i64)> = grab.eids.iter().filter_map(|eid| numbers.get(eid).copied()).collect();
+        let mut episodes: Vec<(i64, i64)> =
+            grab.eids.iter().filter_map(|eid| episodes_by_id.get(eid)).map(|episode| (episode.ep_type, episode.ep_number)).collect();
         episodes.sort_unstable();
+        // The anime, not the franchise: several anime of one franchise have an episode of each number.
+        let entry = grab.eids.iter().find_map(|eid| titles.get(&episodes_by_id.get(eid)?.aid));
         downloads.push(json!({
             "id": grab.id,
             "seriesId": grab.franchise_id,
             "seriesTitle": franchise.map(|row| row.title_override.clone().unwrap_or_else(|| row.title.clone())),
+            "entryTitle": entry,
             "episodeNumbers": episodes.iter().map(|(_, number)| number).collect::<Vec<_>>(),
             "releaseTitle": grab.release_title,
             "protocol": grab.protocol,
@@ -219,6 +228,9 @@ mod tests {
         // Published before its scheduled time: the wait starts at the publication, with no step below zero.
         let early = Moments { published: at(-5), ..all };
         assert_eq!((early.start(), keys(&early)[0]), (at(-5), ("grab", 32)));
+        // Taken before its announced time: nothing below zero.
+        let ahead = Moments { released: at(60), published: None, ..all };
+        assert_eq!((ahead.start(), keys(&ahead)), (at(27), vec![("download", 4), ("handoff", 1), ("identify", 8)]));
         // From before finish and publication times were kept.
         let old = Moments { released: None, published: None, finished: None, ..all };
         assert_eq!(keys(&old), [("download", 5), ("identify", 8)]);

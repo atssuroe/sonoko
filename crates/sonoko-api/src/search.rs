@@ -17,15 +17,15 @@ use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sonoko_decision::decide::{
-    Blocked, Context, Decision, ExistingFile, Protocol, QueuedGrab, Rejection, RejectionType, ReleaseInfo, Rules, SizeRange, decide_all,
-    sort_best,
+    Blocked, Context, Decision, Downloaded, ExistingFile, Protocol, QueuedGrab, Rejection, RejectionType, ReleaseInfo, Rules, SizeRange,
+    decide_all, sort_best,
 };
 use sonoko_decision::map::{Catalog, EntryInfo, EpisodeInfo, FranchiseInfo, KnownFile};
 use sonoko_decision::queries::{SearchTarget, build_queries};
 use sonoko_decision::{DelayProfile, QualityProfile};
 use sonoko_jobs::{JobContext, JobError, JobResult};
 use sonoko_prowlarr::{ProwlarrClient, ReleaseCandidate, SearchQuery};
-use sonoko_store::{CatalogEpisode, EntryRow, FranchiseRow, JsonTable};
+use sonoko_store::{CatalogEpisode, DownloadedGrab, EntryRow, FranchiseRow, JsonTable};
 
 use crate::{ApiError, AppState};
 
@@ -478,7 +478,17 @@ pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, Ap
         .map(|grab| QueuedGrab {
             eids: serde_json::from_str(&grab.eids_json).unwrap_or_default(),
             quality_id: sonoko_parser::parse_quality(&grab.release_title).quality.id().into(),
-            format_score: 0,
+            format_score: grab.custom_format_score,
+        })
+        .collect();
+    let downloaded = store.downloaded_grabs().await?;
+    context.downloaded = downloaded
+        .iter()
+        .map(|grab| Downloaded {
+            eids: grab.eids.clone(),
+            guid: grab.guid.clone(),
+            info_hash: grab.info_hash.clone(),
+            title: grab.release_title.clone(),
         })
         .collect();
     for (gid, name, short) in store.anidb_groups().await? {
@@ -495,19 +505,25 @@ pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, Ap
     let release_profiles = crate::profiles::release_profiles(state).await?;
     let delay_profiles = crate::profiles::delay_profiles(state).await?;
     let tags = store.franchise_tags().await?;
-    let mut existing: HashMap<i64, ExistingFile> = HashMap::new();
+    // What each file is, by episode: judged by the release it came from when Sonoko downloaded it. Shoko may have
+    // renamed the file, and AniDB calls a REPACK version 1.
+    let taken: HashMap<i64, &DownloadedGrab> =
+        downloaded.iter().flat_map(|grab| grab.shoko_file_ids.iter().map(move |file| (*file, grab))).collect();
+    let mut on_disk: HashMap<i64, Vec<(ExistingFile, String, i64)>> = HashMap::new();
     for file in &files {
-        let parsed = sonoko_parser::parse_release(file_name(&file.path));
-        let quality = parsed.as_ref().map_or_else(|| sonoko_parser::parse_quality(file_name(&file.path)), |parsed| parsed.quality);
-        existing.insert(
-            file.eid,
-            ExistingFile {
-                quality_id: quality.quality.id().into(),
-                format_score: 0,
-                group: file.release_group.clone().or_else(|| parsed.as_ref().and_then(|parsed| parsed.group.clone())),
-                version: file.version.and_then(|version| u32::try_from(version).ok()).unwrap_or(quality.revision.version),
-            },
-        );
+        let grab = taken.get(&file.shoko_file_id).filter(|grab| grab.shoko_file_ids.len() == 1);
+        let name = grab.map_or_else(|| file_name(&file.path).to_string(), |grab| grab.release_title.clone());
+        let parsed = sonoko_parser::parse_release(&name);
+        let quality = parsed.as_ref().map_or_else(|| sonoko_parser::parse_quality(&name), |parsed| parsed.quality);
+        let named = parsed.as_ref().map_or(quality.revision.version, |parsed| parsed.version.max(quality.revision.version));
+        let version = file.version.and_then(|version| u32::try_from(version).ok()).unwrap_or(1).max(named);
+        let existing = ExistingFile {
+            quality_id: quality.quality.id().into(),
+            format_score: 0,
+            group: file.release_group.clone().or_else(|| parsed.as_ref().and_then(|parsed| parsed.group.clone())),
+            version,
+        };
+        on_disk.entry(file.eid).or_default().push((existing, name, file.size));
     }
     let episodes: HashMap<i64, CatalogEpisode> = catalog_episodes.into_iter().map(|episode| (episode.eid, episode)).collect();
     for franchise in franchises.values() {
@@ -541,13 +557,31 @@ pub(crate) async fn load(state: &AppState, automatic: bool) -> Result<Loaded, Ap
                 delay,
                 monitored: mine.iter().filter(|episode| episode.monitored && franchise.monitored).map(|episode| episode.eid).collect(),
                 missing_by_entry,
-                existing: mine.iter().filter_map(|episode| existing.get(&episode.eid).map(|file| (episode.eid, file.clone()))).collect(),
+                existing: HashMap::new(),
                 runtime,
                 // The franchise's own rule, else the library's.
                 audio: franchise.audio_language.as_deref().map_or(settings.audio_language, sonoko_decision::language::AudioRule::parse),
                 english_groups: Vec::new(),
             },
         );
+        // The best file of each episode, by the franchise's own profile.
+        let rules = &context.rules[&franchise.id];
+        let best: HashMap<i64, ExistingFile> = mine
+            .iter()
+            .filter_map(|episode| {
+                let scored = on_disk.get(&episode.eid)?.iter().map(|(file, name, size)| ExistingFile {
+                    format_score: sonoko_decision::decide::score_of_name(&context, rules, name, *size),
+                    ..file.clone()
+                });
+                let best = scored.max_by_key(|file| {
+                    (sonoko_decision::decide::profile_rank(&rules.profile, file.quality_id), file.format_score, file.version)
+                })?;
+                Some((episode.eid, best))
+            })
+            .collect();
+        if let Some(rules) = context.rules.get_mut(&franchise.id) {
+            rules.existing = best;
+        }
     }
     Ok(Loaded {
         context,

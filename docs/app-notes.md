@@ -596,6 +596,15 @@ outside the job list. These polls tell the browsers about the queue only.
 
 `GET /timings` works out each step from the grab's own times: `published_at` (from the release's age when grabbed) and
 `finished_at` are kept from 0.1.34 on. `GET /timings/waits` lists the settings that add a wait.
+A release downloaded more than once for the same episodes counts once, the first time.
+
+## Never the same release twice
+
+`already_downloaded` refuses a release that was downloaded for the same episode before (by guid, info hash or title), in
+every search; picking it by hand still works. It is a stop for the whole class of upgrade loops: 0.1.34 and earlier took a
+REPACK at every RSS sync, since its name says version 2 and AniDB, and so Shoko, says version 1. A file in the library is
+now judged by the release it came from (quality, version, custom format score), and by its name only when Sonoko didn't
+download it. An episode with several files is judged by its best.
 
 ## Shoko group sync
 

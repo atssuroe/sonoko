@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The same release could be downloaded again at every RSS sync.** A REPACK counts as version 2 by its name, but AniDB calls
+  its file version 1, so Sonoko kept taking it as an upgrade of itself. Custom format scores could do the same, since files in
+  the library counted as scoring 0. Files are now judged by the release they came from, and Sonoko never takes the same
+  release twice for an episode by itself. Pick it by hand to download it again.
+- A release already in the queue could be grabbed a second time when it had a custom format score.
+- **Timings** named the franchise instead of the anime, could show a time below zero for a release that came out early, and
+  counted repeated downloads each time.
+
 ### Changed
 
 - The documentation is rewritten: a new front page, guides to using Sonoko and to Jellyfin, artwork and collections, and

@@ -131,6 +131,20 @@ fn a_good_release_is_approved() {
     assert_eq!(decision.custom_format_score, 50);
 }
 
+/// A release taken once isn't taken again for the same episode, by any of its names; a better one still is.
+#[test]
+fn nothing_is_downloaded_twice() {
+    let mut c = context();
+    let title = "[GoodSubs] Hoshi no Uta - 05 (1080p) [Dual Audio]";
+    c.downloaded.push(Downloaded { eids: vec![1005], title: title.to_uppercase(), ..Downloaded::default() });
+    rejected_with(&c, release(title, Protocol::Torrent, 1400), "Already downloaded");
+    assert!(decide(&c, release("[GoodSubs] Hoshi no Uta - 05v2 (1080p) [Dual Audio]", Protocol::Torrent, 1400)).approved());
+    c.downloaded = vec![Downloaded { eids: vec![1006], title: title.into(), ..Downloaded::default() }];
+    assert!(decide(&c, release(title, Protocol::Torrent, 1400)).approved(), "another episode's");
+    // What a file there scores, measured like a release.
+    assert_eq!(score_of_name(&c, &c.rules[&1], title, 0), 50);
+}
+
 #[test]
 fn every_specification_has_a_reason() {
     let mut c = context();
