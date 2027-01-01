@@ -158,6 +158,7 @@ function Duplicates() {
               commandName="MoveDuplicates"
               folderSetting="duplicatesFolder"
               folderLabel={translate('DuplicatesFolder')}
+              hintKey="MoveAllDuplicatesInto"
               message={translate('MoveAllDuplicatesMessage')}
             />
             <Table columns={COLUMNS}>

@@ -11,6 +11,10 @@
 - A release already in the queue could be grabbed a second time when it had a custom format score.
 - **Timings** named the franchise instead of the anime, could show a time below zero for a release that came out early, and
   counted repeated downloads each time.
+- **Filling in missing artwork held up other tasks**, such as Check Health and the release times, for as long as it ran.
+  Artwork tasks now have a queue of their own.
+- Filling in artwork got slower with every picture, as Sonoko read all the earlier ones again each time.
+- Activity > Duplicates said Move All moves every file listed. It moves the extra copies only, and now says so.
 
 ### Changed
 

@@ -767,8 +767,14 @@ A picture of an item's own (`artwork_keep.rs`, phase 3) is a row of the same tab
   chosen for a sequel's own show stays off the show it joins, and returns if they part.
 - A change belongs to the franchise holding its anime now (`aid`), so joining franchises, which deletes one, loses nothing.
 - One job, `CheckArtwork`, every five minutes: it does something when Jellyfin's last scan ended after the last check, or
-  an hour has passed. There is no nightly run, no step after a group sync (the scan that follows does it) and no lane of
-  its own: pictures go one at a time. It never runs during a scan.
+  an hour has passed. There is no nightly run, no step after a group sync (the scan that follows does it). It never runs
+  during a scan.
+- All artwork jobs share the `artwork` lane, one at a time. They were in the housekeeping lane until a fill of thousands of
+  pictures held up the health check, release times and collections for as long as it ran. `CheckArtwork` still waits for a
+  fill.
+- The lists of chosen pictures (`own_artwork`, `standing_artwork`) are read from the index `artwork_change_listed` alone.
+  They are read for every picture set, and the rows hold the pictures' bytes. A column added to those lists goes in the index
+  too.
 - `artwork_put` has the image tag Jellyfin gave each picture. Another tag is a loss, the second within a day is left, and
   tried again a day after the first.
 - Where Shokofin ignores the preferred image, choices are not made the item's own by themselves: the window offers it.

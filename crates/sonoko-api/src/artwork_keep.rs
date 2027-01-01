@@ -274,7 +274,7 @@ async fn shared_picture(
 
 pub fn register(state: &AppState) {
     let job_state = state.clone();
-    state.jobs.register(TASK, Lane::Housekeeping, move |context: JobContext| {
+    state.jobs.register(TASK, Lane::Artwork, move |context: JobContext| {
         let state = job_state.clone();
         async move { check(&state, context.trigger != "scheduled").await }
     });

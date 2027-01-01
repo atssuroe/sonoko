@@ -28,17 +28,17 @@ pub const FOLLOW: &str = "FollowArtworkSets";
 
 pub fn register(state: &AppState) {
     let job_state = state.clone();
-    state.jobs.register(APPLY, Lane::Housekeeping, move |context: JobContext| {
+    state.jobs.register(APPLY, Lane::Artwork, move |context: JobContext| {
         let state = job_state.clone();
         async move { apply(&state, &context.payload).await }
     });
     let job_state = state.clone();
-    state.jobs.register(UNDO, Lane::Housekeeping, move |context: JobContext| {
+    state.jobs.register(UNDO, Lane::Artwork, move |context: JobContext| {
         let state = job_state.clone();
         async move { undo(&state, &context.payload).await }
     });
     let job_state = state.clone();
-    state.jobs.register(FOLLOW, Lane::Housekeeping, move |context: JobContext| {
+    state.jobs.register(FOLLOW, Lane::Artwork, move |context: JobContext| {
         let state = job_state.clone();
         async move {
             if context.trigger != "scheduled" {
