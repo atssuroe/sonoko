@@ -37,7 +37,7 @@ const KINDS: [(Slot, &str, Shape); 5] = [
 
 pub fn register(state: &AppState) {
     let job_state = state.clone();
-    state.jobs.register(TASK, Lane::Housekeeping, move |context: JobContext| {
+    state.jobs.register(TASK, Lane::Artwork, move |context: JobContext| {
         let state = job_state.clone();
         async move { run(&state, &context).await }
     });

@@ -689,6 +689,7 @@ All background work runs as rows in the persistent `job` table, processed by an 
 | `handoff` | 2 | collect, transfer, verify timeouts |
 | `engine` | 1 | franchise recompute, episode-state refresh |
 | `housekeeping` | 1 | cleanup, backups, log rotation |
+| `artwork` | 1 | checking, filling in and setting artwork |
 
 ### Scheduled tasks (defaults, editable under System → Tasks)
 

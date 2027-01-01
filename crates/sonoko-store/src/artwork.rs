@@ -66,11 +66,24 @@ pub struct ArtworkBatch {
 /// The franchise a change belongs to now.
 const FRANCHISE: &str =
     "COALESCE((SELECT entry.franchise_id FROM franchise_entry AS entry WHERE entry.aid = artwork_change.aid), franchise_id, 0)";
+/// A column added here belongs in the index `artwork_change_listed` too, or the lists read through every picture again.
 const COLUMNS: &str = "aid, own, wide, target, slot, entry_kind, entry_id, uid, source, content_type, previous_uid, previous_link_json, items_json, state, batch_id, remote_id";
 
 /// What [`change`] reads.
 fn columns() -> String {
     format!("id, at, {FRANCHISE}, {COLUMNS}")
+}
+
+/// The choices in force, newest first: all, or only items' own. From the index alone, as they are read for every picture
+/// that is set and the rows hold the pictures.
+fn standing_sql(own: bool) -> String {
+    format!(
+        "SELECT {} FROM artwork_change INDEXED BY artwork_change_listed WHERE {}state <> 'undone'
+             AND id = (SELECT MAX(id) FROM artwork_change AS other WHERE other.target = artwork_change.target
+                       AND other.slot = artwork_change.slot AND other.state <> 'undone') ORDER BY id DESC",
+        columns(),
+        if own { "own = 1 AND " } else { "" }
+    )
 }
 
 /// An item with a picture of its own, as Sonoko last left it.
@@ -165,13 +178,7 @@ impl Store {
 
     /// The pictures of items' own that stand, newest first.
     pub async fn own_artwork(&self) -> Result<Vec<ArtworkChange>> {
-        let sql = format!(
-            "SELECT {} FROM artwork_change WHERE own = 1 AND state <> 'undone' AND id = (SELECT MAX(id) FROM artwork_change AS other
-                 WHERE other.target = artwork_change.target AND other.slot = artwork_change.slot AND other.state <> 'undone')
-             ORDER BY id DESC",
-            columns()
-        );
-        Ok(sqlx::query(&sql).fetch_all(self.pool()).await?.iter().map(change).collect())
+        Ok(sqlx::query(&standing_sql(true)).fetch_all(self.pool()).await?.iter().map(change).collect())
     }
 
     /// The choice that stood for the same slot before this one, if it still would.
@@ -273,13 +280,7 @@ impl Store {
 
     /// Every choice in force, newest first.
     pub async fn standing_artwork(&self) -> Result<Vec<ArtworkChange>> {
-        let sql = format!(
-            "SELECT {} FROM artwork_change WHERE state <> 'undone' AND id = (SELECT MAX(id) FROM artwork_change AS other
-                 WHERE other.target = artwork_change.target AND other.slot = artwork_change.slot AND other.state <> 'undone')
-             ORDER BY id DESC",
-            columns()
-        );
-        Ok(sqlx::query(&sql).fetch_all(self.pool()).await?.iter().map(change).collect())
+        Ok(sqlx::query(&standing_sql(false)).fetch_all(self.pool()).await?.iter().map(change).collect())
     }
 
     /// The TMDB show and season set by hand for an anime.
@@ -401,5 +402,52 @@ impl Store {
         .await?
         .rows_affected();
         Ok((removed, sqlx::query_scalar("SELECT items_json FROM artwork_change").fetch_all(self.pool()).await?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(target: &str) -> ArtworkChange {
+        ArtworkChange {
+            franchise_id: 1,
+            own: true,
+            target: target.into(),
+            slot: "logo".into(),
+            entry_kind: "anidb".into(),
+            entry_id: "1".into(),
+            source: "TMDB".into(),
+            content_type: "image/png".into(),
+            data: Some(vec![7; 300_000]),
+            items_json: "[]".into(),
+            ..Default::default()
+        }
+    }
+
+    /// The lists are read for every picture set, so they must not read through the pictures, which are in the same rows.
+    #[tokio::test]
+    async fn the_lists_of_chosen_pictures_never_read_the_pictures() {
+        let store = Store::open_in_memory().await.unwrap();
+        sqlx::query("INSERT INTO franchise (id, anchor_aid, title, quality_profile_id, added_at) VALUES (1, 1, 'Show', 1, 'now')")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let first = store.add_artwork_change(&picture("show:anidb:1")).await.unwrap();
+        let second = store.add_artwork_change(&picture("show:anidb:1")).await.unwrap();
+        let other = store.add_artwork_change(&picture("show:anidb:2")).await.unwrap();
+        let ids = |changes: Vec<ArtworkChange>| changes.iter().map(|change| change.id).collect::<Vec<_>>();
+        assert_eq!(ids(store.own_artwork().await.unwrap()), [other, second], "the newest of each, newest first");
+        store.set_artwork_change_state(second, "undone").await.unwrap();
+        assert_eq!(ids(store.own_artwork().await.unwrap()), [other, first]);
+        assert_eq!(ids(store.standing_artwork().await.unwrap()), [other, first]);
+
+        for sql in [standing_sql(true), standing_sql(false)] {
+            let plan: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(&format!("EXPLAIN QUERY PLAN {sql}")).fetch_all(store.pool()).await.unwrap();
+            let of_changes: Vec<&String> =
+                plan.iter().map(|(.., step)| step).filter(|step| step.contains("artwork_change") || step.contains("other")).collect();
+            assert!(of_changes.len() == 2 && of_changes.iter().all(|step| step.contains("COVERING INDEX")), "{plan:?}");
+        }
     }
 }

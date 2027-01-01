@@ -230,7 +230,7 @@ The feature adds two crates and one migration. Everything else extends code Sono
 | `sonoko-shoko` | Series, episode and TMDB image lists; set preferred; upload; TMDB cross-references |
 | `sonoko-decision` | Pure scoring, and grouping of items that share an entry |
 | `sonoko-api/src/artwork.rs` | Routes, applying, keeping |
-| `sonoko-jobs` | A new `Artwork` lane, two jobs at a time |
+| `sonoko-jobs` | A new `Artwork` lane, one job at a time |
 | `ui/frontend/src/Series/Franchise/` | The Artwork page |
 
 Add both new crates to the adapter list in `CLAUDE.md`.

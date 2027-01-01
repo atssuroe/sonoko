@@ -19,6 +19,8 @@ interface MoveAllButtonProps {
   commandName: 'MoveWrongAudio' | 'MoveDuplicates';
   folderSetting: 'wrongAudioFolder' | 'duplicatesFolder';
   folderLabel: string;
+  /** What Move All does, beside the button, with the folder set. */
+  hintKey: 'MoveAllInto' | 'MoveAllDuplicatesInto';
   message: string;
 }
 
@@ -37,6 +39,7 @@ function MoveAllButton({
   commandName,
   folderSetting,
   folderLabel,
+  hintKey,
   message,
 }: MoveAllButtonProps) {
   const queryClient = useQueryClient();
@@ -80,7 +83,7 @@ function MoveAllButton({
 
         <span className={styles.hint}>
           {folder ? (
-            translate('MoveAllInto', { folder })
+            translate(hintKey, { folder })
           ) : (
             <>
               {translate('MoveAllNoFolder', { folder: folderLabel })}{' '}
