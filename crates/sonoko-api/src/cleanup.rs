@@ -421,20 +421,26 @@ fn free_name(directory: &Path, name: &std::ffi::OsStr) -> PathBuf {
 
 /// The files to move from duplicated episodes: those not kept anywhere, and only when every episode the file covers
 /// is a duplicated one that keeps another file. `groups` is each duplicated episode with its files and which is kept;
-/// `file_eids` every episode each file covers.
-pub fn duplicate_moves(groups: &[(i64, Vec<(i64, bool)>)], file_eids: &HashMap<i64, Vec<i64>>) -> Vec<i64> {
+/// `file_eids` every episode each file covers, and how much of it (percent). A part of an episode, as an episode of a show
+/// that is also in a film, may go when a file that is kept in its place holds as much of it.
+pub fn duplicate_moves(groups: &[(i64, Vec<(i64, bool)>)], file_eids: &HashMap<i64, Vec<(i64, i64)>>) -> Vec<i64> {
     let kept: HashSet<i64> = groups.iter().flat_map(|(_, files)| files.iter().filter(|(_, keep)| *keep).map(|(file, _)| *file)).collect();
     let duplicated: HashMap<i64, i64> =
         groups.iter().filter_map(|(eid, files)| files.iter().find(|(_, keep)| *keep).map(|(file, _)| (*eid, *file))).collect();
+    let covered = |file: i64, eids: &[(i64, i64)]| {
+        let whole: Vec<i64> = eids.iter().filter(|(_, percent)| *percent >= 100).map(|(eid, _)| *eid).collect();
+        let keepers: Vec<i64> = whole.iter().filter_map(|eid| duplicated.get(eid).copied()).filter(|keeper| *keeper != file).collect();
+        let held = |eid: i64, part: i64| {
+            let holds =
+                |keeper: &i64| file_eids.get(keeper).is_some_and(|eids| eids.iter().any(|(other, has)| *other == eid && *has >= part));
+            keepers.iter().any(holds)
+        };
+        !whole.is_empty() && keepers.len() == whole.len() && eids.iter().all(|(eid, percent)| *percent >= 100 || held(*eid, *percent))
+    };
     let mut out: Vec<i64> = groups
         .iter()
         .flat_map(|(_, files)| files.iter().map(|(file, _)| *file))
-        .filter(|file| !kept.contains(file))
-        .filter(|file| {
-            file_eids
-                .get(file)
-                .is_some_and(|eids| !eids.is_empty() && eids.iter().all(|eid| duplicated.get(eid).is_some_and(|keeper| keeper != file)))
-        })
+        .filter(|file| !kept.contains(file) && file_eids.get(file).is_some_and(|eids| covered(*file, eids)))
         .collect();
     out.sort_unstable();
     out.dedup();
@@ -451,11 +457,63 @@ async fn planned_duplicate_moves(state: &AppState) -> Result<Vec<i64>, ApiError>
             (group["eid"].as_i64().unwrap_or(0), files)
         })
         .collect();
-    let mut file_eids: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut file_eids: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
     for file in state.store.files_on_disk().await? {
-        file_eids.entry(file.shoko_file_id).or_default().push(file.eid);
+        file_eids.entry(file.shoko_file_id).or_default().push((file.eid, file.percent));
     }
     Ok(duplicate_moves(&groups, &file_eids))
+}
+
+/// Moves the identical copies of the files that stay: every place of a file but the one to keep. Each only while the one to
+/// keep is there, and is another file on the disk than the one that goes.
+async fn move_copies(state: &AppState) -> Result<MoveSummary, ApiError> {
+    let several = crate::activity::places_to_keep(&state.store.all_locations().await?);
+    let maps = state.store.path_maps().await?;
+    let mut summary = MoveSummary { text: String::new(), done: 0, failures: 0 };
+    let mut first = String::new();
+    let mut files: Vec<_> = several.into_values().collect();
+    files.sort_by_key(|places| places[0].location_id);
+    for places in files {
+        let local = |place: &sonoko_store::LibraryLocation| crate::handoff::to_local(&maps, "shoko", None, &place.path);
+        for copy in &places[1..] {
+            let moved = match apart(&local(&places[0]), &local(copy)) {
+                Ok(()) => move_location(state, copy.location_id, Reason::Duplicate).await.map(|_| ()),
+                Err(reason) => Err(reason),
+            };
+            match moved {
+                Ok(()) => summary.done += 1,
+                Err(error) => {
+                    tracing::warn!(%error, path = %copy.path, "could not move an identical copy out of the library");
+                    if first.is_empty() {
+                        first = error;
+                    }
+                    summary.failures += 1;
+                }
+            }
+        }
+    }
+    if summary.done > 0 {
+        summary.text = format!("moved {} identical cop{}", summary.done, if summary.done == 1 { "y" } else { "ies" });
+    }
+    if summary.failures > 0 {
+        let start = if summary.done > 0 { format!("{} ", summary.text) } else { String::new() };
+        summary.text = format!("{start}({} identical copies could not move: {first})", summary.failures);
+    }
+    Ok(summary)
+}
+
+/// Whether moving `copy` leaves `keep`: not when two paths lead to one file, as with a folder Shoko has twice.
+fn apart(keep: &Path, copy: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let read = |path: &Path| std::fs::metadata(path).map_err(|error| format!("Sonoko cannot see {}: {error}", path.display()));
+    let (kept, gone) = (read(keep)?, read(copy)?);
+    if !kept.is_file() || kept.len() != gone.len() {
+        return Err(format!("{} is not the same file any more", keep.display()));
+    }
+    if (kept.dev(), kept.ino()) == (gone.dev(), gone.ino()) && kept.nlink() < 2 {
+        return Err(format!("{} and {} are one file", keep.display(), copy.display()));
+    }
+    Ok(())
 }
 
 // ── The task ────────────────────────────────────────────────────────────────
@@ -504,10 +562,21 @@ async fn move_all(state: &AppState, reason: Reason) -> Result<String, JobError> 
         Reason::WrongAudio => wrong_files(state).await.map_err(message)?.iter().map(|file| file.shoko_file_id).collect(),
         Reason::Duplicate => planned_duplicate_moves(state).await.map_err(message)?,
     };
-    if files.is_empty() {
+    let mut summary = move_files(state, &files, reason).await;
+    // The same file in two places. Only here: a library can have hundreds, which nobody asked the task to move.
+    if reason == Reason::Duplicate {
+        let copies = move_copies(state).await.map_err(message)?;
+        if files.is_empty() {
+            summary.text = copies.text;
+        } else if !copies.text.is_empty() {
+            summary.text = format!("{}, {}", summary.text, copies.text);
+        }
+        summary.done += copies.done;
+        summary.failures += copies.failures;
+    }
+    if summary.done + summary.failures == 0 {
         return Ok("Nothing to move".into());
     }
-    let summary = move_files(state, &files, reason).await;
     refresh_health(state).await;
     let mut chars = summary.text.chars();
     let text = chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
@@ -678,15 +747,40 @@ mod tests {
     fn duplicates_move_only_when_every_episode_keeps_another_file() {
         // Episode 1: files 10 (kept) and 11. Episode 2: files 20 (kept) and 12, a batch covering 1–3, and episode 3
         // only in the batch. File 13 covers episode 1 only and is not kept.
+        let whole = |files: &[(i64, &[i64])]| -> HashMap<i64, Vec<(i64, i64)>> {
+            files.iter().map(|(file, eids)| (*file, eids.iter().map(|eid| (*eid, 100)).collect())).collect()
+        };
         let groups = vec![(1, vec![(10, true), (11, false), (12, false), (13, false)]), (2, vec![(20, true), (12, false)])];
-        let file_eids: HashMap<i64, Vec<i64>> =
-            [(10, vec![1]), (11, vec![1]), (12, vec![1, 2, 3]), (13, vec![1]), (20, vec![2])].into_iter().collect();
+        let file_eids = whole(&[(10, &[1]), (11, &[1]), (12, &[1, 2, 3]), (13, &[1]), (20, &[2])]);
         // The batch holds episode 3 alone, so it stays.
         assert_eq!(duplicate_moves(&groups, &file_eids), [11, 13]);
         // A file kept for one episode stays for all.
         let groups = vec![(1, vec![(10, true), (30, false)]), (2, vec![(30, true), (31, false)])];
-        let file_eids: HashMap<i64, Vec<i64>> = [(10, vec![1]), (30, vec![1, 2]), (31, vec![2])].into_iter().collect();
-        assert_eq!(duplicate_moves(&groups, &file_eids), [31]);
+        assert_eq!(duplicate_moves(&groups, &whole(&[(10, &[1]), (30, &[1, 2]), (31, &[2])])), [31]);
+        // Episode 1 is also a quarter of a film (9). Its extra copy goes when the one that stays holds that quarter too.
+        let groups = vec![(1, vec![(10, true), (11, false)])];
+        let part = |keeper: Vec<(i64, i64)>| HashMap::from([(10, keeper), (11, vec![(1, 100), (9, 25)])]);
+        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100), (9, 25)])), [11]);
+        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100)])), Vec::<i64>::new());
+        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100), (9, 10)])), Vec::<i64>::new());
+    }
+
+    #[test]
+    fn a_copy_goes_only_while_the_other_stays() {
+        let dir = std::env::temp_dir().join(format!("sonoko-apart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("show")).unwrap();
+        let (one, two) = (dir.join("show/01.mkv"), dir.join("show/copy.mkv"));
+        std::fs::write(&one, b"video").unwrap();
+        std::fs::write(&two, b"video").unwrap();
+        assert!(apart(&one, &two).is_ok());
+        assert!(apart(&dir.join("gone.mkv"), &two).is_err(), "the one to keep isn't there");
+        // The same folder under two names: moving one would take both.
+        std::os::unix::fs::symlink(dir.join("show"), dir.join("again")).unwrap();
+        assert!(apart(&one, &dir.join("again/01.mkv")).unwrap_err().contains("are one file"));
+        std::fs::write(&two, b"other video").unwrap();
+        assert!(apart(&one, &two).is_err(), "no longer the same");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

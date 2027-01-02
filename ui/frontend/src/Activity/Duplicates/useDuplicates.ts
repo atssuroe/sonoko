@@ -12,6 +12,8 @@ export interface DuplicateFile {
   quality: string;
   version: number;
   keep?: boolean;
+  /** The same file in another place than the one to keep. */
+  copy?: boolean;
 }
 
 export interface DuplicateEpisode {

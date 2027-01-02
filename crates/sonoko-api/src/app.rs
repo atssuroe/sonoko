@@ -387,8 +387,58 @@ pub async fn delete_custom_filter(State(state): State<AppState>, Path(id): Path<
     if state.store.delete_custom_filter(id).await? { Ok(Json(json!({}))) } else { Err(ApiError::not_found()) }
 }
 
+// ── Disk space ──────────────────────────────────────────────────────────────
+
+/// `GET /diskspace`: the drives of Sonoko's config folder, Shoko's managed folders and the download folders, each once,
+/// under the first of those on it. Folders Sonoko cannot see are left out.
+pub async fn disk_space(State(state): State<AppState>) -> Result<Json<Vec<Value>>, ApiError> {
+    let maps = state.store.path_maps().await?;
+    let mut places = vec![(std::path::PathBuf::from(&state.info.app_data), "Sonoko".to_string())];
+    for folder in state.store.folders().await? {
+        places.push((crate::handoff::to_local(&maps, "shoko", None, &folder.path), folder.name));
+    }
+    for map in maps.iter().filter(|map| map.service == "download_client") {
+        places.push((std::path::PathBuf::from(&map.local_prefix), "Downloads".to_string()));
+    }
+    // A network drive that is away can hold this up, so not on the server's own threads.
+    let found = tokio::task::spawn_blocking(move || drives(&places)).await.map_err(|error| ApiError::internal(error.to_string()))?;
+    Ok(Json(found))
+}
+
+fn drives(places: &[(std::path::PathBuf, String)]) -> Vec<Value> {
+    use std::os::unix::fs::MetadataExt;
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for (path, label) in places {
+        let (Ok(meta), Ok(drive)) = (std::fs::metadata(path), rustix::fs::statvfs(path)) else { continue };
+        if drive.f_blocks > 0 && seen.insert(meta.dev()) {
+            found.push(json!({
+                "path": path.display().to_string(),
+                "label": label,
+                "freeSpace": drive.f_bavail * drive.f_frsize,
+                "totalSpace": drive.f_blocks * drive.f_frsize,
+            }));
+        }
+    }
+    found
+}
+
 // ── Fixed until their milestones ────────────────────────────────────────────
 
 pub async fn empty_list() -> Json<Value> {
     Json(json!([]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_drive_is_listed_once() {
+        let here = std::env::temp_dir();
+        let places = [(here.clone(), "Sonoko".to_string()), (here.clone(), "Anime".into()), (here.join("not-there"), "Gone".into())];
+        let found = drives(&places);
+        assert_eq!((found.len(), found[0]["label"].as_str()), (1, Some("Sonoko")));
+        assert!(found[0]["totalSpace"].as_u64().unwrap() > 0);
+    }
 }

@@ -478,6 +478,12 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
 - **Automatic duplicates.** `duplicate_moves` takes the Duplicates page's "keep best" (quality weight, version,
   size) and moves a file only when it is kept in no episode and every episode it covers is a duplicated one that keeps
   another file, so a batch that alone holds an episode stays.
+- **Parts of episodes.** An episode of a show that AniDB also has as a part of a film is linked to both, the film at less
+  than 100%. That part doesn't keep an extra copy in the library when the file kept in its place holds as much of it. Files that
+  hold only a part of an episode are never the one to keep.
+- **Identical copies.** One Shoko file with several locations is what Shoko's own Duplicate Files page lists. Each
+  location is a row; the one in the folder with the most files is kept. Only Move All moves the others, and only after
+  checking that the kept one is there and is not the same file under another path.
 - **Health.** The AudioLanguage warning names files (not grabs) and points to Activity > Wrong Audio; a CleanupFolder
   warning appears when a configured folder does not exist in the container.
 - **Move All.** The pages' Move All runs the `MoveWrongAudio` or `MoveDuplicates` job (housekeeping lane, one of each
@@ -597,6 +603,13 @@ outside the job list. These polls tell the browsers about the queue only.
 `GET /timings` works out each step from the grab's own times: `published_at` (from the release's age when grabbed) and
 `finished_at` are kept from 0.1.34 on. `GET /timings/waits` lists the settings that add a wait.
 A release downloaded more than once for the same episodes counts once, the first time.
+
+## Downloads Sonoko may not remove
+
+A client running as another user makes a batch's folder one that Sonoko can read but not take files out of: a rename and a
+delete in it are refused. `transfer` then copies each file, checks it is whole, and the hand-off goes on. The client
+clears the download: SABnzbd with "Remove completed", and for torrents set to Move, when the torrent is taken out. Until
+0.1.34 the hand-off stopped at the first file after copying it, and the retry each minute copied it again.
 
 ## Never the same release twice
 

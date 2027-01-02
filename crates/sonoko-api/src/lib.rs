@@ -334,7 +334,7 @@ pub fn router(state: AppState) -> Router {
             get(profiles::get_delay_profile).put(profiles::edit_delay_profile).delete(profiles::delete_delay_profile),
         )
         .route("/api/v3/indexerFlag", get(app::empty_list))
-        .route("/api/v3/diskspace", get(app::empty_list))
+        .route("/api/v3/diskspace", get(app::disk_space))
         // Sonarr's UI asks for these to show tag use; Sonoko has none of them.
         .route("/api/v3/episodeFile", get(app::empty_list))
         .route("/api/v3/importlist", get(app::empty_list))

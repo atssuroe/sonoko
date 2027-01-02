@@ -67,7 +67,8 @@ function History() {
   const customFilters = useCustomFiltersList('history');
 
   const isFetchingAny = isLoading || isEpisodesFetching;
-  const isAllPopulated = isFetched && (isEpisodesFetched || !records.length);
+  // Sonoko: no episodes are fetched for a page of entries without one (artwork changes, moved files).
+  const isAllPopulated = isFetched && (isEpisodesFetched || !episodeIds.length);
   const hasError = error || episodesError;
 
   const handleFilterSelect = useCallback(

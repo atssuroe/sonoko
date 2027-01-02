@@ -90,6 +90,7 @@ function FileRow({
         {file.keep ? (
           <Label kind={kinds.SUCCESS}>{translate('KeepBest')}</Label>
         ) : null}
+        {file.copy ? <Label>{translate('IdenticalCopy')}</Label> : null}
       </TableRowCell>
       <TableRowCell>{formatBytes(file.size)}</TableRowCell>
       <TableRowCell>
@@ -166,7 +167,9 @@ function Duplicates() {
                 {data.flatMap((episode) =>
                   episode.files.map((file) => (
                     <FileRow
-                      key={`${episode.eid}-${file.shokoFileId}`}
+                      key={`${episode.eid}-${
+                        file.locationId ?? file.shokoFileId
+                      }`}
                       episode={episode}
                       file={file}
                     />

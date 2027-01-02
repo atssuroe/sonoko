@@ -187,9 +187,11 @@ async fn the_resources_the_ui_loads_first() {
         api(&state, "GET", "/api/v3/language", None).await.json().as_array().unwrap().iter().any(|language| language["name"] == "Japanese")
     );
     assert_eq!(api(&state, "GET", "/api/v3/qualityprofile", None).await.json()[0]["id"], 1);
-    for empty in ["/api/v3/indexerFlag", "/api/v3/diskspace", "/api/v3/command", "/api/v3/customFilter", "/api/v3/tag"] {
+    for empty in ["/api/v3/indexerFlag", "/api/v3/command", "/api/v3/customFilter", "/api/v3/tag"] {
         assert_eq!(api(&state, "GET", empty, None).await.json(), json!([]), "{empty}");
     }
+    let drives = api(&state, "GET", "/api/v3/diskspace", None).await.json();
+    assert!(drives.as_array().unwrap().iter().all(|drive| drive["totalSpace"].as_u64() >= drive["freeSpace"].as_u64()), "{drives}");
     assert_eq!(api(&state, "GET", "/api/v3/queue/status", None).await.json()["totalCount"], 0);
     let status = api(&state, "GET", "/api/v3/system/status", None).await.json();
     assert_eq!(status["appName"], "Sonoko");

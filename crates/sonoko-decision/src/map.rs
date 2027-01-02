@@ -184,6 +184,9 @@ pub fn map_release(catalog: &Catalog, release: &AnimeRelease) -> Vec<Mapping> {
         if let Some(mut mapping) = resolve(franchise, entry, release) {
             mapping.title_score = score;
             mapping.confidence = (score * mapping.resolved.weight() * 1000.0).round() / 1000.0;
+            if mapping.resolved == Resolved::Batch && mapping.note.is_some() {
+                mapping.confidence = mapping.confidence.min(NOT_THE_MOVIE);
+            }
             if !out.iter().any(|have| have.franchise_id == mapping.franchise_id && have.aid == mapping.aid && have.eids == mapping.eids) {
                 out.push(mapping);
             }
@@ -193,6 +196,8 @@ pub fn map_release(catalog: &Catalog, release: &AnimeRelease) -> Vec<Mapping> {
     out
 }
 
+/// How sure a season's batch is to be a movie's: shown, never grabbed automatically.
+const NOT_THE_MOVIE: f64 = 0.6;
 /// How sure a mapping from AniDB tags is when the title's own numbers cannot be read inside the tagged entry.
 const TAG_ONLY: f64 = 0.9;
 /// How sure it is when the title points elsewhere: shown, never grabbed automatically.
@@ -214,6 +219,7 @@ pub fn map_by_ids(catalog: &Catalog, release: &AnimeRelease, aid: i64, eid: Opti
     let tagged = eid.filter(|eid| entry.episodes.iter().any(|episode| episode.eid == *eid));
     let by_title = resolve(franchise, Some(e), release).filter(|mapping| mapping.aid == aid && !mapping.eids.is_empty());
     let (eids, confidence, note) = match (tagged, by_title) {
+        (None, Some(by_title)) if by_title.note.is_some() => (by_title.eids, NOT_THE_MOVIE, by_title.note),
         (None, Some(by_title)) => (by_title.eids, 1.0, None),
         (Some(eid), Some(by_title)) if by_title.eids.contains(&eid) => (by_title.eids, 1.0, None),
         (Some(eid), Some(by_title)) => (
@@ -297,7 +303,11 @@ fn resolve(franchise: &FranchiseInfo, entry_index: Option<usize>, release: &Anim
 
     if release.episodes.is_empty() {
         let eids: Vec<i64> = entry.episodes.iter().filter(|episode| episode.ep_type == REGULAR).map(|episode| episode.eid).collect();
-        return (!eids.is_empty()).then(|| mapping(franchise, entry, eids, Resolved::Batch));
+        // `Title S01 (01-03)` under a movie's title is the series beside it (shorts, a prologue), which AniDB may list among
+        // the movie's extras.
+        let note = (entry.kind == "movie" && release.season.is_some())
+            .then(|| "named as a season, but this is a movie: it may hold the movie's extra episodes".to_string());
+        return (!eids.is_empty()).then(|| Mapping { note, ..mapping(franchise, entry, eids, Resolved::Batch) });
     }
 
     // Native (or by season hint): every number inside the entry's regular range.
@@ -396,7 +406,7 @@ mod tests {
             aid: 4,
             kind: "movie".into(),
             season_number: None,
-            titles: vec!["Kaiju Gakuen the Movie".into()],
+            titles: vec!["Kaiju Gakuen the Movie".into(), "GROTESKAIJU".into()],
             episodes: vec![EpisodeInfo { eid: 5000, ep_type: REGULAR, number: 1, absolute: None }],
         });
         let franchise = FranchiseInfo { franchise_id: 7, titles: vec!["Kaiju Gakuen".into(), "Monster School".into()], entries };
@@ -459,6 +469,11 @@ mod tests {
         assert_eq!((batch.aid, batch.eids.len(), batch.resolved), (2, 13, Resolved::Batch));
         let movie = best(&c, "[Group] Kaiju Gakuen the Movie [BD 1080p]");
         assert_eq!((movie.aid, movie.eids.clone()), (4, vec![5000]));
+        // A season under the movie's name isn't the movie for sure.
+        let shorts = best(&c, "[Trix] GROTESKAIJU S01 (01-03 Batch) 1080p NF WEB-DL AV1 (Dual-Audio)");
+        assert_eq!((shorts.eids.clone(), shorts.confidence, shorts.note.is_some()), (vec![5000], 0.6, true));
+        let tagged = map_by_ids(&c, &parse_release("[Trix] GROTESKAIJU S01 (01-03 Batch) 1080p").unwrap(), 4, None).unwrap();
+        assert_eq!((tagged.eids, tagged.confidence), (vec![5000], 0.6));
         let ova = best(&c, "[Group] Kaiju Gakuen Ni - OVA [1080p]");
         assert_eq!((ova.aid, ova.resolved), (2, Resolved::Special));
         let recap = best(&c, "[Group] Kaiju Gakuen - 12.5 [1080p] [AAAABBBB]");
