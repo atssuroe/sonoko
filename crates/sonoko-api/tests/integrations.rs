@@ -211,6 +211,8 @@ async fn path_maps_are_checked_with_real_folders_and_files() {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: None,
         locations: vec![LocationRow {
             location_id: 1,

@@ -92,6 +92,13 @@ General** as an `X-Api-Key` header. All paths below start with `/api/v3`.
 | `GET /duplicates` | Episodes with more than one file |
 | `DELETE /wrongaudio/location/{id}`, `/duplicates/location/{id}` | Delete a file through Shoko |
 | `POST /wrongaudio/location/{id}/move`, `/duplicates/location/{id}/move` | Move it to its check folder |
+| `GET /links/suspects`; `PUT /links/{fileId}` | Files that seem linked to the wrong episode; mark a link as correct |
+| `POST /links/{fileId}/fix` | Link a file to another episode in Shoko |
+| `GET /dumpfolder`; `PUT /dumpfolder/{id}` | Files in the dump and duplicates folders; choose a file's episode, ignore it, or end its search hold |
+| `POST`, `DELETE /dumpfolder/check` | Check files against the episodes you miss; stop |
+| `POST /dumpfolder/restore` | Bring files into the library |
+| `POST /links/changes/{id}/undo` | Undo a fixed link, a restore or an import |
+| `POST /queue/dump` | Send downloads to the dump folder, or preview that |
 
 ### Jellyfin and artwork
 

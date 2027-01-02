@@ -53,6 +53,8 @@ async fn seed(state: &sonoko_api::AppState) {
         release_group: Some("SubsPlease".into()),
         group: None,
         crc32: Some("11112222".into()),
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 5,

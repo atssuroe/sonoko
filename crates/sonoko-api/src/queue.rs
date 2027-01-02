@@ -189,7 +189,17 @@ async fn poll_once(state: &AppState, manual: bool, quiet: bool) -> JobResult {
             };
             for grab in mine {
                 let item = grab.client_item_id.as_deref().and_then(|id| items.iter().find(|item| item.id.eq_ignore_ascii_case(id)));
-                follow(state, grab, item, &settings).await.map_err(|error| JobError::Retry(error.message()))?;
+                let hand_off = {
+                    // Read before the clients were asked: a hand-off or the dump folder may have taken it since, and its item
+                    // with it, which would look like a lost download here.
+                    let Some(_only) = HandoffGuard::take(&state.queue, grab.id) else { continue };
+                    let now = state.store.grab(grab.id).await.map_err(|error| retry(&error))?;
+                    let Some(now) = now.filter(|now| now.state == grab.state) else { continue };
+                    follow(state, &now, item, &settings).await.map_err(|error| JobError::Retry(error.message()))?
+                };
+                if hand_off {
+                    queue_hand_off(state, grab.id).await;
+                }
             }
             for grab in orphaned.iter().filter(|grab| grab.client_id == row.id) {
                 let present = grab.client_item_id.as_deref().is_some_and(|id| items.iter().any(|item| item.id.eq_ignore_ascii_case(id)));
@@ -244,13 +254,13 @@ fn waits_to_move(grab: &GrabRow, item: &ClientItem, settings: &Settings) -> bool
     settings.seed_before_move && grab.protocol == "torrent" && item.seeding
 }
 
-/// Reconciles one grab with its client item.
-async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, settings: &Settings) -> Result<(), ApiError> {
+/// Reconciles one grab with its client item. Answers whether to hand it off now.
+async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, settings: &Settings) -> Result<bool, ApiError> {
     let Some(item) = item else {
         if seconds_since(grab.grabbed_at.as_deref()) >= GRACE {
             mark_removed(state, grab).await?;
         }
-        return Ok(());
+        return Ok(false);
     };
     state
         .store
@@ -290,9 +300,9 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             }
             // Seed, then move: the torrent stays until the client stops it at its seeding limits (or by hand).
             if waits_to_move(grab, item, settings) {
-                return Ok(());
+                return Ok(false);
             }
-            queue_hand_off(state, grab.id).await;
+            return Ok(true);
         }
         _ => {
             state.events.publish(Event::DownloadProgress {
@@ -323,7 +333,7 @@ async fn follow(state: &AppState, grab: &GrabRow, item: Option<&ClientItem>, set
             }
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 pub(crate) async fn queue_hand_off(state: &AppState, grab_id: i64) {
@@ -406,13 +416,13 @@ async fn clean_up(state: &AppState, client_id: i64, client: &sonoko_clients::Dow
 }
 
 /// Holds a grab's hand-off; released when dropped.
-struct HandoffGuard {
+pub(crate) struct HandoffGuard {
     set: Arc<Mutex<HashSet<i64>>>,
     id: i64,
 }
 
 impl HandoffGuard {
-    fn take(queue: &QueueState, id: i64) -> Option<Self> {
+    pub(crate) fn take(queue: &QueueState, id: i64) -> Option<Self> {
         let taken = queue.handing_off.lock().expect("hand-off lock").insert(id);
         // Built only when taken: a guard dropped here would release another hand-off's claim.
         if taken { Some(Self { set: Arc::clone(&queue.handing_off), id }) } else { None }

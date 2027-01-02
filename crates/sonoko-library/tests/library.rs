@@ -71,6 +71,8 @@ async fn give_file(store: &Store, file_id: i64, eid: i64) {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: file_id,

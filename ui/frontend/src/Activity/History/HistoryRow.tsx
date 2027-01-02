@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import UndoChangeButton from 'Activity/DumpFolder/UndoChangeButton';
 import IconButton from 'Components/Link/IconButton';
 import RelativeDateCell from 'Components/Table/Cells/RelativeDateCell';
 import TableRowCell from 'Components/Table/Cells/TableRowCell';
@@ -24,6 +25,8 @@ import translate from 'Utilities/String/translate';
 import HistoryDetailsModal from './Details/HistoryDetailsModal';
 import HistoryEventTypeCell from './HistoryEventTypeCell';
 import styles from './HistoryRow.module.css';
+
+const UNDOABLE: string[] = ['fileRelinked', 'fileRestored'];
 
 interface HistoryRowProps {
   id: number;
@@ -225,6 +228,17 @@ function HistoryRow(props: HistoryRowProps) {
         if (name === 'details') {
           return (
             <TableRowCell key={name} className={styles.details}>
+              {/* Sonoko: a relink, restore or import can be undone. */}
+              {'changeId' in data && UNDOABLE.includes(eventType) ? (
+                <UndoChangeButton
+                  changeId={String(data.changeId)}
+                  message={
+                    (eventType as string) === 'fileRelinked'
+                      ? translate('UndoRelinkMessage', { name: sourceTitle })
+                      : translate('UndoRestoreMessage', { name: sourceTitle })
+                  }
+                />
+              ) : null}
               <IconButton
                 name={icons.INFO}
                 title={detailsLabel}

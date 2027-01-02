@@ -8,8 +8,9 @@ use crate::{Result, Store, now};
 /// Grab states that are over: the grab no longer needs polling or a hand-off.
 /// `orphaned_language` and `orphaned_duplicate`: a hardlinked torrent whose library links were all removed by the
 /// clean-up (wrong audio, or a duplicate), so only the download client holds its files.
-pub const FINAL_GRAB_STATES: [&str; 8] =
-    ["verified", "verified_other", "unrecognized", "failed", "removed", "imported", "orphaned_language", "orphaned_duplicate"];
+/// `dumped`: the user sent its files to the dump folder.
+pub const FINAL_GRAB_STATES: [&str; 9] =
+    ["verified", "verified_other", "unrecognized", "failed", "removed", "imported", "orphaned_language", "orphaned_duplicate", "dumped"];
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GrabRow {
@@ -26,7 +27,7 @@ pub struct GrabRow {
     pub size: i64,
     pub client_id: i64,
     pub client_item_id: Option<String>,
-    /// grabbed | downloading | needs_target | import_blocked | placed | hashing | verified | verified_other | unrecognized | failed | removed
+    /// grabbed | downloading | needs_target | import_blocked | placed | hashing | verified | verified_other | unrecognized | failed | removed | dumped
     pub state: String,
     pub target_folder_id: Option<i64>,
     pub placed_paths: Vec<String>,
@@ -220,7 +221,7 @@ impl Store {
     pub async fn finished_grabs_on_client(&self, client_id: i64) -> Result<Vec<GrabRow>> {
         let rows = sqlx::query(&format!(
             "SELECT {COLUMNS} FROM grab WHERE client_id = ? AND client_removed = 0
-               AND state IN ('verified', 'verified_other', 'unrecognized', 'orphaned_language', 'orphaned_duplicate') ORDER BY id"
+               AND state IN ('verified', 'verified_other', 'unrecognized', 'orphaned_language', 'orphaned_duplicate', 'dumped') ORDER BY id"
         ))
         .bind(client_id)
         .fetch_all(self.pool())

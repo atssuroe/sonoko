@@ -285,7 +285,8 @@ different paths. Sonoko tests each map with real files when you save it.
 | **Wrong Audio Folder** | A folder in Sonoko's container, such as `/data/check/wronglanguage`. Files without the wanted audio are moved here, into a subfolder named after their franchise, and Shoko forgets them without deleting them. Empty: moving is off. |
 | **Move Wrong Audio Automatically** | Off by default. On: files without the wanted audio move as soon as they are found, by Check Library Files and by the check after each download, not only from Activity > Wrong Audio. |
 | **Duplicates Folder** | A folder in Sonoko's container, such as `/data/check/duplicates`, for extra copies of episodes, used the same way. |
-| **Move Duplicates Automatically** | Off by default. On: Check Library Files keeps the best file of each episode (quality, then version, then size) and moves the others, but never a file that is the only copy of some episode. |
+| **Move Duplicates Automatically** | Off by default. On: Check Library Files keeps the best file of each episode (quality, then version, then size) and moves the others, but never a file that is the only copy of some episode, or of an episode with a file that may be linked wrongly. |
+| **Dump Folder** | A folder in Sonoko's container, such as `/data/check/dump`, for downloads you set aside with **Send to Dump Folder**, and for files you put there by hand. It can't be inside a folder Shoko watches, hold one, or overlap the other two or the download folder. |
 
 A file that is a hardlink of a torrent still in its client is never moved: Shoko removes only the library link, and
 the client keeps its copy. If none of that torrent's files are left in Shoko, its download shows in the queue as
@@ -469,10 +470,11 @@ is somewhere else. Opening the page checks; nothing is changed until you press a
 
 | Page | What you can do |
 | --- | --- |
-| **Queue** | Follow downloads. **Import Selected** hands finished ones to Shoko now: a torrent waiting to seed stops waiting, a blocked hand-off is tried again, and one Shoko didn't identify is sent again. Remove a download, and blocklist it if you like. Match downloads you added yourself to episodes, or choose which files of a torrent to download. |
-| **History** | See what happened to each download, and each artwork change. |
+| **Queue** | Follow downloads. **Import Selected** hands finished ones to Shoko now: a torrent waiting to seed stops waiting, a blocked hand-off is tried again, and one Shoko didn't identify is sent again. Remove a download, and blocklist it if you like. Match downloads you added yourself to episodes, or choose which files of a torrent to download. **Send to Dump Folder** sets finished downloads aside for later. |
+| **History** | See what happened to each download, and each artwork change. **Undo** a fixed link, a restore or an import. |
 | **Blocklist** | See releases that failed or that you refused. Remove one to allow it again. |
-| **Duplicates** | **Move** or **Delete** extra copies. **Move All** keeps the best copy of each episode and never takes the only one. |
+| **Duplicates** | **Move** or **Delete** extra copies. **Move All** keeps the best copy of each episode and never takes the only one. **Wrong Links** lists files that seem linked to the wrong episode: **Fix Link**, **Choose Episode**, or mark the link correct. |
+| **Dump Folder** | See the files in the dump folder and the duplicates folder, check which are episodes you miss, and bring them into the library. |
 | **Wrong Audio** | **Keep**, **Move** or **Delete** files without the wanted audio, or **Move All**. |
 | **Missing Artwork** | See what Jellyfin has no picture for, in every Shokofin library, and fill one kind at a time. **Check Now** looks again. |
 | **Timings** | See [how long each step took](guide.md#how-long-it-takes), and which settings add a wait. Downloads from before 0.1.34 show fewer steps. |

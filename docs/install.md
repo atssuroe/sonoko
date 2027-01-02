@@ -59,7 +59,8 @@ Find the highest folder that holds both your downloads and your anime, here `/mn
 │   └── library                Shoko: Drop Destinations are in here
 └── check                      optional, for the clean-up
     ├── wronglanguage
-    └── duplicates
+    ├── duplicates
+    └── dump
 ```
 
 Your folders don't have to look like this. Whatever is inside the root appears at the same place under `/data`.
@@ -122,6 +123,7 @@ Replace Sonoko's `volumes` with a line for each folder, wherever it is:
       - /path/to/shoko/library:/data/anime/library
       - /path/to/check/wronglanguage:/data/check/wronglanguage   # optional
       - /path/to/check/duplicates:/data/check/duplicates         # optional
+      - /path/to/check/dump:/data/check/dump                     # optional
 ```
 
 ### The settings in the file
@@ -224,8 +226,8 @@ Sonoko checks the folder when you save the setting, and tells you what's missing
 - **AnimeSchedule.net** (**Settings > General**), for dub release times and the season's anime. Sign in at
   [animeschedule.net](https://animeschedule.net), create an application on the API tab of your account settings (any redirect
   address will do), and paste its **application token**.
-- **Clean-up folders.** Make the two check folders, then enter them in **Settings > Download Clients > Library Clean-up** as
-  Sonoko sees them: `/data/check/wronglanguage` and `/data/check/duplicates`.
+- **Clean-up folders.** Make the check folders, then enter them in **Settings > Download Clients > Library Clean-up** as
+  Sonoko sees them: `/data/check/wronglanguage`, `/data/check/duplicates` and `/data/check/dump`.
 - **Jellyfin.** See [the Jellyfin guide](jellyfin.md).
 - **Coming from Sonarr?** **Settings > General > Import from Sonarr** copies tags, quality settings, custom formats, profiles and
   download clients.

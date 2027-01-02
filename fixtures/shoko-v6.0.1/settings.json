@@ -8,5 +8,10 @@
       "AllowRelocationInsideDestinationOnImport": true,
       "ReplaceSameVideoAtDestination": false
     }
+  },
+  "ReleaseComparisonPreferences": {
+    "AutoDeleteOnImport": false,
+    "AllowDeletion": false,
+    "PerFileDeletionForAiringSeries": true
   }
 }

@@ -1,0 +1,24 @@
+.files {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--borderColor);
+  border-radius: 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  padding: 8px 0;
+}
+
+.file {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.detail {
+  color: var(--inkMuted);
+}

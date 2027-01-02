@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.1.36] - 2027-01-02
+
+### Added
+
+- **Wrong Links** (Activity > Duplicates): files that share an episode with another file but seem to hold a different one, by the
+  numbering of the files beside them and the titles in their names. **Fix Link** corrects the link in Shoko. Nothing moves.
+- **Activity > Dump Folder**: lists the files in the duplicates folder and in a new dump folder, and checks which of them are
+  episodes you miss. **Restore** and **Import** bring a file into the library and link it to its episode.
+- **Send to Dump Folder** (Activity > Queue): sets finished downloads aside, out of Shoko's sight. Automatic search leaves their
+  episodes alone while the files are there. It shows what will move, and what stays and why, before anything does.
+- **Undo** for a fixed link, a restore or an import, in Activity > History.
+- Interactive search shows files for the episode that are **already on disk**, above the indexers' results.
+
+### Fixed
+
+- **A file linked to the wrong episode could be moved out as a duplicate**, though it was the only copy of the episode it really
+  holds. Now no file of an episode moves, is deleted, or is removed as replaced while the link of one of them is in doubt.
+- **The original could be kept over its v2 or REPACK**, as Shoko calls both version 1. The higher of Shoko's version and the
+  name's now counts.
+- Moving a file out of the library never writes over another, also when the other appears during the move.
+- A download handed to Shoko just as the download client was being read could be marked as downloading again, or as removed.
+
 ## [0.1.35] - 2027-01-01
 
 ### Fixed

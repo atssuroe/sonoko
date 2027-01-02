@@ -25,6 +25,7 @@ interface HandoffSettingsModel {
   torrentTransfer: string;
   wrongAudioFolder: string;
   duplicatesFolder: string;
+  dumpFolder: string;
   moveWrongAudio: boolean;
   moveDuplicates: boolean;
 }
@@ -219,6 +220,20 @@ function HandoffOptions() {
                 helpText={translate('MoveDuplicatesHelpText')}
                 onChange={handleInputChange}
                 {...settings.moveDuplicates}
+              />
+            </FormRow>
+
+            <FormRow>
+              <FormLabel>{translate('DumpFolder')}</FormLabel>
+              <FormInputHelpText
+                text={translate('DumpFolderSettingHelpText')}
+              />
+              <FormInput
+                type={inputTypes.TEXT}
+                name="dumpFolder"
+                placeholder="/data/check/dump"
+                onChange={handleInputChange}
+                {...settings.dumpFolder}
               />
             </FormRow>
           </FieldSet>

@@ -54,6 +54,9 @@ pub struct FileRow {
     pub release_group: Option<String>,
     pub group: Option<GroupRow>,
     pub crc32: Option<String>,
+    pub ed2k: Option<String>,
+    /// The name it was released under, when Shoko's release record has it.
+    pub original_filename: Option<String>,
     pub version: Option<i64>,
     pub locations: Vec<LocationRow>,
     pub episodes: Vec<FileEpisodeRow>,
@@ -247,13 +250,13 @@ pub async fn upsert_file(conn: &mut SqliteConnection, file: &FileRow) -> Result<
     }
     for location in &file.locations {
         sqlx::query(
-            "INSERT INTO local_file (shoko_file_id, shoko_location_id, managed_folder_id, relative_path, path, size, release_group, crc32, version, synced_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO local_file (shoko_file_id, shoko_location_id, managed_folder_id, relative_path, path, size, release_group, crc32, version, synced_at, ed2k, original_filename)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (shoko_location_id) DO UPDATE SET
                shoko_file_id = excluded.shoko_file_id, managed_folder_id = excluded.managed_folder_id,
                relative_path = excluded.relative_path, path = excluded.path, size = excluded.size,
                release_group = excluded.release_group, crc32 = excluded.crc32, version = excluded.version,
-               synced_at = excluded.synced_at",
+               synced_at = excluded.synced_at, ed2k = excluded.ed2k, original_filename = excluded.original_filename",
         )
         .bind(file.shoko_file_id)
         .bind(location.location_id)
@@ -265,6 +268,8 @@ pub async fn upsert_file(conn: &mut SqliteConnection, file: &FileRow) -> Result<
         .bind(&file.crc32)
         .bind(file.version)
         .bind(&synced_at)
+        .bind(&file.ed2k)
+        .bind(&file.original_filename)
         .execute(&mut *conn)
         .await?;
     }

@@ -640,3 +640,12 @@ the end of a download, Activity > Timings.
 
 **Gate**: the `live` workflow moves a real torrent in qBittorrent 5.3.2 into Shoko's folder and goes on seeding it. Real dub times
 need an AnimeSchedule.net token, and were tested on made-up answers only.
+
+## Wrong links and the dump folder (0.1.36)
+
+**Scope**: finding and fixing files linked to the wrong episode (`links.rs`, `sonoko_decision::links`, migration 0033), the dump folder
+(`dumpfolder.rs`, `queue_dump.rs`), and bringing files back (`restore.rs`), all with undo.
+
+**Gate**: `crates/sonoko-api/tests/links.rs` runs each of them, a restart half way, and a failing Shoko, against a stand-in that keeps
+files and release records as Shoko 6.0.1 does. **Not yet done on a real Shoko**: fix one link there and undo it before fixing many, and
+see what the user's own Rescan does to a fixed link.

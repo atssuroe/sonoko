@@ -120,7 +120,7 @@ async fn step(state: &AppState) -> JobResult {
     let entry = state.store.catchup_entry(&run.started_at, franchise_id, aid).await.map_err(|error| JobError::Retry(error.to_string()))?;
     let (scope, eids) = if entry.len() > 1 { (Scope::Entry { franchise_id, aid }, entry) } else { (Scope::Episodes(vec![eid]), vec![eid]) };
     let before = state.store.recent_grabs(1).await.ok().and_then(|grabs| grabs.first().map(|grab| grab.id)).unwrap_or(0);
-    let outcome = match crate::search::run_automatic(state, scope).await {
+    let outcome = match crate::search::run_automatic(state, scope, false).await {
         Ok(message) => message,
         Err(JobError::Fail(message) | JobError::Retry(message)) => message,
     };

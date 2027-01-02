@@ -62,6 +62,8 @@ impl Reason {
 pub struct Settings {
     pub wrong_audio_folder: Option<PathBuf>,
     pub duplicates_folder: Option<PathBuf>,
+    /// Where downloads the user sets aside go (`dumpfolder`).
+    pub dump_folder: Option<PathBuf>,
     pub move_wrong_audio: bool,
     pub move_duplicates: bool,
 }
@@ -81,6 +83,7 @@ pub async fn settings(state: &AppState) -> Settings {
     Settings {
         wrong_audio_folder: folder("wrongAudioFolder"),
         duplicates_folder: folder("duplicatesFolder"),
+        dump_folder: folder("dumpFolder"),
         move_wrong_audio: section["moveWrongAudio"].as_bool().unwrap_or(false),
         move_duplicates: section["moveDuplicates"].as_bool().unwrap_or(false),
     }
@@ -255,11 +258,14 @@ pub async fn move_wrong_audio(State(state): State<AppState>, UrlPath(id): UrlPat
 
 /// `POST /duplicates/location/{id}/move`
 pub async fn move_duplicate(State(state): State<AppState>, UrlPath(id): UrlPath<i64>) -> Result<Json<Value>, ApiError> {
+    if let Some(location) = state.store.library_location(id).await? {
+        crate::links::guard(&state, location.shoko_file_id).await?;
+    }
     let outcome = move_location(&state, id, Reason::Duplicate).await.map_err(ApiError::bad_request)?;
     Ok(Json(outcome.json()))
 }
 
-async fn franchise_title(state: &AppState, franchise_id: i64) -> String {
+pub(crate) async fn franchise_title(state: &AppState, franchise_id: i64) -> String {
     match state.store.franchise(franchise_id).await {
         Ok(Some(franchise)) => franchise.title_override.unwrap_or(franchise.title),
         _ => format!("Franchise {franchise_id}"),
@@ -329,7 +335,7 @@ pub async fn move_location(state: &AppState, location_id: i64, reason: Reason) -
         "fileMoved",
         franchise,
         &eids,
-        json!({ "reason": reason.key(), "from": location.path, "to": target.display().to_string(), "shokoFileId": location.shoko_file_id }),
+        json!({ "reason": reason.key(), "from": location.path, "to": target.display().to_string(), "shokoFileId": location.shoko_file_id, "eids": eids }),
     )
     .await;
     tracing::info!(from = %location.path, to = %target.display(), reason = reason.key(), "moved a file out of the library");
@@ -390,23 +396,87 @@ async fn unlink(
     Ok(Outcome::Unlinked { orphaned })
 }
 
-/// Moves `source` into `directory` (made if needed) as `name`, or `name (2)`, … when taken. A rename when both are on
-/// one file system, else a copy and then the original removed.
-fn move_file(source: &Path, directory: &Path, name: &std::ffi::OsStr) -> Result<PathBuf, String> {
+/// Moves `source` into `directory` (made if needed) as `name`, or `name (2)`, … when taken.
+pub(crate) fn move_file(source: &Path, directory: &Path, name: &std::ffi::OsStr) -> Result<PathBuf, String> {
     std::fs::create_dir_all(directory).map_err(|error| format!("cannot make {}: {error}", directory.display()))?;
     let target = free_name(directory, name);
-    if std::fs::rename(source, &target).is_ok() {
-        return Ok(target);
-    }
-    std::fs::copy(source, &target).map_err(|error| format!("cannot copy to {}: {error}", target.display()))?;
-    if let Err(error) = std::fs::remove_file(source) {
-        let _ = std::fs::remove_file(&target);
-        return Err(format!("copied it, but cannot remove {}: {error}", source.display()));
-    }
+    move_to(source, &target)?;
     Ok(target)
 }
 
-fn free_name(directory: &Path, name: &std::ffi::OsStr) -> PathBuf {
+/// Moves `source` to `target`, whose folder exists, and never over another file. A rename when both are on one file system,
+/// else a copy, checked, and then the original removed.
+pub(crate) fn move_to(source: &Path, target: &Path) -> Result<(), String> {
+    if let Some(error) = move_or_copy(source, target)? {
+        let _ = std::fs::remove_file(target);
+        return Err(format!("copied it, but cannot remove {}: {error}", source.display()));
+    }
+    Ok(())
+}
+
+/// As [`move_to`], but a whole copy stays when the original cannot be taken away. Answers why it could not.
+pub(crate) fn move_or_copy(source: &Path, target: &Path) -> Result<Option<String>, String> {
+    match rename_new(source, target) {
+        Ok(()) => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("{} is there already", target.display()));
+        }
+        Err(_) => {}
+    }
+    copy_to(source, target)?;
+    // Only while the original is there: the copy may be all that is left.
+    Ok(std::fs::remove_file(source).err().filter(|_| source.exists()).map(|error| error.to_string()))
+}
+
+/// Copies `source` to `target`, never over another file. The copy takes its name only once it is whole, so one cut short by
+/// a full disk or a restart is never taken for the file. Its modified time is the original's.
+pub(crate) fn copy_to(source: &Path, target: &Path) -> Result<(), String> {
+    // Short, as the whole name may be as long as names get, and the same each time, so a copy cut short is written over.
+    let part = {
+        use std::hash::{Hash, Hasher};
+        let mut name = std::collections::hash_map::DefaultHasher::new();
+        target.file_name().hash(&mut name);
+        target.with_file_name(format!(".{:016x}{PART}", name.finish()))
+    };
+    let copy = || -> std::io::Result<()> {
+        let data = std::fs::metadata(source)?;
+        let copied = std::fs::copy(source, &part)?;
+        let file = std::fs::File::options().write(true).open(&part)?;
+        file.set_modified(data.modified()?)?;
+        file.sync_all()?;
+        let (now, there) = (std::fs::metadata(source)?.len(), file.metadata()?.len());
+        if copied != data.len() || now != data.len() || there != data.len() {
+            return Err(std::io::Error::other(format!("{there} bytes were copied of {now}")));
+        }
+        rename_new(&part, target)
+    };
+    copy().map_err(|error| {
+        let _ = std::fs::remove_file(&part);
+        format!("cannot copy to {}: {error}", target.display())
+    })
+}
+
+/// The end of a name while its file is being copied.
+pub(crate) const PART: &str = ".sonoko-part";
+
+/// Renames without replacing a file that has the name already.
+fn rename_new(source: &Path, target: &Path) -> std::io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use rustix::io::Errno;
+    match renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE) {
+        Ok(()) => Ok(()),
+        // File systems that cannot promise it (some network shares): a look first is the best there is.
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => {
+            if std::fs::symlink_metadata(target).is_ok() {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(source, target)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn free_name(directory: &Path, name: &std::ffi::OsStr) -> PathBuf {
     let first = directory.join(name);
     if !first.exists() {
         return first;
@@ -422,8 +492,15 @@ fn free_name(directory: &Path, name: &std::ffi::OsStr) -> PathBuf {
 /// The files to move from duplicated episodes: those not kept anywhere, and only when every episode the file covers
 /// is a duplicated one that keeps another file. `groups` is each duplicated episode with its files and which is kept;
 /// `file_eids` every episode each file covers, and how much of it (percent). A part of an episode, as an episode of a show
-/// that is also in a film, may go when a file that is kept in its place holds as much of it.
-pub fn duplicate_moves(groups: &[(i64, Vec<(i64, bool)>)], file_eids: &HashMap<i64, Vec<(i64, i64)>>) -> Vec<i64> {
+/// that is also in a film, may go when a file that is kept in its place holds as much of it. While a file of an episode is
+/// one of the `doubtful`, which may be linked to the wrong episode, none of that episode's files go: any of them could be the
+/// only copy of another.
+pub fn duplicate_moves(groups: &[(i64, Vec<(i64, bool)>)], file_eids: &HashMap<i64, Vec<(i64, i64)>>, doubtful: &HashSet<i64>) -> Vec<i64> {
+    let held_back: HashSet<i64> = groups
+        .iter()
+        .filter(|(_, files)| files.iter().any(|(file, _)| doubtful.contains(file)))
+        .flat_map(|(_, files)| files.iter().map(|(file, _)| *file))
+        .collect();
     let kept: HashSet<i64> = groups.iter().flat_map(|(_, files)| files.iter().filter(|(_, keep)| *keep).map(|(file, _)| *file)).collect();
     let duplicated: HashMap<i64, i64> =
         groups.iter().filter_map(|(eid, files)| files.iter().find(|(_, keep)| *keep).map(|(file, _)| (*eid, *file))).collect();
@@ -440,7 +517,7 @@ pub fn duplicate_moves(groups: &[(i64, Vec<(i64, bool)>)], file_eids: &HashMap<i
     let mut out: Vec<i64> = groups
         .iter()
         .flat_map(|(_, files)| files.iter().map(|(file, _)| *file))
-        .filter(|file| !kept.contains(file) && file_eids.get(file).is_some_and(|eids| covered(*file, eids)))
+        .filter(|file| !kept.contains(file) && !held_back.contains(file) && file_eids.get(file).is_some_and(|eids| covered(*file, eids)))
         .collect();
     out.sort_unstable();
     out.dedup();
@@ -461,7 +538,7 @@ async fn planned_duplicate_moves(state: &AppState) -> Result<Vec<i64>, ApiError>
     for file in state.store.files_on_disk().await? {
         file_eids.entry(file.shoko_file_id).or_default().push((file.eid, file.percent));
     }
-    Ok(duplicate_moves(&groups, &file_eids))
+    Ok(duplicate_moves(&groups, &file_eids, &crate::links::doubts(state).await?))
 }
 
 /// Moves the identical copies of the files that stay: every place of a file but the one to keep. Each only while the one to
@@ -721,6 +798,20 @@ pub async fn refresh_health(state: &AppState) {
         ));
     }
     let settings = settings(state).await;
+    if let Some(folder) = &settings.dump_folder {
+        let problem = if folder.is_dir() {
+            crate::dumpfolder::problem(state, folder, &settings).await.ok().flatten()
+        } else {
+            Some("It does not exist in Sonoko's container: mount it, or clear the setting".into())
+        };
+        if let Some(problem) = problem {
+            checks.push(crate::integrations::finding(
+                "CleanupFolder",
+                sonoko_mirror::HealthLevel::Warning,
+                format!("The Dump Folder {} cannot be used. {problem}", folder.display()),
+            ));
+        }
+    }
     for reason in [Reason::WrongAudio, Reason::Duplicate] {
         if let Some(folder) = settings.folder(reason)
             && !folder.is_dir()
@@ -753,16 +844,20 @@ mod tests {
         let groups = vec![(1, vec![(10, true), (11, false), (12, false), (13, false)]), (2, vec![(20, true), (12, false)])];
         let file_eids = whole(&[(10, &[1]), (11, &[1]), (12, &[1, 2, 3]), (13, &[1]), (20, &[2])]);
         // The batch holds episode 3 alone, so it stays.
-        assert_eq!(duplicate_moves(&groups, &file_eids), [11, 13]);
+        let sure = HashSet::new();
+        assert_eq!(duplicate_moves(&groups, &file_eids, &sure), [11, 13]);
+        // A file of episode 1 may be linked wrong: none of its files go.
+        assert_eq!(duplicate_moves(&groups, &file_eids, &HashSet::from([13])), Vec::<i64>::new());
+        assert_eq!(duplicate_moves(&groups, &file_eids, &HashSet::from([20])), [11, 13]);
         // A file kept for one episode stays for all.
         let groups = vec![(1, vec![(10, true), (30, false)]), (2, vec![(30, true), (31, false)])];
-        assert_eq!(duplicate_moves(&groups, &whole(&[(10, &[1]), (30, &[1, 2]), (31, &[2])])), [31]);
+        assert_eq!(duplicate_moves(&groups, &whole(&[(10, &[1]), (30, &[1, 2]), (31, &[2])]), &sure), [31]);
         // Episode 1 is also a quarter of a film (9). Its extra copy goes when the one that stays holds that quarter too.
         let groups = vec![(1, vec![(10, true), (11, false)])];
         let part = |keeper: Vec<(i64, i64)>| HashMap::from([(10, keeper), (11, vec![(1, 100), (9, 25)])]);
-        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100), (9, 25)])), [11]);
-        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100)])), Vec::<i64>::new());
-        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100), (9, 10)])), Vec::<i64>::new());
+        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100), (9, 25)]), &sure), [11]);
+        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100)]), &sure), Vec::<i64>::new());
+        assert_eq!(duplicate_moves(&groups, &part(vec![(1, 100), (9, 10)]), &sure), Vec::<i64>::new());
     }
 
     #[test]
@@ -807,6 +902,17 @@ mod tests {
         assert!(!library.join("Show - 01.mkv").exists());
         assert!(base.join("quarantine/Show/Show - 01.mkv").is_file());
         assert!(base.join("quarantine/Show/Show - 01 (2).mkv").is_file());
+        // A name that is taken is never written over, and a copy is whole or not there.
+        std::fs::write(library.join("new.mkv"), b"new").unwrap();
+        let taken = base.join("quarantine/Show/Show - 01.mkv");
+        assert!(move_to(&library.join("new.mkv"), &taken).unwrap_err().contains("there already"));
+        assert!(copy_to(&library.join("new.mkv"), &taken).is_err());
+        assert_eq!((std::fs::read(&taken).unwrap(), std::fs::read(library.join("new.mkv")).unwrap()), (b"video".to_vec(), b"new".to_vec()));
+        assert!(copy_to(&library.join("gone.mkv"), &base.join("quarantine/Show/gone.mkv")).is_err());
+        copy_to(&library.join("new.mkv"), &base.join("quarantine/Show/new.mkv")).unwrap();
+        let time = |path: PathBuf| std::fs::metadata(path).unwrap().modified().unwrap();
+        assert_eq!(time(library.join("new.mkv")), time(base.join("quarantine/Show/new.mkv")));
+        assert_eq!(std::fs::read_dir(base.join("quarantine/Show")).unwrap().count(), 3, "nothing half copied stays");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

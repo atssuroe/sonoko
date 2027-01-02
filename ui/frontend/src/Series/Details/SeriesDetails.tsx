@@ -228,6 +228,11 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
     setIsJellyfinViewOpen(true);
   }, []);
 
+  // Sonoko: files outside the library that could fill this franchise's missing episodes.
+  const handleSetAsidePress = useCallback(() => {
+    navigate(`/activity/dumpfolder?seriesId=${seriesId}`);
+  }, [navigate, seriesId]);
+
   // Sonoko: the Artwork page.
   const handleArtworkPress = useCallback(() => {
     if (series) {
@@ -503,6 +508,16 @@ function SeriesDetails({ seriesId }: SeriesDetailsProps) {
               onPress={handleArtworkPress}
             />
           ) : null}
+
+          <ToolbarItem
+            id="set-aside"
+            priority={1}
+            groupId="left-a"
+            label={translate('SetAsideFiles')}
+            iconName={icons.FOLDER_OPEN}
+            title={translate('SetAsideFilesTooltip')}
+            onPress={handleSetAsidePress}
+          />
 
           <OverflowDivider groupId="left-a">
             <PageToolbarSeparator />

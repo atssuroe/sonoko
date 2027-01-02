@@ -141,6 +141,8 @@ async fn seed_show(state: &AppState) {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 5,

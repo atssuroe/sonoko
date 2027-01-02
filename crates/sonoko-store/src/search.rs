@@ -74,7 +74,7 @@ pub struct SearchAliasRow {
 }
 
 /// Grab states that are over: neither queued nor downloading.
-const FINISHED_GRAB_STATES: &str = "'failed', 'removed', 'verified', 'imported'";
+const FINISHED_GRAB_STATES: &str = "'failed', 'removed', 'verified', 'imported', 'dumped'";
 
 /// The episodes a catch-up run covers, and which of them are still due since it began (`?1`).
 const CATCHUP_FROM: &str = "episode_state es JOIN anidb_episode e ON e.eid = es.eid JOIN franchise f ON f.id = es.franchise_id";
@@ -203,7 +203,7 @@ impl Store {
     pub async fn downloaded_grabs(&self) -> Result<Vec<DownloadedGrab>> {
         let rows = sqlx::query(
             "SELECT eids_json, release_title, guid, info_hash, shoko_file_ids_json, MAX(version) FROM grab
-             WHERE state IN ('verified', 'verified_other', 'unrecognized', 'imported', 'orphaned_language', 'orphaned_duplicate')
+             WHERE state IN ('verified', 'verified_other', 'unrecognized', 'imported', 'orphaned_language', 'orphaned_duplicate', 'dumped')
              GROUP BY eids_json, release_title, guid, info_hash, shoko_file_ids_json ORDER BY MAX(id)",
         )
         .fetch_all(self.pool())

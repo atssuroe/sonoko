@@ -1,0 +1,76 @@
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  margin-bottom: 16px;
+}
+
+.filter {
+  flex: 0 1 220px;
+  margin-left: auto;
+  min-width: 160px;
+
+  & + & {
+    margin-left: 0;
+  }
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  margin: 24px 0 8px;
+
+  h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+}
+
+.hint {
+  color: var(--inkMuted);
+}
+
+.name {
+  word-break: break-word;
+}
+
+.select {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  width: 30px;
+}
+
+.noWrap {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  white-space: nowrap;
+}
+
+.actions {
+  composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
+
+  width: 150px;
+  white-space: nowrap;
+}
+
+.ignored {
+  composes: row from 'Components/Table/TableRow.module.css';
+
+  opacity: 0.5;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listItem {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--borderColor);
+}

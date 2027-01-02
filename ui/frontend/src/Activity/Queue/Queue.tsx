@@ -26,6 +26,7 @@ import TableOptionsModal from 'Components/Table/TableOptions/TableOptionsModal';
 import TablePager from 'Components/Table/TablePager';
 import useEpisodes from 'Episode/useEpisodes';
 import { useCustomFiltersList } from 'Filters/useCustomFilters';
+import useApiQuery from 'Helpers/Hooks/useApiQuery';
 import { align, icons, kinds } from 'Helpers/Props';
 import { SortDirection } from 'Helpers/Props/sortDirections';
 import { CheckInputChanged } from 'typings/inputs';
@@ -51,6 +52,7 @@ import {
 } from './queueRefresh';
 import QueueRow from './QueueRow';
 import RemoveQueueItemModal from './RemoveQueueItemModal';
+import DumpQueueModal from './Sonoko/DumpQueueModal';
 import ImportQueueModal from './Sonoko/ImportQueueModal';
 import useQueueStatus from './Status/useQueueStatus';
 import useQueue, {
@@ -129,6 +131,13 @@ function QueueContent() {
 
   const [importIds, setImportIds] = useState<number[]>(() => []);
 
+  // Sonoko: Send to Dump Folder (DumpQueueModal).
+  const [dumpIds, setDumpIds] = useState<number[]>(() => []);
+  const { data: handoff } = useApiQuery<{ dumpFolder?: string }>({
+    path: '/settings/handoff',
+  });
+  const hasDumpFolder = !!handoff?.dumpFolder?.trim();
+
   const isRefreshing =
     isLoading || isEpisodesFetching || isRefreshMonitoredDownloadsExecuting;
 
@@ -149,6 +158,7 @@ function QueueContent() {
     isQueueRowModalOpen ||
     isConfirmRemoveModalOpen ||
     importIds.length > 0 ||
+    dumpIds.length > 0 ||
     isRemoving ||
     isGrabbing;
 
@@ -198,6 +208,14 @@ function QueueContent() {
 
   const handleImportSelectedModalClose = useCallback(() => {
     setImportIds([]);
+  }, []);
+
+  const handleDumpSelectedPress = useCallback(() => {
+    setDumpIds(selectedIds);
+  }, [selectedIds]);
+
+  const handleDumpSelectedModalClose = useCallback(() => {
+    setDumpIds([]);
   }, []);
 
   const handleFilterSelect = useCallback(
@@ -266,6 +284,14 @@ function QueueContent() {
     };
   }, []);
 
+  let dumpTitle = translate('SendToDumpFolderTooltip');
+
+  if (!hasDumpFolder) {
+    dumpTitle = translate('SendToDumpFolderUnset');
+  } else if (selectedCount === 0) {
+    dumpTitle = translate('SendToDumpFolderNoneSelected');
+  }
+
   return (
     <PageContent title={translate('Queue')}>
       <PageToolbar>
@@ -317,6 +343,18 @@ function QueueContent() {
           iconName={icons.INTERACTIVE}
           isDisabled={disableImportSelected}
           onPress={handleImportSelectedPress}
+        />
+
+        {/* Sonoko */}
+        <ToolbarItem
+          id="dump-selected"
+          priority={1}
+          groupId="left-c"
+          label={translate('SendToDumpFolder')}
+          iconName={icons.MOVE}
+          title={dumpTitle}
+          isDisabled={selectedCount === 0 || !hasDumpFolder}
+          onPress={handleDumpSelectedPress}
         />
 
         <PageToolbarSpacer />
@@ -442,6 +480,12 @@ function QueueContent() {
         ids={importIds}
         titles={importTitles}
         onModalClose={handleImportSelectedModalClose}
+      />
+
+      <DumpQueueModal
+        ids={dumpIds}
+        titles={importTitles}
+        onModalClose={handleDumpSelectedModalClose}
       />
 
       <TableOptionsModal

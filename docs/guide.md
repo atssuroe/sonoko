@@ -185,14 +185,40 @@ more than one file, and marks the best. For each file:
 
 - **Keep** it, and it leaves the list.
 - **Delete** it, through Shoko.
-- **Move** it to a check folder, under its franchise's name. Shoko forgets it without deleting it, and Sonoko never touches it
-  again.
+- **Move** it to a check folder, under its franchise's name. Shoko forgets it without deleting it.
 
 **Move All** does a whole page. To have it happen by itself, turn on the automatic moves in **Settings > Download Clients > Library
 Clean-up**. The best copy of each episode always stays, and so does any file that is the only copy of some episode.
 
 **Files that are still seeding** get special care. A hardlinked file is only unlinked from the library, and qBittorrent keeps its
 copy. For a torrent that seeds from Shoko's own folder, Sonoko takes it out of qBittorrent before moving or deleting its file.
+
+### Files linked to the wrong episode
+
+Sometimes Shoko links a file to the wrong episode. Then two files seem to be the same episode, and the episode one of them really
+holds seems missing. **Activity > Duplicates > Wrong Links** lists such files, with the episode each seems to be and why.
+
+- **Fix Link** links the file to that episode in Shoko. **Choose Episode** lets you pick another.
+- **The link is correct** takes it off the list.
+
+Until you decide, no file of that episode can be moved or deleted as a duplicate.
+
+### Files outside the library
+
+**Activity > Dump Folder** lists what is in two folders: the duplicates folder, and the dump folder for downloads you set aside. Set
+both in **Settings > Download Clients > Library Clean-up**.
+
+1. Press **Check Duplicates Folder** or **Check Dump Folder**. This changes no file.
+2. Look at the files marked **Wanted**: episodes you miss. Of several files for one episode, the best is selected.
+3. Press **Bring Back Selected**. Each file moves into the library, and Sonoko links it to its episode once Shoko has read it.
+
+To set a download aside, select it in **Activity > Queue** and press **Send to Dump Folder**. Sonoko doesn't look for its episodes again
+while the file is there, unless you ask it to.
+
+**Undo** in **Activity > History** takes back a fixed link, a restore or an import.
+
+Sonoko needs an administrator's API key for Shoko to do this. It also refuses while Shoko is set to delete redundant files by itself,
+because changing a link could set that off.
 
 ## Shoko's groups
 
