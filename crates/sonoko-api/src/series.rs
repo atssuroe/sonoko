@@ -207,6 +207,13 @@ pub(crate) fn year_of(date: Option<&str>) -> Option<i64> {
 }
 
 /// Lower-case ASCII words joined by dashes.
+/// AniDB's description without its link codes: `http://anidb.net/ch2116 [Son Gokuu]` is `Son Gokuu`.
+fn plain(description: &str) -> String {
+    static LINK: std::sync::LazyLock<fancy_regex::Regex> =
+        std::sync::LazyLock::new(|| fancy_regex::Regex::new(r"https?://anidb\.net/\S+ \[([^\]]+)\]").expect("a valid pattern"));
+    LINK.replace_all(description, "$1").into_owned()
+}
+
 fn slug(title: &str) -> String {
     let mut slug = String::new();
     for c in title.chars().flat_map(char::to_lowercase) {
@@ -324,7 +331,7 @@ impl Catalog {
             sort_title,
             status,
             ended: status == "ended",
-            overview: self.media.get(&lead).and_then(|media| media.description.clone()).unwrap_or_default(),
+            overview: self.media.get(&lead).and_then(|media| media.description.as_deref()).map(plain).unwrap_or_default(),
             year: year_of(first_aired.as_deref()).unwrap_or(0),
             first_aired,
             last_aired,
@@ -719,7 +726,7 @@ pub async fn lookup(State(state): State<AppState>, Query(query): Query<LookupQue
         };
         results.push(LookupResult {
             series_title_slug,
-            overview: catalog.media.get(&anime.aid).and_then(|media| media.description.clone()),
+            overview: catalog.media.get(&anime.aid).and_then(|media| media.description.as_deref()).map(plain),
             images: catalog.poster(anime.aid),
             aid: anime.aid,
             year: year_of(anime.start_date.as_deref()),
@@ -967,4 +974,15 @@ pub async fn monitor_episodes(State(state): State<AppState>, Json(body): Json<Mo
     let changed = sonoko_store::set_episode_monitored(&mut tx, &body.episode_ids, body.monitored).await?;
     tx.commit().await?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "changed": changed }))).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptions_lose_anidbs_link_codes() {
+        let text = "http://anidb.net/ch10070 [Bulma] is a girl. The boy, http://anidb.net/ch2116 [Son Gokuu], lived alone. [Note]";
+        assert_eq!(plain(text), "Bulma is a girl. The boy, Son Gokuu, lived alone. [Note]");
+    }
 }

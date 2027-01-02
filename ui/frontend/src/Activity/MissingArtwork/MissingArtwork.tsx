@@ -55,6 +55,8 @@ const SLOTS: ArtworkSlot[] = [
   'banner',
 ];
 const SHOWN = 200;
+// How many episodes without a number a row names.
+const NAMED = 5;
 
 const COLUMNS: Column[] = [
   { name: 'name', label: () => translate('Name'), isVisible: true },
@@ -96,13 +98,37 @@ export function ranges(numbers: number[]) {
     .join(', ');
 }
 
-// One row for a season's episodes that lack a picture for the same reason.
-function episodeRows(episodes: MissingEpisode[]): Row[] {
+function seasonName(season: number) {
+  return season
+    ? translate('SeasonNumberToken', { seasonNumber: season })
+    : translate('Specials');
+}
+
+// Each name once, and only the first few.
+export function someNames(names: string[]) {
+  const unique = [...new Set(names)];
+  const more = unique.length - NAMED;
+
+  return more > 0
+    ? [
+        ...unique.slice(0, NAMED),
+        translate('ArtworkMissingMore', { count: more }),
+      ]
+    : unique;
+}
+
+// One row for a season's episodes that lack a picture for the same reason. Jellyfin gives some episodes no show: those go by
+// their series here.
+function episodeRows(
+  episodes: MissingEpisode[],
+  titles: Map<number, string>
+): Row[] {
   const groups = new Map<string, MissingEpisode[]>();
 
   episodes.forEach((episode) => {
     const key = [
-      episode.showId,
+      episode.library,
+      episode.showId ?? `series-${episode.seriesId ?? episode.show}`,
       episode.season,
       episode.state,
       episode.tried,
@@ -114,19 +140,21 @@ function episodeRows(episodes: MissingEpisode[]): Row[] {
   return [...groups].map(([key, group]) => {
     const [{ show, season, state, tried, library, url, seriesId }] = group;
     const numbers = group.flatMap(({ number }) => number ?? []);
-    const unnumbered = group.filter(({ number }) => number === null);
-    const listed = [
-      ranges(numbers),
-      ...unnumbered.map(({ name }) => name),
-    ].filter(Boolean);
+    const unnumbered = group.flatMap(({ number, name }) =>
+      number === null && name ? [name] : []
+    );
+    const title =
+      show ?? (seriesId === null ? undefined : titles.get(seriesId));
+    const listed = [ranges(numbers), ...someNames(unnumbered)].filter(Boolean);
 
     return {
       key,
-      name: `${show ?? ''} \u00b7 ${
-        season
-          ? translate('SeasonNumberToken', { seasonNumber: season })
-          : translate('Specials')
-      }`,
+      name: [
+        title ?? translate('ArtworkMissingNoShow', { count: group.length }),
+        season === null ? null : seasonName(season),
+      ]
+        .filter(Boolean)
+        .join(' \u00b7 '),
       what: [
         translate('ArtworkMissingEpisodes', { episodes: listed.join(', ') }),
         translate(STATES[state]),
@@ -141,9 +169,13 @@ function episodeRows(episodes: MissingEpisode[]): Row[] {
   });
 }
 
-function rowsOf(report: MissingArtworkReport, slot: ArtworkSlot): Row[] {
+function rowsOf(
+  report: MissingArtworkReport,
+  slot: ArtworkSlot,
+  titles: Map<number, string>
+): Row[] {
   if (slot === 'still') {
-    return episodeRows(report.episodes);
+    return episodeRows(report.episodes, titles);
   }
 
   return report.items
@@ -205,7 +237,14 @@ function Report({ report, slot, onSlotChange }: ReportProps) {
       ),
     [allSeries]
   );
-  const rows = useMemo(() => rowsOf(report, slot), [report, slot]);
+  const titles = useMemo(
+    () => new Map(allSeries.map(({ id, title }) => [id, title])),
+    [allSeries]
+  );
+  const rows = useMemo(
+    () => rowsOf(report, slot, titles),
+    [report, slot, titles]
+  );
   const handleSelect = useCallback(
     (newSlot: ArtworkSlot) => {
       onSlotChange(newSlot);

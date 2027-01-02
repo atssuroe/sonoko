@@ -598,6 +598,13 @@ outside the job list. These polls tell the browsers about the queue only.
 `finished_at` are kept from 0.1.34 on. `GET /timings/waits` lists the settings that add a wait.
 A release downloaded more than once for the same episodes counts once, the first time.
 
+## Downloads Sonoko may not remove
+
+A client running as another user makes a batch's folder one that Sonoko can read but not take files out of: a rename and a
+delete in it are refused. `transfer` then copies each file, checks it is whole, and the hand-off goes on. The client
+clears the download: SABnzbd with "Remove completed", and for torrents set to Move, when the torrent is taken out. Until
+0.1.34 the hand-off stopped at the first file after copying it, and the retry each minute copied it again.
+
 ## Never the same release twice
 
 `already_downloaded` refuses a release that was downloaded for the same episode before (by guid, info hash or title), in

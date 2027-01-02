@@ -9,11 +9,13 @@ license.workspace = true
 [dependencies]
 axum = { workspace = true, features = ["ws", "form"] }
 bcrypt.workspace = true
+fancy-regex.workspace = true
 hmac.workspace = true
 jiff.workspace = true
 mime_guess.workspace = true
 rand.workspace = true
 rust-embed.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true

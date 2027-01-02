@@ -255,10 +255,22 @@ fn transfer(source: &Path, destination: &Path, keep_source: bool) -> std::io::Re
     if std::fs::rename(source, destination).is_ok() {
         return Ok("moved");
     }
-    std::fs::copy(source, destination)?;
-    std::fs::remove_file(source)?;
+    let copied = std::fs::copy(source, destination)?;
+    if let Err(error) = std::fs::remove_file(source) {
+        // Sonoko may read the download but not take it away: a download in a folder of its own, made by a client that runs
+        // as another user. The library's copy is whole, so the hand-off is done; the client clears away its own. Trying
+        // again would only copy it again, each time.
+        if copied != std::fs::metadata(source)?.len() {
+            let _ = std::fs::remove_file(destination);
+            return Err(error);
+        }
+        return Ok(LEFT_BEHIND);
+    }
     Ok("moved")
 }
+
+/// Copied whole into Shoko's folder, as the download could not be taken out of its own.
+const LEFT_BEHIND: &str = "copied, as Sonoko may not remove the download";
 
 /// Hands a finished download to Shoko: picks the folder, collects and checks the files, transfers them, notifies
 /// Shoko. The grab ends `placed`, `needs_target` or `failed`.
@@ -354,6 +366,7 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
     let mut placed = Vec::new();
     let mut sizes = Vec::new();
     let mut how = "moved";
+    let mut left: Vec<PathBuf> = Vec::new();
     for file in &files {
         let destination = directory.join(file.file_name().unwrap_or_default());
         let (source, target_path, folder_path, root) = (file.clone(), destination.clone(), directory.clone(), root.clone());
@@ -384,10 +397,17 @@ pub async fn hand_off(state: &AppState, grab: &GrabRow) -> Result<String, ApiErr
         if how == "copied" {
             tracing::warn!(grab = grab.id, file = %file.display(), "a hardlink was not possible, so the file was copied: it now takes twice the space");
         }
+        if how == LEFT_BEHIND {
+            left.push(file.clone());
+        }
         placed.push(to_shoko(&maps, &destination));
     }
+    if !left.is_empty() {
+        how = LEFT_BEHIND;
+        tracing::warn!(grab = grab.id, files = left.len(), folder = %local_output.display(), "Sonoko may not remove files from the download folder, so they were copied: the download client clears them away. Run both as the same user, or give Sonoko's user write access there, and they are moved");
+    }
     if grab.protocol == "torrent" && settings.move_torrents && !grab.client_removed {
-        remove_moved_torrent(state, grab, &files).await?;
+        remove_moved_torrent(state, grab, &files, &left).await?;
     }
     record_placed(state, grab, &folder, placed, &sizes, how).await
 }
@@ -525,12 +545,13 @@ pub async fn stop_seeding(state: &AppState, shoko_file_id: i64) {
 /// A moved torrent (Move, or Seed, then move) leaves its client once its video files are in Shoko's folder, with its
 /// data: what is still in the download folder by then is only what was not handed off (samples, extras, files left
 /// out of the download). The client deletes it, so Sonoko writes nothing outside a managed folder. If a handed-off
-/// file is somehow still there, the data is kept. A client that does not answer leaves the torrent in place.
-async fn remove_moved_torrent(state: &AppState, grab: &GrabRow, files: &[PathBuf]) -> Result<(), ApiError> {
+/// file is somehow still there, the data is kept, except for `copied` ones, which Shoko's folder has whole. A client that
+/// does not answer leaves the torrent in place.
+async fn remove_moved_torrent(state: &AppState, grab: &GrabRow, files: &[PathBuf], copied: &[PathBuf]) -> Result<(), ApiError> {
     let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?) else {
         return Ok(());
     };
-    let still_there = files.iter().any(|file| file.exists());
+    let still_there = files.iter().any(|file| !copied.contains(file) && file.exists());
     let client = crate::grab::client_for(state, &row).await?;
     match client.remove(item, !still_there).await {
         Ok(()) => state.store.set_grab_client_removed(grab.id).await?,
@@ -868,6 +889,27 @@ mod tests {
         assert!(inside(&root, &root.join("1 Show")).unwrap());
         assert!(!inside(&root, &root.join("2 Show")).unwrap(), "a link out of the folder");
         assert!(!inside(&root, &root.join("1 Show").join("..").join("..").join("elsewhere")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A download client running as another user makes folders Sonoko may read, but not take files out of.
+    #[test]
+    fn a_download_that_cannot_be_taken_away_is_copied_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sonoko-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (batch, drop) = (dir.join("batch"), dir.join("drop"));
+        std::fs::create_dir_all(&batch).unwrap();
+        std::fs::create_dir_all(&drop).unwrap();
+        std::fs::write(batch.join("01.mkv"), b"video").unwrap();
+        std::fs::set_permissions(&batch, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Root may do it all the same.
+        let may = std::fs::write(batch.join("probe"), b"").is_ok();
+        let how = transfer(&batch.join("01.mkv"), &drop.join("01.mkv"), false).unwrap();
+        assert_eq!(how, if may { "moved" } else { LEFT_BEHIND });
+        assert_eq!(std::fs::read(drop.join("01.mkv")).unwrap(), b"video");
+        assert_eq!(batch.join("01.mkv").exists(), !may);
+        std::fs::set_permissions(&batch, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
