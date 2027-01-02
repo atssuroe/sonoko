@@ -13,6 +13,24 @@
     ],
     "releases": [
       {
+        "version": "0.1.35",
+        "tag": "v0.1.35",
+        "source_revision": "2a08cb68376d877d2e090739a9600379c3c19bbd",
+        "released_at": "2027-01-02T01:38:56Z",
+        "channel": "Stable",
+        "release_notes": "See https://github.com/atssuroe/sonoko/releases/tag/v0.1.35",
+        "archives": [
+          {
+            "runtime": "any",
+            "abstraction": "6.0.0",
+            "url": "https://github.com/atssuroe/sonoko/releases/download/v0.1.35/Sonoko-Plugin-v0.1.35-any.zip",
+            "checksum": "sha256:46b60bf7323c422e90ef60fc74ccd6aea9e20f9f736504919d84d21a2d249e67",
+            "packed_size": 111386,
+            "unpacked_size": 295478
+          }
+        ]
+      },
+      {
         "version": "0.1.34",
         "tag": "v0.1.34",
         "source_revision": "f7bb598a5e7ab1176564f79e33172a9b939eb31b",
