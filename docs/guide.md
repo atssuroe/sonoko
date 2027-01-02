@@ -111,7 +111,8 @@ applies your rules:
    preferred size.
 
 **Batches** are taken when they hold enough of what you're missing. **Upgrades** replace a file until it reaches your profile's
-cutoff.
+cutoff. Sonoko never takes the same release twice for an episode by itself, even if you deleted its file. To download it again,
+pick it with the person icon.
 
 ## Audio language
 

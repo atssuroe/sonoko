@@ -132,7 +132,7 @@ function Waits() {
 }
 
 function DownloadRow({ download }: { download: TimedDownload }) {
-  const { episodeNumbers, seriesId, seriesTitle } = download;
+  const { episodeNumbers, entryTitle, seriesId, seriesTitle } = download;
   const last = episodeNumbers[episodeNumbers.length - 1];
   const episodes =
     episodeNumbers.length > 1
@@ -144,7 +144,7 @@ function DownloadRow({ download }: { download: TimedDownload }) {
       <TableRowCell>
         {seriesId ? (
           <Link to={`/series/${seriesId}`}>
-            {seriesTitle} {episodes}
+            {entryTitle ?? seriesTitle} {episodes}
           </Link>
         ) : null}
         {download.releaseKind === 'dub' ? ` (${translate('TimingsDub')})` : ''}

@@ -42,6 +42,18 @@ pub struct OpenGrab {
     pub eids_json: String,
     pub release_title: String,
     pub state: String,
+    pub custom_format_score: i64,
+}
+
+/// A grab Shoko has, or could not identify.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DownloadedGrab {
+    pub eids: Vec<i64>,
+    pub release_title: String,
+    pub guid: Option<String>,
+    pub info_hash: Option<String>,
+    pub shoko_file_ids: Vec<i64>,
+    pub version: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,7 +179,7 @@ impl Store {
     /// Grabs still queued or downloading.
     pub async fn open_grabs(&self) -> Result<Vec<OpenGrab>> {
         let rows = sqlx::query(&format!(
-            "SELECT id, franchise_id, eids_json, release_title, state FROM grab WHERE state NOT IN ({FINISHED_GRAB_STATES})"
+            "SELECT id, franchise_id, eids_json, release_title, state, custom_format_score FROM grab WHERE state NOT IN ({FINISHED_GRAB_STATES})"
         ))
         .fetch_all(self.pool())
         .await?;
@@ -179,6 +191,30 @@ impl Store {
                 eids_json: row.get(2),
                 release_title: row.get(3),
                 state: row.get(4),
+                custom_format_score: row.get(5),
+            })
+            .collect())
+    }
+
+    /// Every release that was downloaded and handed to Shoko, oldest first, each once per set of episodes.
+    pub async fn downloaded_grabs(&self) -> Result<Vec<DownloadedGrab>> {
+        let rows = sqlx::query(
+            "SELECT eids_json, release_title, guid, info_hash, shoko_file_ids_json, MAX(version) FROM grab
+             WHERE state IN ('verified', 'verified_other', 'unrecognized', 'imported', 'orphaned_language', 'orphaned_duplicate')
+             GROUP BY eids_json, release_title, guid, info_hash, shoko_file_ids_json ORDER BY MAX(id)",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        let list = |text: Option<String>| text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        Ok(rows
+            .iter()
+            .map(|row| DownloadedGrab {
+                eids: list(row.get(0)),
+                release_title: row.get(1),
+                guid: row.get(2),
+                info_hash: row.get(3),
+                shoko_file_ids: list(row.get(4)),
+                version: row.get::<Option<i64>, _>(5).unwrap_or(1),
             })
             .collect())
     }

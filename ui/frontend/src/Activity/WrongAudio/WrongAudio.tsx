@@ -181,6 +181,7 @@ function WrongAudio() {
               commandName="MoveWrongAudio"
               folderSetting="wrongAudioFolder"
               folderLabel={translate('WrongAudioFolder')}
+              hintKey="MoveAllInto"
               message={translate('MoveAllWrongAudioMessage', {
                 count: data.length,
               })}

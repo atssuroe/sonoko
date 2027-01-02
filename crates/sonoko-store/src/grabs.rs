@@ -330,7 +330,9 @@ impl Store {
     /// The newest downloads Shoko identified, for Activity > Timings.
     pub async fn identified_grabs(&self, limit: i64) -> Result<Vec<GrabRow>> {
         let rows = sqlx::query(&format!(
-            "SELECT {COLUMNS} FROM grab WHERE state IN ('verified', 'verified_other') AND verified_at IS NOT NULL
+            "SELECT {COLUMNS} FROM grab WHERE id IN (
+                 SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY release_title, eids_json ORDER BY verified_at, id) AS nth
+                     FROM grab WHERE state IN ('verified', 'verified_other') AND verified_at IS NOT NULL) WHERE nth = 1)
              ORDER BY verified_at DESC LIMIT ?"
         ))
         .bind(limit)

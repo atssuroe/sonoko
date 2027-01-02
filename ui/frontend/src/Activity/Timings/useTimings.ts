@@ -12,6 +12,8 @@ export interface TimedDownload {
   id: number;
   seriesId?: number;
   seriesTitle?: string;
+  /** The anime its episodes belong to. */
+  entryTitle?: string;
   episodeNumbers: number[];
   releaseTitle: string;
   protocol: string;

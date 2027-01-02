@@ -690,6 +690,70 @@ async fn rss_takes_a_release_whose_date_has_not_come_in_utc() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A REPACK is version 2 by its name, but AniDB (and so Shoko) calls its file version 1. That difference made every RSS
+/// sync take it again as an upgrade of itself.
+#[tokio::test]
+async fn rss_takes_a_release_once() {
+    let title = "[ToonsHub] Kaiju Gakuen S01E11 REPACK 1080p NF WEB-DL DUAL DDP5.1 H.264 (Dual-Audio, Multi-Subs)";
+    let dir = scratch("once");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let _servers = feed_of(&state, title).await;
+    set_air_date(&state, 111, &day(-1)).await;
+    set_air_date(&state, 112, "2099-01-01").await;
+    state.library.refresh_status().await.unwrap();
+    let first = command(&state, json!({ "name": "RssSync" })).await;
+    assert!(first["message"].as_str().unwrap().contains("grabbed"), "{first}");
+
+    // Shoko has it: renamed, and version 1.
+    let file = FileRow {
+        shoko_file_id: 40,
+        size: 1_400_000_000,
+        release_group: Some("ToonsHub".into()),
+        group: None,
+        crc32: None,
+        version: Some(1),
+        locations: vec![LocationRow {
+            location_id: 41,
+            managed_folder_id: 1,
+            relative_path: "[ToonsHub] Kaiju Gakuen - 11 [WEB-DL 1080p].mkv".into(),
+            path: "/drop/[ToonsHub] Kaiju Gakuen - 11 [WEB-DL 1080p].mkv".into(),
+        }],
+        episodes: vec![FileEpisodeRow { eid: 111, aid: 1, percent: 100, shoko_episode_id: None }],
+    };
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::upsert_file(&mut tx, &file).await.unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE grab SET state = 'verified', shoko_file_ids_json = '[40]', verified_at = '2026-12-30T10:20:00.000000Z'")
+        .execute(state.store.pool())
+        .await
+        .unwrap();
+    state.library.refresh_status().await.unwrap();
+    for _ in 0..2 {
+        let again = command(&state, json!({ "name": "RssSync" })).await;
+        assert!(again["message"].as_str().unwrap().contains("0 accepted"), "{again}");
+    }
+    assert_eq!(state.store.recent_grabs(10).await.unwrap().len(), 1);
+
+    // Nor the same REPACK under another name: the file there is as new a version.
+    sqlx::query("UPDATE grab SET guid = 'other', release_title = replace(release_title, ' (Dual-Audio, Multi-Subs)', '')")
+        .execute(state.store.pool())
+        .await
+        .unwrap();
+    let renamed = command(&state, json!({ "name": "RssSync" })).await;
+    assert!(renamed["message"].as_str().unwrap().contains("0 accepted"), "{renamed}");
+
+    // Without its file, it is still not taken a second time by itself.
+    let mut tx = state.store.begin().await.unwrap();
+    sonoko_store::delete_file(&mut tx, 40).await.unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE grab SET guid = 'feed-1'").execute(state.store.pool()).await.unwrap();
+    state.library.refresh_status().await.unwrap();
+    let deleted = command(&state, json!({ "name": "RssSync" })).await;
+    assert!(deleted["message"].as_str().unwrap().contains("0 accepted"), "{deleted}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// For English audio, the dub's release counts, not the Japanese one: an anime that ended in Japan months ago is still
 /// taken while its dub comes out, and a Japanese-only release never is.
 #[tokio::test]
@@ -739,6 +803,13 @@ async fn timings_count_from_the_release_the_audio_rule_names() {
     .execute(state.store.pool())
     .await
     .unwrap();
+    // The same release a day later counts once, the first time.
+    let again = state.store.insert_grab(&row).await.unwrap();
+    sqlx::query("UPDATE grab SET state = 'verified', grabbed_at = '2026-12-31T10:30:00.000000Z', verified_at = '2026-12-31T12:35:00.000000Z' WHERE id = ?")
+        .bind(again)
+        .execute(state.store.pool())
+        .await
+        .unwrap();
     state.store.keep_release_times("dub", &[(105, "2026-12-30T10:00:00Z".into(), "animeschedule")], None).await.unwrap();
     state.store.keep_release_times("sub", &[(105, "2026-12-30T04:20:00Z".into(), "shoko")], None).await.unwrap();
     let publish = |body: &Value| body["downloads"][0]["steps"][0].clone();
@@ -752,6 +823,7 @@ async fn timings_count_from_the_release_the_audio_rule_names() {
     assert_eq!((publish(&dub), dub["downloads"][0]["releaseKind"].as_str()), (json!({ "key": "publish", "seconds": 1200 }), Some("dub")));
     assert_eq!(dub["total"], 155 * 60);
     assert_eq!(dub["downloads"][0]["episodeNumbers"], json!([5]));
+    assert_eq!((dub["downloads"].as_array().unwrap().len(), &dub["downloads"][0]["entryTitle"]), (1, &json!("Kaiju Gakuen")));
     assert_eq!(dub["medians"].as_array().unwrap().last().unwrap(), &json!({ "key": "identify", "seconds": 7200, "count": 1 }));
     // RSS is off by default, dubs are wanted with no token for their times, and nothing else waits.
     let waits = api(&state, "GET", "/api/v3/timings/waits", None).await.body;

@@ -35,12 +35,15 @@ pub enum Lane {
     Engine,
     /// Cleanup, backups, log rotation.
     Housekeeping,
+    /// Checking, filling in and setting artwork, one job at a time. Filling in can take hours.
+    Artwork,
     /// Outbound notifications: webhooks and Discord.
     Notify,
 }
 
 impl Lane {
-    pub const ALL: [Lane; 7] = [Lane::Shoko, Lane::Indexer, Lane::Client, Lane::Handoff, Lane::Engine, Lane::Housekeeping, Lane::Notify];
+    pub const ALL: [Lane; 8] =
+        [Lane::Shoko, Lane::Indexer, Lane::Client, Lane::Handoff, Lane::Engine, Lane::Housekeeping, Lane::Artwork, Lane::Notify];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -50,6 +53,7 @@ impl Lane {
             Lane::Handoff => "handoff",
             Lane::Engine => "engine",
             Lane::Housekeeping => "housekeeping",
+            Lane::Artwork => "artwork",
             Lane::Notify => "notify",
         }
     }
@@ -59,7 +63,7 @@ impl Lane {
         match self {
             Lane::Shoko | Lane::Client | Lane::Handoff | Lane::Notify => 2,
             Lane::Indexer => 3,
-            Lane::Engine | Lane::Housekeeping => 1,
+            Lane::Engine | Lane::Housekeeping | Lane::Artwork => 1,
         }
     }
 }

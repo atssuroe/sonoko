@@ -121,6 +121,19 @@ async fn a_lane_runs_no_more_than_its_concurrency_and_dedupes_waiting_work() {
     assert_eq!(most.load(Ordering::SeqCst), Lane::Engine.concurrency());
 }
 
+/// Filling in artwork can take hours: the health check and the other tasks don't wait for it.
+#[tokio::test]
+async fn a_long_artwork_job_holds_up_no_housekeeping() {
+    let jobs = Jobs::new(Store::open_in_memory().await.unwrap(), fast());
+    jobs.register("Fill", Lane::Artwork, |_| std::future::pending());
+    jobs.register("Check", Lane::Housekeeping, |_| async { Ok("checked".into()) });
+    let (fill, _) = jobs.enqueue(NewJob::new("Fill")).await.unwrap();
+    let _runner = jobs.start().await.unwrap();
+    let (check, _) = jobs.enqueue(NewJob::new("Check")).await.unwrap();
+    assert_eq!(finished(&jobs, check.id).await.message.as_deref(), Some("checked"));
+    assert!(!jobs.store().job(fill.id).await.unwrap().unwrap().is_finished());
+}
+
 #[tokio::test]
 async fn a_restart_requeues_cut_off_jobs_and_due_tasks_run_and_are_recorded() {
     let store = Store::open_in_memory().await.unwrap();

@@ -596,6 +596,15 @@ outside the job list. These polls tell the browsers about the queue only.
 
 `GET /timings` works out each step from the grab's own times: `published_at` (from the release's age when grabbed) and
 `finished_at` are kept from 0.1.34 on. `GET /timings/waits` lists the settings that add a wait.
+A release downloaded more than once for the same episodes counts once, the first time.
+
+## Never the same release twice
+
+`already_downloaded` refuses a release that was downloaded for the same episode before (by guid, info hash or title), in
+every search; picking it by hand still works. It is a stop for the whole class of upgrade loops: 0.1.34 and earlier took a
+REPACK at every RSS sync, since its name says version 2 and AniDB, and so Shoko, says version 1. A file in the library is
+now judged by the release it came from (quality, version, custom format score), and by its name only when Sonoko didn't
+download it. An episode with several files is judged by its best.
 
 ## Shoko group sync
 
@@ -758,8 +767,14 @@ A picture of an item's own (`artwork_keep.rs`, phase 3) is a row of the same tab
   chosen for a sequel's own show stays off the show it joins, and returns if they part.
 - A change belongs to the franchise holding its anime now (`aid`), so joining franchises, which deletes one, loses nothing.
 - One job, `CheckArtwork`, every five minutes: it does something when Jellyfin's last scan ended after the last check, or
-  an hour has passed. There is no nightly run, no step after a group sync (the scan that follows does it) and no lane of
-  its own: pictures go one at a time. It never runs during a scan.
+  an hour has passed. There is no nightly run, no step after a group sync (the scan that follows does it). It never runs
+  during a scan.
+- All artwork jobs share the `artwork` lane, one at a time. They were in the housekeeping lane until a fill of thousands of
+  pictures held up the health check, release times and collections for as long as it ran. `CheckArtwork` still waits for a
+  fill.
+- The lists of chosen pictures (`own_artwork`, `standing_artwork`) are read from the index `artwork_change_listed` alone.
+  They are read for every picture set, and the rows hold the pictures' bytes. A column added to those lists goes in the index
+  too.
 - `artwork_put` has the image tag Jellyfin gave each picture. Another tag is a loss, the second within a day is left, and
   tried again a day after the first.
 - Where Shokofin ignores the preferred image, choices are not made the item's own by themselves: the window offers it.

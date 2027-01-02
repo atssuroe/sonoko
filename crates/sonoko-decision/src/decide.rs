@@ -104,6 +104,15 @@ pub struct Blocked {
     pub title: Option<String>,
 }
 
+/// A release Sonoko already downloaded and Shoko already has (or could not identify).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Downloaded {
+    pub eids: Vec<i64>,
+    pub guid: Option<String>,
+    pub info_hash: Option<String>,
+    pub title: String,
+}
+
 /// One franchise's rules and state, for deciding on its releases.
 #[derive(Debug, Clone)]
 pub struct Rules {
@@ -133,6 +142,9 @@ pub struct Context {
     pub sizes: HashMap<i64, SizeRange>,
     pub blocklist: Vec<Blocked>,
     pub queue: Vec<QueuedGrab>,
+    /// Releases that were downloaded before: none is taken a second time for the same episodes, whatever the other
+    /// rules make of it. Without this, any disagreement about what the file is worth downloads it at every RSS sync.
+    pub downloaded: Vec<Downloaded>,
     /// AniDB group names (and short names), lower-cased → gid.
     pub anidb_groups: HashMap<String, i64>,
     /// `(group, crc32)` of files Shoko has identified, lower-cased.
@@ -163,6 +175,7 @@ impl Context {
             sizes: HashMap::new(),
             blocklist: Vec::new(),
             queue: Vec::new(),
+            downloaded: Vec::new(),
             anidb_groups: HashMap::new(),
             known_files: HashSet::new(),
             min_seeders: 1,
@@ -284,8 +297,9 @@ pub fn decide(context: &Context, release: ReleaseInfo) -> Decision {
     decision.custom_formats = formats;
     decision.custom_format_score = score;
 
-    let checks: [&Check; 11] = [
+    let checks: [&Check; 12] = [
         &blocklisted,
+        &already_downloaded,
         &mapped_to_monitored,
         &already_queued,
         &protocol_and_delay,
@@ -328,6 +342,17 @@ fn blocklisted(context: &Context, _: &Rules, decision: &Decision, _: &AnimeRelea
                 && blocked.title.as_deref().is_some_and(|title| title.eq_ignore_ascii_case(&release.title)))
     });
     hit.then(|| permanent("blocklisted", "Release is blocklisted"))
+}
+
+/// Never the same release twice for an episode (by guid, info hash or exact title). Picking it by hand still works.
+fn already_downloaded(context: &Context, _: &Rules, decision: &Decision, _: &AnimeRelease, mapping: &Mapping) -> Option<Rejection> {
+    let release = &decision.release;
+    let hit = context.downloaded.iter().filter(|done| done.eids.iter().any(|eid| mapping.eids.contains(eid))).any(|done| {
+        done.guid.as_deref().is_some_and(|guid| guid == release.guid)
+            || done.info_hash.as_deref().zip(release.info_hash.as_deref()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            || done.title.eq_ignore_ascii_case(&release.title)
+    });
+    hit.then(|| permanent("alreadyDownloaded", "Already downloaded for this episode: pick it by hand to download it again"))
 }
 
 /// 2. Mapped with enough confidence to at least one monitored episode.
@@ -735,6 +760,45 @@ fn score_formats(context: &Context, rules: &Rules, decision: &Decision, parsed: 
         }
     }
     (matched, score)
+}
+
+/// The custom format score a franchise gives a name: a release taken before, or a file in the library. So that an
+/// upgrade is measured against what the file there would score, not against nothing.
+pub fn score_of_name(context: &Context, rules: &Rules, name: &str, size: i64) -> i64 {
+    let Some(parsed) = parse_release(name) else { return 0 };
+    let decision = Decision {
+        release: ReleaseInfo {
+            guid: String::new(),
+            title: name.to_string(),
+            size,
+            protocol: Protocol::Torrent,
+            indexer_id: 0,
+            indexer: String::new(),
+            indexer_priority: 0,
+            age_minutes: 0.0,
+            seeders: None,
+            leechers: None,
+            download_url: None,
+            magnet_url: None,
+            info_hash: None,
+            info_url: None,
+            publish_date: None,
+            categories: Vec::new(),
+            indexer_flags: 0,
+            anidb_aid: None,
+            anidb_eid: None,
+            audio_languages: None,
+        },
+        quality: parsed.quality,
+        parsed: Some(parsed.clone()),
+        mapping: None,
+        custom_formats: Vec::new(),
+        custom_format_score: 0,
+        rejections: Vec::new(),
+        uncertain: false,
+        quality_rank: -1,
+    };
+    score_formats(context, rules, &decision, &parsed).1
 }
 
 /// Sonarr's rule: within each kind of condition, every required one must match, and when any are optional at least
