@@ -687,6 +687,15 @@ async fn a_file_comes_back_to_its_episode_and_can_go_again() {
     let refused = api(&world.state, "POST", &undo, None).await;
     assert_eq!((refused.status.as_u16(), refused.body["onlyCopy"].as_bool()), (409, Some(true)), "{}", refused.body);
     assert!(home.is_file());
+    // It cannot go back where a file has its folder's name. Then it also keeps the link that was put right.
+    let folder = away.parent().unwrap();
+    std::fs::remove_dir(folder).unwrap();
+    std::fs::write(folder, "").unwrap();
+    let stays = world.send("POST", &undo, json!({ "onlyCopy": true })).await;
+    assert_eq!(stays.status, 400, "{}", stays.body);
+    assert!(home.is_file());
+    assert_eq!(world.release_of(&home).unwrap()["CrossReferences"][0]["AnidbEpisodeID"], 710);
+    std::fs::remove_file(folder).unwrap();
     let undone = world.send("POST", &undo, json!({ "onlyCopy": true })).await;
     assert_eq!(undone.status, 200, "{}", undone.body);
     assert!(away.is_file() && !home.exists());

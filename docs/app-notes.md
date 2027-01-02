@@ -517,7 +517,9 @@ Shoko is the source of truth for links, except that the user can correct one her
   no other; else the old record goes back.
 - **Shoko that deletes by itself.** Saving a record runs Shoko's release management. With both `AutoDeleteOnImport` and
   `AllowDeletion` on it may delete other files, so Sonoko refuses to relink or restore until one is off.
-- **Rescans.** `PreventRescan` stops Shoko's own rescans only. A search at AniDB that was already queued can replace the record, so a
+- **Rescans.** `PreventRescan` stops only Shoko's scheduled rescans (`TryScheduleRescanForVideo`, `ScanForMissingReleaseInfoJob`). Rescan
+  on a file, series or group, and Rehash, search with `force` and save what AniDB answers over the fixed link. So does an AniDB
+  notice that the file moved. Sonoko cannot prevent that, and says so on the page and in the guide. A search at AniDB that was already queued can replace the record, so a
   file that came back with no link waits two minutes for it first.
 - **The dump folder** must not overlap Shoko's folders, the other two, or where downloads finish, after links and `..` are resolved.
   This is checked when it is set and before each move.
@@ -527,7 +529,8 @@ Shoko is the source of truth for links, except that the user can correct one her
   never evidence.
 - **Coming back** (`restore.rs`): `started`, `moved`, `waiting`, `done`. Each step can be repeated, so a restart goes on from any.
   After the move nothing moves the file away again by itself: what fails then is `waiting` with the reason, to try again or undo.
-  One link or file changes at a time; a file waiting for Shoko does not hold up the others.
+  One link or file changes at a time: the next file moves once Shoko has the one before it, or its time to be identified is up.
+  Undo puts the old link back and then moves the file; if the move fails, the link that was put right is saved again.
 - **Sending from the queue** (`queue_dump.rs`) moves the files and then clears the client, as the hand-off does, and not the other way
   around: a move that fails leaves the download whole. Only a torrent seeding from Shoko's own folder is taken out first. When some
   files fail, the others are in the dump folder and the download stays in the queue, where it may still be handed to Shoko.

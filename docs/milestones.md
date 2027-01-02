@@ -647,5 +647,6 @@ need an AnimeSchedule.net token, and were tested on made-up answers only.
 (`dumpfolder.rs`, `queue_dump.rs`), and bringing files back (`restore.rs`), all with undo.
 
 **Gate**: `crates/sonoko-api/tests/links.rs` runs each of them, a restart half way, and a failing Shoko, against a stand-in that keeps
-files and release records as Shoko 6.0.1 does. **Not yet done on a real Shoko**: fix one link there and undo it before fixing many, and
-see what the user's own Rescan does to a fixed link.
+files and release records as Shoko 6.0.1 does. The `live` workflow finds, fixes and undoes a wrong link on a real Shoko, and brings a
+file back there and sends it out again (`scripts/live_links_check.py`). **Not covered**: anything that asks AniDB, which that Shoko
+cannot reach, such as Rescan and MyList.

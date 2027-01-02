@@ -289,15 +289,6 @@ async fn send_one(state: &AppState, id: i64, body: &SendBody) -> Result<Option<S
         None => "Unknown".into(),
     };
     let directory = root.join(crate::handoff::safe_name(&title));
-    // A torrent seeding the library's own file has to let go of it first.
-    if grab.seeds_in_place && !grab.client_removed {
-        let row =
-            state.store.download_client(grab.client_id).await.map_err(store)?.ok_or_else(|| named("its download client is gone".into()))?;
-        let client = crate::grab::client_for(state, &row).await.map_err(text)?;
-        let item = grab.client_item_id.clone().unwrap_or_default();
-        client.remove(&item, false).await.map_err(|error| named(format!("{} did not stop seeding it: {error}", row.name)))?;
-        state.store.set_grab_client_removed(id).await.map_err(store)?;
-    }
     let (folder, pieces, keep) = (directory.clone(), plan.files.clone(), plan.keeps_seeding);
     tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
@@ -307,10 +298,26 @@ async fn send_one(state: &AppState, id: i64, body: &SendBody) -> Result<Option<S
     .await
     .map_err(|error| error.to_string())?
     .map_err(named)?;
+    // A torrent seeding the library's own file has to let go of it first.
+    if grab.seeds_in_place && !grab.client_removed {
+        let row =
+            state.store.download_client(grab.client_id).await.map_err(store)?.ok_or_else(|| named("its download client is gone".into()))?;
+        let client = crate::grab::client_for(state, &row).await.map_err(text)?;
+        let item = grab.client_item_id.clone().unwrap_or_default();
+        client.remove(&item, false).await.map_err(|error| named(format!("{} did not stop seeding it: {error}", row.name)))?;
+        state.store.set_grab_client_removed(id).await.map_err(store)?;
+    }
 
     let hold: &[i64] = if body.search { &[] } else { &grab.eids };
     let (mut rows, mut left, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+    let sent = state.store.dump_files().await.map_err(store)?;
     for file in &plan.files {
+        // Sent by a try that was cut short, and still with the client: a second copy is of no use.
+        if let Some(row) = sent.iter().find(|row| row.grab_id == Some(id) && file.in_shoko.is_none() && is_copy(row, &file.path)) {
+            left.push(file.path.clone());
+            rows.push(row.id);
+            continue;
+        }
         let (from, folder) = (file.path.clone(), directory.clone());
         let done = tokio::task::spawn_blocking(move || -> Result<(PathBuf, bool), String> {
             let name = from.file_name().ok_or("the file has no name")?;
@@ -381,6 +388,14 @@ async fn send_one(state: &AppState, id: i64, body: &SendBody) -> Result<Option<S
         }
     }
     Ok(None)
+}
+
+/// Whether a listed file is there and is a copy of another: of its size, time and name, or that name numbered.
+fn is_copy(row: &DumpFile, of: &Path) -> bool {
+    let stem = |path: &Path| path.file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default();
+    let same = |one: &Path, other: &Path| matches!((crate::dumpfolder::stamp(one), crate::dumpfolder::stamp(other)), (Ok(one), Ok(other)) if one == other);
+    let path = Path::new(&row.path);
+    stem(path).starts_with(&stem(of)) && same(path, of)
 }
 
 /// Lists a file in the dump folder, and records where it came from.

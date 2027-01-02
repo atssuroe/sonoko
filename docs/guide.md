@@ -203,6 +203,9 @@ holds seems missing. **Activity > Duplicates > Wrong Links** lists such files, w
 
 Until you decide, no file of that episode can be moved or deleted as a duplicate.
 
+**Don't use Rescan or Rehash in Shoko on a file you fixed**, or on its series. Shoko then asks AniDB again, and AniDB's answer replaces
+your fix. If that happens, fix the link again.
+
 ### Files outside the library
 
 **Activity > Dump Folder** lists what is in two folders: the duplicates folder, and the dump folder for downloads you set aside. Set

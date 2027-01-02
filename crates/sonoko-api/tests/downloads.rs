@@ -2533,8 +2533,28 @@ async fn a_set_aside_torrent_seeds_on_and_its_episode_is_left_alone() {
         .await;
     let preview = api(&state, "POST", "/api/v3/queue/dump", Some(json!({ "ids": [grab.id], "preview": true }))).await.body;
     assert_eq!((preview["items"][0]["keepsSeeding"].as_bool(), preview["items"][0]["skip"].is_null()), (Some(true), true), "{preview}");
-    let queued = api(&state, "POST", "/api/v3/queue/dump", Some(json!({ "ids": [grab.id] }))).await.body;
-    let done = finished_command(&state, queued["id"].as_i64().unwrap()).await;
+    let removed = |requests: Vec<wiremock::Request>| requests.iter().any(|request| request.url.path() == "/api/v2/torrents/delete");
+    let again = async |seeds_in_place: bool| {
+        sqlx::query("UPDATE grab SET state = 'orphaned_duplicate', seeds_in_place = ? WHERE id = ?")
+            .bind(seeds_in_place)
+            .bind(grab.id)
+            .execute(state.store.pool())
+            .await
+            .unwrap();
+        let queued = api(&state, "POST", "/api/v3/queue/dump", Some(json!({ "ids": [grab.id] }))).await.body;
+        finished_command(&state, queued["id"].as_i64().unwrap()).await
+    };
+    // With no way into the dump folder, a torrent that would have to stop seeding goes on.
+    std::fs::write(dir.join("dump/Kaiju Gakuen"), "").unwrap();
+    let blocked = again(true).await;
+    assert_eq!(blocked["status"], "failed", "{blocked}");
+    assert!(seeding.is_file() && !removed(qbit.received_requests().await.unwrap()));
+    std::fs::remove_file(dir.join("dump/Kaiju Gakuen")).unwrap();
+
+    // Twice, as after a restart half way: there is one copy.
+    again(false).await;
+    let done = again(false).await;
+    assert_eq!(std::fs::read_dir(dir.join("dump/Kaiju Gakuen")).unwrap().count(), 1);
     assert_eq!(
         (done["status"].as_str(), done["message"].as_str()),
         (Some("completed"), Some("Sent 1 download(s) to the dump folder")),
@@ -2542,7 +2562,6 @@ async fn a_set_aside_torrent_seeds_on_and_its_episode_is_left_alone() {
     );
     let set_aside = dir.join("dump/Kaiju Gakuen").join(seeding.file_name().unwrap());
     assert_eq!(std::fs::metadata(&set_aside).unwrap().ino(), std::fs::metadata(&seeding).unwrap().ino(), "one file, two names");
-    let removed = |requests: Vec<wiremock::Request>| requests.iter().any(|request| request.url.path() == "/api/v2/torrents/delete");
     assert!(!removed(qbit.received_requests().await.unwrap()), "it seeds on");
     assert_eq!(state.store.grab(grab.id).await.unwrap().unwrap().state, "dumped");
     assert_eq!(episode_status(&state, series, 105).await, "missing");

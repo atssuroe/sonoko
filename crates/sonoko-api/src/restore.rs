@@ -501,8 +501,20 @@ pub async fn undo(state: &AppState, change: &LinkChange, only_copy: bool) -> Res
         crate::cleanup::move_file(&from, &directory, &file_name)
     })
     .await
-    .map_err(|error| ApiError::internal(error.to_string()))?
-    .map_err(|error| refuse(format!("The file stays in the library: {error}")))?;
+    .map_err(|error| ApiError::internal(error.to_string()))?;
+    let back = match back {
+        Ok(back) => back,
+        Err(error) => {
+            // It stays, so it keeps the link it was given: the one before may be to the wrong episode.
+            let given = change.new_release_json.as_deref().and_then(|text| serde_json::from_str::<Value>(text).ok());
+            if let (Some(file), Some(given)) = (&file, given)
+                && let Err(problem) = shoko.save_release_info(file.id, &given).await
+            {
+                return Err(refuse(format!("The file stays in the library: {error}. Its old link is back, and stays too: {problem}")));
+            }
+            return Err(refuse(format!("The file stays in the library: {error}")));
+        }
+    };
     // Its row first: with it, the hold on its episodes.
     origin.path = back.to_string_lossy().to_string();
     (origin.size, origin.modified_at) = crate::dumpfolder::stamp(&back).unwrap_or((origin.size, origin.modified_at));

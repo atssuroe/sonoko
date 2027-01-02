@@ -807,6 +807,6 @@
   "WrongLinks": "Wrong Links",
   "WrongLinksCount": "Wrong Links ({count})",
   "WrongLinksCounts": "Episodes with more than one whole file: {whole}. Counting files that hold only a part, as Shoko does: {linked}.",
-  "WrongLinksHelpText": "These files share an episode with another file, but the files beside them or the titles in their names point elsewhere. Until each is settled, no file of the episode can move or be deleted as a duplicate.",
+  "WrongLinksHelpText": "These files share an episode with another file, but the files beside them or the titles in their names point elsewhere. Until each is settled, no file of the episode can move or be deleted as a duplicate. Don't use Rescan or Rehash in Shoko on a file you fixed: AniDB's answer would replace the fix.",
   "WrongLinksLoadError": "Unable to check the links"
 }
