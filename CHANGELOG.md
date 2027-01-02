@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.35] - 2027-01-01
+
 ### Fixed
 
 - **The same release could be downloaded again at every RSS sync.** A REPACK counts as version 2 by its name, but AniDB calls
