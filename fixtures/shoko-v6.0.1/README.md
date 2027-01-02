@@ -30,5 +30,10 @@ anime, files and paths are made up: the "Hoshizora Relay" franchise does not exi
 | `image-upload.json` | `POST /api/v3/Image/Management/Upload` |
 | `plugin-status.json` | `GET /api/plugin/sonoko/v1/status` (companion plugin, camelCase) |
 | `plugin-fetch.json` | `POST /api/plugin/sonoko/v1/fetch?aid=9005` (202) |
-| `settings.json` | `GET /api/v3/Settings`: only the rename and move part (`Plugins.Renamer`) Sonoko reads; shape from `Settings/RelocationSettings.cs` |
+| `settings.json` | `GET /api/v3/Settings`: only the rename and move part (`Plugins.Renamer`, from `Settings/RelocationSettings.cs`) and the automatic deletion (`ReleaseComparisonPreferences`) Sonoko reads |
+| `release-info-file-502.json` | `GET /api/v3/ReleaseInfo/File/502`, linked to the wrong episode; shape from `Models/Release/ReleaseInfo.cs`. A file with no record answers 204 with no body |
+| `release-info-file-502-saved.json` | What `POST /api/v3/ReleaseInfo/File/502` answers (201) after the link was put right; `DELETE` on the same route answers 200 with no body |
+| `file-path-ends-with.json` | `GET /api/v3/File/PathEndsWith?path=…&include=XRefs,AbsolutePaths,ReleaseInfo`: a plain list, not a page; from `Controllers/FileController.cs` |
+| `episode-anidb-90011-episode.json` | `GET /api/v3/Episode/AniDB/90011/Episode?includeFiles=true` (the parts Sonoko reads); from `Controllers/EpisodeController.cs` and `Models/Shoko/Episode.cs`. Its files carry no cross references or absolute paths |
+| `user-current.json` | `GET /api/v3/User/Current`; shape from `Models/Shoko/User.cs` |
 | `signalr-*.json` | Aggregate hub messages: `{target, arguments}` as the client receives them |

@@ -46,6 +46,9 @@ fn title(kind: &str) -> String {
         "CheckLibraryFiles" => "Check Library Files".into(),
         "MoveWrongAudio" => "Move Wrong Audio".into(),
         "MoveDuplicates" => "Move Duplicates".into(),
+        "CheckDumpFolder" => "Check Dump Folder".into(),
+        "SendToDumpFolder" => "Send to Dump Folder".into(),
+        "RestoreFile" => "Restore File".into(),
         "SyncShokoGroups" => "Sync Shoko Groups".into(),
         "SyncFranchiseCollections" => "Sync Franchise Collections".into(),
         "CheckArtwork" => "Check Artwork".into(),
@@ -102,6 +105,9 @@ pub async fn start_jobs(state: &AppState) -> Result<JoinHandle<()>, sonoko_jobs:
     crate::rss::register(state);
     crate::research::register(state);
     crate::cleanup::register(state);
+    crate::dumpfolder::register(state);
+    crate::queue_dump::register(state);
+    crate::restore::register(state).await;
     crate::groups::register(state);
     crate::artwork_keep::register(state);
     crate::artwork_missing::register(state);

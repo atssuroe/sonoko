@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Route } from 'react-router-dom';
 import Blocklist from 'Activity/Blocklist/Blocklist';
+import DumpFolder from 'Activity/DumpFolder/DumpFolder';
 import Duplicates from 'Activity/Duplicates/Duplicates';
 import History from 'Activity/History/History';
 import MissingArtwork from 'Activity/MissingArtwork/MissingArtwork';
@@ -84,6 +85,8 @@ export function appRouteElements() {
       <Route path="/activity/blocklist" element={<Blocklist />} />
 
       <Route path="/activity/duplicates" element={<Duplicates />} />
+
+      <Route path="/activity/dumpfolder" element={<DumpFolder />} />
 
       <Route path="/activity/wrongaudio" element={<WrongAudio />} />
       <Route path="/activity/timings" element={<Timings />} />

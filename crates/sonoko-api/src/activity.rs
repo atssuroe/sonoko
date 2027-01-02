@@ -703,6 +703,7 @@ pub(crate) async fn duplicate_groups(state: &AppState) -> Result<Vec<Value>, Api
         .extend(files.iter().filter(|(_, files)| files.iter().any(|file| several.contains_key(&file.shoko_file_id))).map(|(eid, _)| *eid));
     let episodes: HashMap<i64, sonoko_store::CatalogEpisode> =
         state.store.catalog_episodes().await?.into_iter().map(|episode| (episode.eid, episode)).collect();
+    let doubtful = crate::links::doubts(state).await?;
     let mut out = Vec::new();
     for eid in duplicated {
         let mut list: Vec<Value> = Vec::new();
@@ -720,8 +721,9 @@ pub(crate) async fn duplicate_groups(state: &AppState) -> Result<Vec<Value>, Api
                     "releaseGroup": file.release_group.clone().or_else(|| parsed.as_ref().and_then(|parsed| parsed.group.clone())),
                     "quality": quality.quality.name(),
                     "qualityId": quality.quality.id(),
-                    "version": file.version.unwrap_or_else(|| i64::from(quality.revision.version)),
+                    "version": file.version.unwrap_or(1).max(i64::from(quality.revision.version)).max(sonoko_decision::links::name_version(&name)),
                     "copy": at > 0,
+                    "suspect": doubtful.contains(&file.shoko_file_id),
                 }));
             }
         }
@@ -746,6 +748,8 @@ pub(crate) async fn duplicate_groups(state: &AppState) -> Result<Vec<Value>, Api
             "seriesId": episode.map(|episode| episode.franchise_id),
             "aid": episode.map(|episode| episode.aid),
             "episodeNumber": episode.map(|episode| episode.ep_number),
+            // Sonoko: a file here may be linked to the wrong episode, so none of them leaves until that is settled.
+            "checkLink": list.iter().any(|file| file["suspect"] == true),
             "files": list,
         }));
     }
@@ -757,6 +761,7 @@ pub async fn delete_location(State(state): State<AppState>, Path(id): Path<i64>)
     let shoko = state.shoko.client().ok_or_else(|| ApiError::bad_request("Shoko is not connected"))?;
     let location = state.store.library_location(id).await?;
     if let Some(location) = &location {
+        crate::links::guard(&state, location.shoko_file_id).await?;
         crate::handoff::stop_seeding(&state, location.shoko_file_id).await;
     }
     shoko.delete_file_location(id).await.map_err(|error| ApiError::bad_request(format!("Shoko did not delete it: {error}")))?;

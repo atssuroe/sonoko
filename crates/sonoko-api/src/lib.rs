@@ -21,6 +21,7 @@ mod calendar;
 mod catchup;
 mod cleanup;
 mod collections;
+mod dumpfolder;
 pub mod events;
 mod feeds;
 mod files;
@@ -32,12 +33,15 @@ mod import;
 mod integrations;
 mod jellyfin;
 mod jobs;
+mod links;
 mod notifications;
 pub mod plugin;
 mod profiles;
 mod queue;
+mod queue_dump;
 mod releases;
 mod research;
+mod restore;
 mod rss;
 mod schedule;
 mod search;
@@ -164,6 +168,10 @@ pub struct AppState {
     pub releases: grab::ReleaseCache,
     /// The queue's in-memory part: unknown client items, the poll lock.
     pub queue: queue::QueueState,
+    /// The lock links and returning files are changed under.
+    pub links: links::LinkState,
+    /// The dump folder check's progress.
+    pub dump: dumpfolder::DumpState,
     /// When RSS sync last ran.
     pub rss: rss::RssState,
     pub release_times: releases::ReleaseTimesState,
@@ -206,6 +214,8 @@ impl AppState {
             collections: collections::Checked::default(),
             releases: grab::ReleaseCache::default(),
             queue: queue::QueueState::default(),
+            links: links::LinkState::default(),
+            dump: dumpfolder::DumpState::default(),
             rss: rss::RssState::default(),
             release_times: releases::ReleaseTimesState::default(),
             events: events::EventBus::default(),
@@ -361,6 +371,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v3/duplicates", get(activity::duplicates))
         .route("/api/v3/duplicates/location/{id}", delete(activity::delete_location))
         .route("/api/v3/duplicates/location/{id}/move", post(cleanup::move_duplicate))
+        .route("/api/v3/queue/dump", post(queue_dump::send))
+        .route("/api/v3/dumpfolder", get(dumpfolder::list))
+        .route("/api/v3/dumpfolder/check", post(dumpfolder::start_check).delete(dumpfolder::stop_check))
+        .route("/api/v3/dumpfolder/restore", post(restore::start))
+        .route("/api/v3/dumpfolder/{id}", put(dumpfolder::edit))
+        .route("/api/v3/links/suspects", get(links::suspects))
+        .route("/api/v3/links/{id}", put(links::mark))
+        .route("/api/v3/links/{id}/fix", post(links::fix))
+        .route("/api/v3/links/changes/{id}/undo", post(links::undo))
         .route("/api/v3/season", get(schedule::season))
         .route("/api/v3/shoko/groups/preview", get(groups::preview))
         .route("/api/v3/franchise/audit", get(audit::report))

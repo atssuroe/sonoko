@@ -81,6 +81,7 @@ fn default_section(section: &str) -> Option<Value> {
             // Check Library Files task moves them there by itself.
             "wrongAudioFolder": "",
             "duplicatesFolder": "",
+            "dumpFolder": "",
             "moveWrongAudio": false,
             "moveDuplicates": false,
         })),
@@ -236,6 +237,9 @@ pub async fn put_section(
     {
         return Err(crate::integrations::validation_failure("torrentTransfer", problem));
     }
+    let moved = ["dumpFolder", "duplicatesFolder", "wrongAudioFolder"]
+        .iter()
+        .any(|key| body.get(*key).is_some_and(|value| value.as_str() != Some(current.get(*key).and_then(Value::as_str).unwrap_or(""))));
     for (key, value) in body {
         if let Some(default) = defaults.get(&key) {
             let same_kind = std::mem::discriminant(default) == std::mem::discriminant(&value);
@@ -251,6 +255,24 @@ pub async fn put_section(
                 continue;
             }
             current.insert(key, value);
+        }
+    }
+    // Sonoko: the dump folder stands apart from every folder Shoko, the clients and the clean-up use.
+    if section == "handoff" {
+        let folder = |key: &str| {
+            let path = current.get(key).and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty());
+            path.map(std::path::PathBuf::from)
+        };
+        let settings = crate::cleanup::Settings {
+            wrong_audio_folder: folder("wrongAudioFolder"),
+            duplicates_folder: folder("duplicatesFolder"),
+            ..Default::default()
+        };
+        if moved
+            && let Some(dump) = folder("dumpFolder")
+            && let Some(problem) = crate::dumpfolder::problem(&state, &dump, &settings).await?
+        {
+            return Err(crate::integrations::validation_failure("dumpFolder", problem));
         }
     }
     current.remove("id");

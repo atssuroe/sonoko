@@ -119,7 +119,9 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
     }
     let mut loaded = crate::search::load(state, true).await.map_err(fail)?;
     let kept = Kept::load(state).await.map_err(fail)?;
-    let wanted = airing_wanted(&loaded, &kept, Timestamp::now());
+    let held = crate::search::held(state).await?;
+    let mut wanted = airing_wanted(&loaded, &kept, Timestamp::now());
+    wanted.retain(|eid| !held.contains(eid));
     let found = releases.len();
     let mut decisions = decide_all(&loaded.context, releases);
     for decision in &mut decisions {
@@ -132,6 +134,7 @@ pub async fn sync(state: &AppState, forced: bool) -> JobResult {
             });
         }
     }
+    crate::search::hold_back(&mut decisions, &held);
     crate::search::check_audio(state, &loaded, &mut decisions).await;
     crate::search::learn_dub_groups(state, &mut loaded, &mut decisions).await;
     sort_best(&loaded.context, &mut decisions);

@@ -1,0 +1,117 @@
+[
+  {
+    "ID": 501,
+    "SeriesIDs": [
+      {
+        "SeriesID": {
+          "ID": 11,
+          "AniDB": 9001,
+          "TMDB": {
+            "Movie": [],
+            "Show": []
+          }
+        },
+        "EpisodeIDs": [
+          {
+            "ID": 111,
+            "AniDB": 90011,
+            "TMDB": {
+              "Episode": [],
+              "Movie": [],
+              "Show": []
+            },
+            "ReleaseGroup": 321,
+            "ED2K": "aa11",
+            "FileSize": 734003200,
+            "Percentage": {
+              "Start": 0,
+              "End": 100,
+              "Size": 100,
+              "Group": 1
+            },
+            "Source": "AniDB"
+          }
+        ]
+      }
+    ],
+    "MetadataCrossReferences": null,
+    "Size": 734003200,
+    "IsVariation": false,
+    "IsIgnored": false,
+    "Hashes": [
+      {
+        "Type": "ED2K",
+        "Value": "aa11",
+        "Metadata": null
+      },
+      {
+        "Type": "CRC32",
+        "Value": "1A2B3C4D",
+        "Metadata": null
+      }
+    ],
+    "Locations": [
+      {
+        "ID": 701,
+        "FileID": 501,
+        "ManagedFolderID": 1,
+        "IsKept": true,
+        "PrimaryID": 701,
+        "IsPreferredGroup": true,
+        "IsSymbolicLink": false,
+        "RelativePath": "Hoshizora Relay/[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv",
+        "AbsolutePath": "/data/anime/Hoshizora Relay/[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv",
+        "IsAccessible": true
+      }
+    ],
+    "AVDump": {
+      "Status": null
+    },
+    "Resolution": "1920x1080",
+    "AudioLanguages": [
+      "ja"
+    ],
+    "SubtitleLanguages": [
+      "en"
+    ],
+    "Duration": "00:23:40.1230000",
+    "ResumePosition": null,
+    "ResumeDuration": null,
+    "Viewed": null,
+    "Watched": null,
+    "Imported": "2026-12-10T12:00:00Z",
+    "Created": "2026-12-10T11:58:00Z",
+    "Updated": "2026-12-10T12:00:00Z",
+    "Release": {
+      "ID": "abc",
+      "ProviderName": "AniDB",
+      "ReleaseURI": null,
+      "Version": 1,
+      "FileSize": 734003200,
+      "Comment": null,
+      "OriginalFilename": "[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv",
+      "IsCensored": null,
+      "IsChaptered": true,
+      "IsCreditless": null,
+      "IsCorrupted": false,
+      "IsDeprecated": false,
+      "Source": "Web",
+      "Group": {
+        "ID": "321",
+        "Name": "Kobo Subs",
+        "ShortName": "Kobo",
+        "Source": "AniDB"
+      },
+      "MediaInfo": null,
+      "CrossReferences": [],
+      "Metadata": null,
+      "Released": null,
+      "Updated": "2026-12-10T12:00:00Z",
+      "Created": "2026-12-10T12:00:00Z",
+      "IsPublic": true,
+      "PreventRescan": false,
+      "DeferToNext": false
+    },
+    "MediaInfo": null
+  }
+]

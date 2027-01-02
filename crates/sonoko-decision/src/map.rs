@@ -62,6 +62,13 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    /// The same catalog without the files known by checksum, for judging whether such a file's own link is right.
+    #[must_use]
+    pub fn without_files(mut self) -> Self {
+        self.known_files.clear();
+        self
+    }
+
     pub fn new(franchises: Vec<FranchiseInfo>, known_files: Vec<KnownFile>) -> Self {
         let mut titles: HashMap<String, Vec<(usize, Option<usize>)>> = HashMap::new();
         for (f, franchise) in franchises.iter().enumerate() {
@@ -97,7 +104,7 @@ pub fn normalize_title(title: &str) -> String {
     spaced.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn fold_accent(c: char) -> char {
+pub(crate) fn fold_accent(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' => 'a',
         'ç' => 'c',

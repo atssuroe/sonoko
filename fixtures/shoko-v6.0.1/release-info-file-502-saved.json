@@ -1,0 +1,55 @@
+{
+  "ID": "3141592",
+  "ProviderName": "AniDB",
+  "ReleaseURI": "https://anidb.net/file/3141592",
+  "Version": 2,
+  "FileSize": 512,
+  "Comment": null,
+  "OriginalFilename": "[Hoshi] Hoshizora Relay - 02v2 [BD 1080p].mkv",
+  "IsCensored": null,
+  "IsChaptered": true,
+  "IsCreditless": null,
+  "IsCorrupted": false,
+  "IsDeprecated": false,
+  "Source": "BluRay",
+  "Group": {
+    "ID": "7777",
+    "Name": "Hoshi Subs",
+    "ShortName": "Hoshi",
+    "Source": "AniDB"
+  },
+  "Hashes": [
+    {
+      "Type": "CRC32",
+      "Value": "0A1B2C3D",
+      "Metadata": null
+    }
+  ],
+  "MediaInfo": {
+    "AudioLanguages": [
+      "Japanese"
+    ],
+    "SubtitleLanguages": [
+      "English"
+    ]
+  },
+  "CrossReferences": [
+    {
+      "AnidbEpisodeID": 90012,
+      "AnidbAnimeID": 9001,
+      "PercentageStart": 0,
+      "PercentageEnd": 100,
+      "IDs": [
+        "anidb://episode/90012",
+        "anidb://anime/9001"
+      ]
+    }
+  ],
+  "Metadata": null,
+  "Released": "2026-11-02",
+  "Updated": "2027-01-02T09:00:00",
+  "Created": "2026-12-11T08:00:00",
+  "IsPublic": true,
+  "PreventRescan": true,
+  "DeferToNext": false
+}

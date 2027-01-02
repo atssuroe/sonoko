@@ -224,6 +224,20 @@ impl ShokoClient {
         self.get_optional(&format!("api/v3/File/{file_id}"), &[("include", FILE_INCLUDE.into())]).await
     }
 
+    /// `GET /api/v3/File/PathEndsWith`: the files with a location whose whole path ends in `path`, by that path itself.
+    pub async fn files_at(&self, path: &str) -> Result<Vec<File>, ShokoError> {
+        self.get("api/v3/File/PathEndsWith", &[("path", path.to_string()), ("include", FILE_INCLUDE.into())]).await
+    }
+
+    /// `GET /api/v3/Episode/AniDB/{eid}/Episode`: the IDs of the files Shoko has for an AniDB episode; none when it has
+    /// no such episode of its own.
+    pub async fn episode_files(&self, eid: i64) -> Result<Vec<i64>, ShokoError> {
+        let route = format!("api/v3/Episode/AniDB/{eid}/Episode");
+        let episode: Option<serde_json::Value> = self.get_optional(&route, &[("includeFiles", "true".to_string())]).await?;
+        let files = episode.as_ref().and_then(|episode| episode["Files"].as_array()).into_iter().flatten();
+        Ok(files.filter_map(|file| file["ID"].as_i64()).collect())
+    }
+
     /// `GET /api/v3/File/{id}?include=MediaInfo`: a file's media information, or `None` when Shoko no longer has it.
     pub async fn file_media(&self, file_id: i64) -> Result<Option<FileMedia>, ShokoError> {
         self.get_optional(&format!("api/v3/File/{file_id}"), &[("include", "MediaInfo".to_string())]).await
@@ -235,6 +249,44 @@ impl ShokoClient {
         let settings: serde_json::Value = self.get("api/v3/Settings", &[]).await?;
         let renamer = &settings["Plugins"]["Renamer"];
         Ok((renamer["RenameOnImport"].as_bool().unwrap_or(false), renamer["MoveOnImport"].as_bool().unwrap_or(false)))
+    }
+
+    /// `GET /api/v3/Settings`: whether Shoko deletes the files it finds redundant in a series whenever a release is saved
+    /// for one of its files. It looks at the whole series, so saving one file's release can delete others.
+    pub async fn deletes_redundant_files(&self) -> Result<bool, ShokoError> {
+        let settings: serde_json::Value = self.get("api/v3/Settings", &[]).await?;
+        let preferences = &settings["ReleaseComparisonPreferences"];
+        Ok(preferences["AutoDeleteOnImport"].as_bool().unwrap_or(false) && preferences["AllowDeletion"].as_bool().unwrap_or(false))
+    }
+
+    /// `GET /api/v3/User/Current`: whether the key is an administrator's.
+    pub async fn is_admin(&self) -> Result<bool, ShokoError> {
+        let user: serde_json::Value = self.get("api/v3/User/Current", &[]).await?;
+        Ok(user["IsAdmin"].as_bool().unwrap_or(false))
+    }
+
+    /// `GET /api/v3/ReleaseInfo/File/{id}`: a file's whole release record, as Shoko wrote it, or `None` when it has none
+    /// (Shoko answers 204). A file Shoko doesn't have is an error.
+    pub async fn release_info(&self, file_id: i64) -> Result<Option<serde_json::Value>, ShokoError> {
+        let route = format!("api/v3/ReleaseInfo/File/{file_id}");
+        let response = self.send(Method::GET, &route, &[]).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        decode(&route, response).await.map(Some)
+    }
+
+    /// `POST /api/v3/ReleaseInfo/File/{id}`: saves a file's release record in place of the one it has, and with it the
+    /// episodes it is linked to. Needs an admin key. Shoko may rename or move the file, and add it to MyList.
+    pub async fn save_release_info(&self, file_id: i64, release: &serde_json::Value) -> Result<(), ShokoError> {
+        let route = format!("api/v3/ReleaseInfo/File/{file_id}");
+        check(&route, self.send_body(Method::POST, &route, &[], Some(release)).await?).await
+    }
+
+    /// `DELETE /api/v3/ReleaseInfo/File/{id}`: removes a file's release record and its links, not the file. Needs an admin key.
+    pub async fn delete_release_info(&self, file_id: i64) -> Result<(), ShokoError> {
+        let route = format!("api/v3/ReleaseInfo/File/{file_id}");
+        check(&route, self.send(Method::DELETE, &route, &[]).await?).await
     }
 
     /// `GET /api/v3/ManagedFolder`: Shoko's managed folders.

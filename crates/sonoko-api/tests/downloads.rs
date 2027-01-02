@@ -271,6 +271,8 @@ async fn a_usenet_grab_goes_from_search_to_verified() {
         release_group: Some("VARYG".into()),
         group: None,
         crc32: Some("AABBCCDD".into()),
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 78,
@@ -517,6 +519,8 @@ async fn without_a_managed_folder_a_grab_waits_for_a_target() {
         release_group: Some("VARYG".into()),
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 91,
@@ -556,6 +560,8 @@ async fn without_a_managed_folder_a_grab_waits_for_a_target() {
         release_group: Some("Other".into()),
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 93,
@@ -712,6 +718,8 @@ async fn rss_takes_a_release_once() {
         release_group: Some("ToonsHub".into()),
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 41,
@@ -843,6 +851,8 @@ async fn an_episode_that_loses_its_file_is_searched_again() {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow { location_id: 41, managed_folder_id: 1, relative_path: "a.mkv".into(), path: "/drop/a.mkv".into() }],
         episodes: vec![FileEpisodeRow { eid: 103, aid: 1, percent: 100, shoko_episode_id: None }],
@@ -1217,7 +1227,15 @@ async fn torrents_can_be_moved_by_the_client_and_go_on_seeding() {
     assert_eq!(mapped.status, 201, "{}", mapped.body);
     let saved = api(&state, "PUT", "/api/v3/settings/handoff", Some(choose)).await;
     assert_eq!(saved.status, 200, "{}", saved.body);
-    assert_eq!(std::fs::read_dir(dir.join("drop")).unwrap().count(), 0, "the check cleans up after itself");
+    // Saving also starts the health check, which looks the same way and may be at it just now.
+    let left = || std::fs::read_dir(dir.join("drop")).unwrap().count();
+    for _ in 0..200 {
+        if left() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(left(), 0, "the check cleans up after itself");
 
     let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
     let release = found
@@ -1265,6 +1283,8 @@ async fn torrents_can_be_moved_by_the_client_and_go_on_seeding() {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: 91,
@@ -1653,6 +1673,8 @@ async fn a_verified_file_without_the_wanted_audio_is_flagged() {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow { location_id: 77, managed_folder_id: 1, relative_path: "a.mkv".into(), path: "/drop/a.mkv".into() }],
         episodes: vec![FileEpisodeRow { eid: 105, aid: 1, percent: 100, shoko_episode_id: Some(5) }],
@@ -1716,6 +1738,8 @@ async fn library_file(state: &AppState, id: i64, path: &Path, eids: &[i64]) {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow {
             location_id: id,
@@ -2200,6 +2224,8 @@ async fn a_batch_is_verified_once_shoko_has_every_file() {
         release_group: None,
         group: None,
         crc32: None,
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: vec![LocationRow { location_id: id, managed_folder_id: 1, relative_path: "x.mkv".into(), path: path.into() }],
         episodes: vec![FileEpisodeRow { eid, aid: 1, percent: 100, shoko_episode_id: Some(eid) }],
@@ -2421,6 +2447,8 @@ async fn a_download_linked_elsewhere_can_be_removed_from_the_queue() {
             release_group: None,
             group: None,
             crc32: None,
+            ed2k: None,
+            original_filename: None,
             version: Some(1),
             locations: vec![LocationRow {
                 location_id: file,
@@ -2452,5 +2480,105 @@ async fn a_download_linked_elsewhere_can_be_removed_from_the_queue() {
     assert_eq!(queue["totalRecords"], 0, "{queue}");
     let kept = state.store.grab(wrong).await.unwrap().unwrap();
     assert_eq!(kept.state, "verified_other", "its files are in Shoko: only the queue forgets it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A seeding torrent sent to the dump folder: the file gets a second name there, and the torrent keeps its own and seeds on.
+/// Neither RSS nor automatic search takes the episode while the file is there; asking for another release does.
+#[tokio::test]
+async fn a_set_aside_torrent_seeds_on_and_its_episode_is_left_alone() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = scratch("setaside");
+    let state = state().await;
+    let series = seed(&state, &dir).await;
+    let _prowlarr = prowlarr(&state).await;
+    std::fs::create_dir_all(dir.join("dump")).unwrap();
+    set_handoff(&state, json!({ "dumpFolder": dir.join("dump").display().to_string(), "torrentTransfer": "hardlink" })).await;
+    let qbit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=s; path=/").set_body_string("Ok."))
+        .mount(&qbit)
+        .await;
+    for route in ["/api/v2/torrents/add", "/api/v2/torrents/delete"] {
+        Mock::given(method("POST")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_string("Ok.")).mount(&qbit).await;
+    }
+    add_client(&state, "QBittorrent", &qbit, json!({ "password": "pw" }), json!({ "username": "admin" })).await;
+    let found = api(&state, "GET", "/api/v3/release?episodeId=105", None).await;
+    let release = found
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|release| release["release"]["protocol"] == "torrent" && release["release"]["title"].as_str().unwrap().contains("- 05"));
+    let release = release.unwrap();
+    let body = json!({ "guid": release["guid"], "indexerId": release["release"]["indexerId"] });
+    assert_eq!(api(&state, "POST", "/api/v3/release", Some(body)).await.status, 200);
+    let grab = state.store.recent_grabs(1).await.unwrap().remove(0);
+    let seeding = dir.join("downloads/[SubsPlease] Kaiju Gakuen - 05 (1080p).mkv");
+    // Before it shows as finished: the poll would hand it to Shoko.
+    sqlx::query("UPDATE grab SET state = 'orphaned_duplicate', client_status = 'completed', output_path = ? WHERE id = ?")
+        .bind(seeding.display().to_string())
+        .bind(grab.id)
+        .execute(state.store.pool())
+        .await
+        .unwrap();
+    video(&seeding, 50);
+    let torrents = json!([{ "hash": grab.client_item_id, "name": "x", "state": "uploading", "progress": 1.0, "eta": 8640000, "size": 52428800,
+        "amount_left": 0, "content_path": seeding.display().to_string(), "num_seeds": 3, "category": "sonoko" }]);
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(torrents))
+        .mount(&qbit)
+        .await;
+    let preview = api(&state, "POST", "/api/v3/queue/dump", Some(json!({ "ids": [grab.id], "preview": true }))).await.body;
+    assert_eq!((preview["items"][0]["keepsSeeding"].as_bool(), preview["items"][0]["skip"].is_null()), (Some(true), true), "{preview}");
+    let removed = |requests: Vec<wiremock::Request>| requests.iter().any(|request| request.url.path() == "/api/v2/torrents/delete");
+    let again = async |seeds_in_place: bool| {
+        sqlx::query("UPDATE grab SET state = 'orphaned_duplicate', seeds_in_place = ? WHERE id = ?")
+            .bind(seeds_in_place)
+            .bind(grab.id)
+            .execute(state.store.pool())
+            .await
+            .unwrap();
+        let queued = api(&state, "POST", "/api/v3/queue/dump", Some(json!({ "ids": [grab.id] }))).await.body;
+        finished_command(&state, queued["id"].as_i64().unwrap()).await
+    };
+    // With no way into the dump folder, a torrent that would have to stop seeding goes on.
+    std::fs::write(dir.join("dump/Kaiju Gakuen"), "").unwrap();
+    let blocked = again(true).await;
+    assert_eq!(blocked["status"], "failed", "{blocked}");
+    assert!(seeding.is_file() && !removed(qbit.received_requests().await.unwrap()));
+    std::fs::remove_file(dir.join("dump/Kaiju Gakuen")).unwrap();
+
+    // Twice, as after a restart half way: there is one copy.
+    again(false).await;
+    let done = again(false).await;
+    assert_eq!(std::fs::read_dir(dir.join("dump/Kaiju Gakuen")).unwrap().count(), 1);
+    assert_eq!(
+        (done["status"].as_str(), done["message"].as_str()),
+        (Some("completed"), Some("Sent 1 download(s) to the dump folder")),
+        "{done}"
+    );
+    let set_aside = dir.join("dump/Kaiju Gakuen").join(seeding.file_name().unwrap());
+    assert_eq!(std::fs::metadata(&set_aside).unwrap().ino(), std::fs::metadata(&seeding).unwrap().ino(), "one file, two names");
+    assert!(!removed(qbit.received_requests().await.unwrap()), "it seeds on");
+    assert_eq!(state.store.grab(grab.id).await.unwrap().unwrap().state, "dumped");
+    assert_eq!(episode_status(&state, series, 105).await, "missing");
+
+    // Left alone by RSS (the entry is airing) and by a search Sonoko starts itself.
+    api(&state, "PUT", "/api/v3/settings/indexer", Some(json!({ "enableRss": true }))).await;
+    command(&state, json!({ "name": "RefreshIndexers" })).await;
+    sqlx::query("UPDATE anidb_episode SET air_date = '2099-01-01' WHERE eid = 112").execute(state.store.pool()).await.unwrap();
+    state.library.refresh_status().await.unwrap();
+    let synced = command(&state, json!({ "name": "RssSync" })).await;
+    assert_eq!(synced["status"], "completed", "{synced}");
+    let again = |grabs: Vec<sonoko_store::GrabRow>| grabs.iter().filter(|grab| grab.eids.contains(&105)).count();
+    assert_eq!(again(state.store.recent_grabs(50).await.unwrap()), 1, "{synced}");
+    command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [105], "trigger": "redownload" })).await;
+    assert_eq!(again(state.store.recent_grabs(50).await.unwrap()), 1);
+    // Asked for by the user, it is searched.
+    command(&state, json!({ "name": "EpisodeSearch", "episodeIds": [105] })).await;
+    assert_eq!(again(state.store.recent_grabs(50).await.unwrap()), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

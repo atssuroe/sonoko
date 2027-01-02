@@ -27,6 +27,8 @@ fn file(id: i64, locations: &[i64], episodes: &[(i64, i64)]) -> FileRow {
         release_group: Some("Group".into()),
         group: Some(GroupRow { gid: 7, name: Some("Group".into()), short_name: Some("G".into()) }),
         crc32: Some("ABCD1234".into()),
+        ed2k: None,
+        original_filename: None,
         version: Some(1),
         locations: locations
             .iter()

@@ -1,0 +1,33 @@
+{
+ "about": "2x01 and 2x10 on episode 1; episode 10 has no file",
+ "aid": 7542,
+ "episodes": [
+  {"number": 1, "titles": ["The Return of the Witches"]},
+  {"number": 2, "titles": ["Legendary Witches"]},
+  {"number": 3, "titles": ["Working Together"]},
+  {"number": 4, "titles": ["Fast, Strong, Amazing!"]},
+  {"number": 5, "titles": ["My Romagna"]},
+  {"number": 6, "titles": ["Higher Than the Sky"]},
+  {"number": 7, "titles": ["Squishy-Squashy"]},
+  {"number": 8, "titles": ["Please Give Me Wings"]},
+  {"number": 9, "titles": ["The Bridge to Tomorrow"]},
+  {"number": 10, "titles": ["500 Overs"]},
+  {"number": 11, "titles": ["To Believe"]},
+  {"number": 12, "titles": ["Beyond the Sky"]}
+ ],
+ "files": [
+  {"id": 1, "name": "Strike Witches S02E01 1080p BluRay x265.mkv", "folder": "Season", "episode": 1},
+  {"id": 2, "name": "Strike Witches S02E02 1080p BluRay x265.mkv", "folder": "Season", "episode": 2},
+  {"id": 3, "name": "Strike Witches S02E03 1080p BluRay x265.mkv", "folder": "Season", "episode": 3},
+  {"id": 4, "name": "Strike Witches S02E04 1080p BluRay x265.mkv", "folder": "Season", "episode": 4},
+  {"id": 5, "name": "Strike Witches S02E05 1080p BluRay x265.mkv", "folder": "Season", "episode": 5},
+  {"id": 6, "name": "Strike Witches S02E06 1080p BluRay x265.mkv", "folder": "Season", "episode": 6},
+  {"id": 7, "name": "Strike Witches S02E07 1080p BluRay x265.mkv", "folder": "Season", "episode": 7},
+  {"id": 8, "name": "Strike Witches S02E08 1080p BluRay x265.mkv", "folder": "Season", "episode": 8},
+  {"id": 9, "name": "Strike Witches S02E09 1080p BluRay x265.mkv", "folder": "Season", "episode": 9},
+  {"id": 10, "name": "Strike Witches S02E10 1080p BluRay x265.mkv", "folder": "Season", "episode": 1},
+  {"id": 11, "name": "Strike Witches S02E11 1080p BluRay x265.mkv", "folder": "Season", "episode": 11},
+  {"id": 12, "name": "Strike Witches S02E12 1080p BluRay x265.mkv", "folder": "Season", "episode": 12}
+ ],
+ "expect": {"1": ["fits", null], "10": ["mislink", 10]}
+}

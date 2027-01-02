@@ -496,6 +496,50 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
   Library Files, never listed, never moved, and left out of the hand-off check (a grab of only exempt files is
   marked `exempt`). It applies to the library clean-up only; the decision engine's audio rule is unchanged.
 
+## Wrong links and the dump folder (0.1.36)
+
+Shoko is the source of truth for links, except that the user can correct one here. Sonoko never corrects one by itself.
+
+- **Detection** (`sonoko_decision::links`, pure; cases in its `tests/links/`). Two signs place a file: the episode title in its
+  name, and the offset between the numbers in the names and AniDB's among the ten nearest files of the same folder, season and
+  kind. The offset counts when at least three agree and they are 80% of those compared. With fewer than three files beside it, all
+  the anime's files numbered alike are asked. With no offset known, a number equal to the linked episode's confirms the link, and
+  nothing proposes another. Titles of specials never propose. A file whose name and original name point to different episodes
+  needs review. Nothing is stored but the user's marks (`link_mark`, by hash and size).
+- **The guard.** While a file's link is in doubt, no file of its episode leaves the library: not by Move All, the automatic move,
+  one move, Delete, or Remove Replaced Files. Identical copies are not affected. A file on its way back is in doubt until it is
+  on its episode.
+- **Counts.** Sonoko's duplicates are episodes held whole by two files. Shoko also counts files that hold a part, so its number is
+  higher. `/links/suspects` gives both.
+- **Relinking** saves the whole release record with one cross reference, to the chosen episode, and `PreventRescan`. The reference
+  has the four fields Shoko reads, not the old one's `IDs`. Undo sends the old record as it was, or deletes the new one when there
+  was none. Every change is written to `link_change` before Shoko is asked. Success means Shoko, read again, has that episode and
+  no other; else the old record goes back.
+- **Shoko that deletes by itself.** Saving a record runs Shoko's release management. With both `AutoDeleteOnImport` and
+  `AllowDeletion` on it may delete other files, so Sonoko refuses to relink or restore until one is off.
+- **Rescans.** `PreventRescan` stops only Shoko's scheduled rescans (`TryScheduleRescanForVideo`, `ScanForMissingReleaseInfoJob`). Rescan
+  on a file, series or group, and Rehash, search with `force` and save what AniDB answers over the fixed link. So does an AniDB
+  notice that the file moved. Sonoko cannot prevent that, and says so on the page and in the guide. A search at AniDB that was already queued can replace the record, so a
+  file that came back with no link waits two minutes for it first.
+- **The dump folder** must not overlap Shoko's folders, the other two, or where downloads finish, after links and `..` are resolved.
+  This is checked when it is set and before each move.
+- **Checking** identifies a file once per path, size and time, and looks up the library each time. It never hashes. Files changed in
+  the last 20 seconds are listed and not checked. Order of evidence: the user's choice, the detection above, the release mapper,
+  then the episode a download was grabbed for, sure only when the name has its number. The episodes Shoko had a moved file on are
+  never evidence.
+- **Coming back** (`restore.rs`): `started`, `moved`, `waiting`, `done`. Each step can be repeated, so a restart goes on from any.
+  After the move nothing moves the file away again by itself: what fails then is `waiting` with the reason, to try again or undo.
+  One link or file changes at a time: the next file moves once Shoko has the one before it, or its time to be identified is up.
+  Undo puts the old link back and then moves the file; if the move fails, the link that was put right is saved again.
+- **Sending from the queue** (`queue_dump.rs`) moves the files and then clears the client, as the hand-off does, and not the other way
+  around: a move that fails leaves the download whole. Only a torrent seeding from Shoko's own folder is taken out first. When some
+  files fail, the others are in the dump folder and the download stays in the queue, where it may still be handed to Shoko.
+- **The hold.** A file in the dump folder holds back its episodes in RSS and in searches Sonoko starts. A batch that covers a held
+  episode is not taken. Searches the user starts are not held back. Unsetting the folder drops its list; the holds come back from
+  History (`sentToDump`) when it is set again.
+- **The poll** takes a download's hand-off lock and reads it again before it acts, since it may have left the queue after the client
+  was asked.
+
 ## Colour themes
 
 `ui/scripts/build-themes.py` holds 51 palettes (background, sidebar, card, border, text, muted text, accent; optionally

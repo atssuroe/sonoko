@@ -70,6 +70,8 @@ jobs:
         run: scripts/live-shoko.sh start "$RUNNER_TEMP/shoko"
       - name: Check
         run: python3 scripts/live_shoko_check.py target/debug/sonoko "$RUNNER_TEMP/sonoko" "$RUNNER_TEMP/shoko/live-shoko.env"
+      - name: Check wrong links and files brought back
+        run: python3 scripts/live_links_check.py target/debug/sonoko "$RUNNER_TEMP/links" "$RUNNER_TEMP/shoko/live-shoko.env"
       - name: Shoko's log
         if: failure()
         run: tail -80 "$RUNNER_TEMP/shoko/shoko.log" "$RUNNER_TEMP/shoko/build.log" || true

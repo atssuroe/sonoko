@@ -284,6 +284,19 @@ function SignalRListener() {
       return;
     }
 
+    // Sonoko: links, and the files outside the library.
+    if (name === 'links' || name === 'duplicates' || name === 'dumpfolder') {
+      const path = name === 'links' ? '/links/suspects' : `/${name}`;
+      queryClient.invalidateQueries({ queryKey: [path] });
+      return;
+    }
+
+    // Sonoko: a change that History can undo.
+    if (name === 'history') {
+      queryClient.invalidateQueries({ queryKey: ['/history'] });
+      return;
+    }
+
     if (name === 'system/task') {
       queryClient.invalidateQueries({ queryKey: ['/system/task'] });
       return;

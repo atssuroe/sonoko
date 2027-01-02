@@ -1,0 +1,58 @@
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  margin: 12px 0;
+
+  select,
+  input {
+    flex: 1 1 200px;
+    min-width: 0;
+    width: auto;
+  }
+}
+
+.episodes {
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  max-height: 400px;
+  list-style: none;
+}
+
+.episode {
+  display: flex;
+  gap: 12px;
+
+  padding: 8px 10px;
+  width: 100%;
+  border-bottom: 1px solid var(--borderColor);
+  text-align: left;
+
+  &:hover {
+    background-color: var(--toolbarMenuItemHoverBackgroundColor);
+  }
+}
+
+.selected {
+  background-color: var(--toolbarMenuItemHoverBackgroundColor);
+  font-weight: 600;
+}
+
+.number {
+  flex: 0 0 48px;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.season {
+  color: var(--inkMuted);
+}
+
+.fileName {
+  word-break: break-word;
+}

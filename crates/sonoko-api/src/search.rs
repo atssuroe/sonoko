@@ -88,6 +88,12 @@ pub(crate) async fn audio_rule(state: &AppState, franchise_id: i64) -> Result<so
     Ok(AudioRule::parse(section["audioLanguage"].as_str().unwrap_or("any")))
 }
 
+/// The terms and groups that mean English audio, from the indexer settings.
+pub(crate) fn dub_signs(indexer: &Value) -> (Vec<String>, Vec<String>) {
+    let strings = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    (strings(&indexer["dubTerms"]), strings(&indexer["dubGroups"]))
+}
+
 /// How many release groups one search learns about, and how many files of each it reads.
 const LEARN_GROUPS: usize = 10;
 const FILES_PER_GROUP: i64 = 3;
@@ -871,9 +877,11 @@ pub struct Searched {
 }
 
 /// Runs a search: queries Prowlarr and Anime Tosho (or the cache) and decides on every result.
-pub async fn search(state: &AppState, scope: Scope, automatic: bool) -> Result<Searched, ApiError> {
+/// Episodes `held` back are not searched for.
+pub async fn search(state: &AppState, scope: Scope, automatic: bool, held: &HashSet<i64>) -> Result<Searched, ApiError> {
     let mut loaded = load(state, automatic).await?;
-    let wanted = wanted(&loaded, &scope, automatic);
+    let mut wanted = wanted(&loaded, &scope, automatic);
+    wanted.retain(|eid| !held.contains(eid));
     let whole_entry = matches!(scope, Scope::Entry { .. });
     let episodes_only = matches!(scope, Scope::Episodes(_));
     let mut queries = queries_for(&loaded, &wanted, whole_entry);
@@ -1019,7 +1027,7 @@ pub async fn list(State(state): State<AppState>, Query(query): Query<ReleaseQuer
     } else {
         return Err(ApiError::bad_request("give episodeId, or seriesId with seasonNumber"));
     };
-    let searched = search(&state, scope, false).await?;
+    let searched = search(&state, scope, false, &HashSet::new()).await?;
     let wanted: HashSet<i64> = searched.wanted.iter().copied().collect();
     Ok(Json(searched.decisions.iter().map(|decision| release_resource(&searched.loaded, decision, &wanted)).collect()))
 }
@@ -1152,6 +1160,24 @@ fn release_resource(loaded: &Loaded, decision: &Decision, wanted: &HashSet<i64>)
 
 // ── Automatic search ────────────────────────────────────────────────────────
 
+/// The episodes automatic search leaves alone: a download of theirs is in the dump folder.
+pub(crate) async fn held(state: &AppState) -> Result<HashSet<i64>, JobError> {
+    state.store.held_episodes().await.map_err(|error| JobError::Retry(error.to_string()))
+}
+
+/// Refuses the releases that hold an episode automatic search leaves alone, batches too.
+pub(crate) fn hold_back(decisions: &mut [Decision], held: &HashSet<i64>) {
+    for decision in decisions {
+        if decision.mapping.as_ref().is_some_and(|mapping| mapping.eids.iter().any(|eid| held.contains(eid))) {
+            decision.rejections.push(Rejection {
+                code: "setAside",
+                reason: "A download of its episode is set aside in the dump folder (Activity > Dump Folder)".into(),
+                kind: RejectionType::Permanent,
+            });
+        }
+    }
+}
+
 /// Whether a release may be taken now: it covers wanted episodes nothing taken covers, and overlaps nothing taken.
 fn takes(decision: &Decision, wanted: &HashSet<i64>, covered: &HashSet<i64>) -> bool {
     let Some(mapping) = decision.mapping.as_ref().filter(|_| decision.approved()) else { return false };
@@ -1196,8 +1222,12 @@ fn quoted(queries: &[String]) -> String {
 }
 
 /// Runs an automatic search job and records what it would grab.
-pub async fn run_automatic(state: &AppState, scope: Scope) -> JobResult {
-    let searched = search(state, scope, true).await.map_err(|error| JobError::Fail(error.message()))?;
+/// Episodes whose download the user set aside in the dump folder are left alone, unless `held_too`: the user asked for
+/// these very episodes.
+pub async fn run_automatic(state: &AppState, scope: Scope, held_too: bool) -> JobResult {
+    let held = if held_too { HashSet::new() } else { held(state).await? };
+    let mut searched = search(state, scope, true, &held).await.map_err(|error| JobError::Fail(error.message()))?;
+    hold_back(&mut searched.decisions, &held);
     if searched.wanted.is_empty() {
         return Ok("No monitored missing episodes to search for".into());
     }
@@ -1265,7 +1295,9 @@ pub fn register(state: &AppState) {
             let state = job_state.clone();
             async move {
                 let scope = command_scope(&state, name, &context.payload).await?;
-                run_automatic(&state, scope).await
+                // A search of the episode itself was asked for, unless a failed or deleted file set it off.
+                let asked = name == "EpisodeSearch" && context.payload["trigger"].is_null();
+                run_automatic(&state, scope, asked).await
             }
         });
     }

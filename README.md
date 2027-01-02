@@ -110,6 +110,7 @@ Usenet downloads through SABnzbd are always moved.
 - **Duplicates** lists episodes you have twice and marks the best copy.
 - Keep, delete, or move files to a check folder, one at a time, all at once, or automatically. The only copy of an episode
   is never moved as a duplicate.
+- **Wrong Links** finds files Shoko linked to the wrong episode, and **Dump Folder** brings back files you set aside. Both can be undone.
 
 ### Artwork and collections in Jellyfin
 

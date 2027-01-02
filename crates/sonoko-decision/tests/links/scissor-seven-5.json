@@ -1,0 +1,39 @@
+{
+ "about": "Ten episodes, each with its REPACK",
+ "aid": 18904,
+ "episodes": [
+  {"number": 1, "titles": ["Episode 1"]},
+  {"number": 2, "titles": ["Episode 2"]},
+  {"number": 3, "titles": ["Episode 3"]},
+  {"number": 4, "titles": ["Episode 4"]},
+  {"number": 5, "titles": ["Episode 5"]},
+  {"number": 6, "titles": ["Episode 6"]},
+  {"number": 7, "titles": ["Episode 7"]},
+  {"number": 8, "titles": ["Episode 8"]},
+  {"number": 9, "titles": ["Episode 9"]},
+  {"number": 10, "titles": ["Episode 10"]}
+ ],
+ "files": [
+  {"id": 1, "name": "Scissor.Seven.S05E01.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 1},
+  {"id": 2, "name": "Scissor.Seven.S05E02.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 2},
+  {"id": 3, "name": "Scissor.Seven.S05E03.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 3},
+  {"id": 4, "name": "Scissor.Seven.S05E04.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 4},
+  {"id": 5, "name": "Scissor.Seven.S05E05.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 5},
+  {"id": 6, "name": "Scissor.Seven.S05E06.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 6},
+  {"id": 7, "name": "Scissor.Seven.S05E07.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 7},
+  {"id": 8, "name": "Scissor.Seven.S05E08.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 8},
+  {"id": 9, "name": "Scissor.Seven.S05E09.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 9},
+  {"id": 10, "name": "Scissor.Seven.S05E10.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 10},
+  {"id": 101, "name": "Scissor.Seven.S05E01.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 1},
+  {"id": 102, "name": "Scissor.Seven.S05E02.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 2},
+  {"id": 103, "name": "Scissor.Seven.S05E03.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 3},
+  {"id": 104, "name": "Scissor.Seven.S05E04.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 4},
+  {"id": 105, "name": "Scissor.Seven.S05E05.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 5},
+  {"id": 106, "name": "Scissor.Seven.S05E06.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 6},
+  {"id": 107, "name": "Scissor.Seven.S05E07.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 7},
+  {"id": 108, "name": "Scissor.Seven.S05E08.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 8},
+  {"id": 109, "name": "Scissor.Seven.S05E09.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 9},
+  {"id": 110, "name": "Scissor.Seven.S05E10.REPACK.1080p.NF.WEB-DL.mkv", "folder": "Season", "episode": 10}
+ ],
+ "expect": "none"
+}

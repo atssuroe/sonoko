@@ -20,6 +20,7 @@ import { COLUMN_STYLE, ROW_LAYOUT_MIN_WIDTH } from './InteractiveSearchColumns';
 import InteractiveSearchColumnsHeader from './InteractiveSearchColumnsHeader';
 import InteractiveSearchPayload from './InteractiveSearchPayload';
 import InteractiveSearchResult from './InteractiveSearchResult';
+import OnDisk from './OnDisk';
 import useReleases, {
   FIXED_SORT_DIRECTIONS,
   Release,
@@ -184,6 +185,9 @@ function InteractiveSearch({
 
   return (
     <div ref={measureRef} style={COLUMN_STYLE}>
+      {/* Sonoko: what the dump folder and the duplicates folder have. */}
+      <OnDisk searchPayload={searchPayload} />
+
       {isFetching ? <LoadingIndicator /> : null}
 
       {!isFetching && error ? (

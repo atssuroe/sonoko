@@ -142,6 +142,8 @@ pub fn file_row(file: &File) -> FileRow {
             Some(GroupRow { gid, name: group.name.clone(), short_name: group.short_name.clone() })
         }),
         crc32: file.hash("CRC32").map(str::to_string),
+        ed2k: file.hash("ED2K").map(str::to_uppercase),
+        original_filename: release.and_then(|release| release.original_filename.clone()),
         version: release.and_then(|release| release.version),
         locations: file
             .locations

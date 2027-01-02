@@ -14,6 +14,8 @@ export interface DuplicateFile {
   keep?: boolean;
   /** The same file in another place than the one to keep. */
   copy?: boolean;
+  /** Its link is in doubt: it may hold another episode. */
+  suspect?: boolean;
 }
 
 export interface DuplicateEpisode {
@@ -21,6 +23,8 @@ export interface DuplicateEpisode {
   seriesId?: number;
   aid?: number;
   episodeNumber?: number;
+  /** A file's link is in doubt, so none of these files can go. */
+  checkLink?: boolean;
   files: DuplicateFile[];
 }
 

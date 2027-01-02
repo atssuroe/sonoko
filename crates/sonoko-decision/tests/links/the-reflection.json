@@ -1,0 +1,33 @@
+{
+ "about": "1x01 and 1x07 on episode 1; episode 7 has no file",
+ "aid": 11745,
+ "episodes": [
+  {"number": 1, "titles": ["Episode 1"]},
+  {"number": 2, "titles": ["Episode 2"]},
+  {"number": 3, "titles": ["Episode 3"]},
+  {"number": 4, "titles": ["Episode 4"]},
+  {"number": 5, "titles": ["Episode 5"]},
+  {"number": 6, "titles": ["Episode 6"]},
+  {"number": 7, "titles": ["Episode 7"]},
+  {"number": 8, "titles": ["Episode 8"]},
+  {"number": 9, "titles": ["Episode 9"]},
+  {"number": 10, "titles": ["Episode 10"]},
+  {"number": 11, "titles": ["Episode 11"]},
+  {"number": 12, "titles": ["Episode 12"]}
+ ],
+ "files": [
+  {"id": 1, "name": "The Reflection - S01E01 (1080p WEB-DL).mkv", "folder": "Season", "episode": 1},
+  {"id": 2, "name": "The Reflection - S01E02 (1080p WEB-DL).mkv", "folder": "Season", "episode": 2},
+  {"id": 3, "name": "The Reflection - S01E03 (1080p WEB-DL).mkv", "folder": "Season", "episode": 3},
+  {"id": 4, "name": "The Reflection - S01E04 (1080p WEB-DL).mkv", "folder": "Season", "episode": 4},
+  {"id": 5, "name": "The Reflection - S01E05 (1080p WEB-DL).mkv", "folder": "Season", "episode": 5},
+  {"id": 6, "name": "The Reflection - S01E06 (1080p WEB-DL).mkv", "folder": "Season", "episode": 6},
+  {"id": 7, "name": "The Reflection - S01E07 (1080p WEB-DL).mkv", "folder": "Season", "episode": 1},
+  {"id": 8, "name": "The Reflection - S01E08 (1080p WEB-DL).mkv", "folder": "Season", "episode": 8},
+  {"id": 9, "name": "The Reflection - S01E09 (1080p WEB-DL).mkv", "folder": "Season", "episode": 9},
+  {"id": 10, "name": "The Reflection - S01E10 (1080p WEB-DL).mkv", "folder": "Season", "episode": 10},
+  {"id": 11, "name": "The Reflection - S01E11 (1080p WEB-DL).mkv", "folder": "Season", "episode": 11},
+  {"id": 12, "name": "The Reflection - S01E12 (1080p WEB-DL).mkv", "folder": "Season", "episode": 12}
+ ],
+ "expect": {"1": ["fits", null], "7": ["mislink", 7]}
+}

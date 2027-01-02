@@ -25,5 +25,7 @@
 .details {
   composes: cell from 'Components/Table/Cells/TableRowCell.module.css';
 
-  width: 30px;
+  /* Sonoko: room for Undo. */
+  width: 60px;
+  white-space: nowrap;
 }

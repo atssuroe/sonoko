@@ -106,7 +106,7 @@ pub(crate) fn safe_name(text: &str) -> String {
 // ── Where the file goes ─────────────────────────────────────────────────────
 
 /// The managed folder and the directory (as Sonoko sees it) a grab goes to, or `None` (needs a target).
-async fn target(
+pub(crate) async fn target(
     state: &AppState,
     grab: &GrabRow,
     maps: &[PathMapRow],
@@ -454,7 +454,7 @@ enum Moved {
 }
 
 /// A grab's item as its client has it now.
-async fn current_item(state: &AppState, grab: &GrabRow) -> Result<Option<sonoko_clients::ClientItem>, ApiError> {
+pub(crate) async fn current_item(state: &AppState, grab: &GrabRow) -> Result<Option<sonoko_clients::ClientItem>, ApiError> {
     let Some(row) = state.store.download_client(grab.client_id).await? else { return Ok(None) };
     let client = crate::grab::client_for(state, &row).await?;
     let items = client.list().await.map_err(|error| ApiError::bad_request(format!("{} did not answer: {error}", row.name)))?;
@@ -547,7 +547,7 @@ pub async fn stop_seeding(state: &AppState, shoko_file_id: i64) {
 /// out of the download). The client deletes it, so Sonoko writes nothing outside a managed folder. If a handed-off
 /// file is somehow still there, the data is kept, except for `copied` ones, which Shoko's folder has whole. A client that
 /// does not answer leaves the torrent in place.
-async fn remove_moved_torrent(state: &AppState, grab: &GrabRow, files: &[PathBuf], copied: &[PathBuf]) -> Result<(), ApiError> {
+pub(crate) async fn remove_moved_torrent(state: &AppState, grab: &GrabRow, files: &[PathBuf], copied: &[PathBuf]) -> Result<(), ApiError> {
     let (Some(item), Some(row)) = (grab.client_item_id.as_deref(), state.store.download_client(grab.client_id).await?) else {
         return Ok(());
     };
@@ -834,6 +834,10 @@ async fn remove_replaced(state: &AppState, grab: &GrabRow, keep: &[i64]) {
     let Some(shoko) = state.shoko.client() else { return };
     let Ok(locations) = state.store.locations_for_episodes(&grab.eids).await else { return };
     for (file, location) in locations.into_iter().filter(|(file, _)| !keep.contains(file)) {
+        if let Err(error) = crate::links::guard(state, file).await {
+            tracing::warn!(reason = error.message(), file, "a replaced file stays");
+            continue;
+        }
         stop_seeding(state, file).await;
         match shoko.delete_file_location(location).await {
             Ok(()) => {

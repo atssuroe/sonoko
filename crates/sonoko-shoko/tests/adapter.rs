@@ -549,3 +549,69 @@ async fn whether_shoko_renames_or_moves_on_import() {
     let client = client(&server, ShokoAuth::ApiKey("key".into()));
     assert_eq!(client.relocates_on_import().await.unwrap(), (true, false));
 }
+
+/// Release records are read whole and sent back whole; a file without one answers 204, a file Shoko lacks 404.
+#[tokio::test]
+async fn reads_saves_and_removes_a_files_release_record() {
+    use wiremock::matchers::body_json;
+    let server = MockServer::start().await;
+    let route = "/api/v3/ReleaseInfo/File/502";
+    let record = json("release-info-file-502.json");
+    let saved = json("release-info-file-502-saved.json");
+    for (at, answer) in [
+        (route, ResponseTemplate::new(200).set_body_json(record.clone())),
+        ("/api/v3/ReleaseInfo/File/503", ResponseTemplate::new(204)),
+        ("/api/v3/User/Current", ResponseTemplate::new(200).set_body_json(json("user-current.json"))),
+    ] {
+        Mock::given(method("GET")).and(path(at)).and(header("apikey", "key")).respond_with(answer).mount(&server).await;
+    }
+    let created = ResponseTemplate::new(201).set_body_json(saved.clone());
+    Mock::given(method("POST")).and(path(route)).and(body_json(saved.clone())).respond_with(created).expect(1).mount(&server).await;
+    Mock::given(method("DELETE")).and(path(route)).respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    let forbidden = ResponseTemplate::new(403);
+    Mock::given(method("POST")).and(path("/api/v3/ReleaseInfo/File/503")).respond_with(forbidden).mount(&server).await;
+    let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+    assert_eq!(shoko.release_info(502).await.unwrap(), Some(record));
+    assert_eq!(shoko.release_info(503).await.unwrap(), None);
+    assert!(matches!(shoko.release_info(999).await, Err(ShokoError::Status { status: 404, .. })));
+    shoko.save_release_info(502, &saved).await.unwrap();
+    shoko.delete_release_info(502).await.unwrap();
+    assert!(matches!(shoko.save_release_info(503, &saved).await, Err(ShokoError::Unauthorized { status: 403 })));
+    assert!(shoko.is_admin().await.unwrap());
+}
+
+/// Shoko deletes files by itself only with both settings on.
+#[tokio::test]
+async fn reads_whether_shoko_deletes_redundant_files() {
+    for (on, allowed, deletes) in [(false, false, false), (true, false, false), (false, true, false), (true, true, true)] {
+        let server = MockServer::start().await;
+        let mut settings = json("settings.json");
+        settings["ReleaseComparisonPreferences"]["AutoDeleteOnImport"] = on.into();
+        settings["ReleaseComparisonPreferences"]["AllowDeletion"] = allowed.into();
+        let answer = ResponseTemplate::new(200).set_body_json(settings);
+        Mock::given(method("GET")).and(path("/api/v3/Settings")).respond_with(answer).mount(&server).await;
+        let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+        assert_eq!(shoko.deletes_redundant_files().await.unwrap(), deletes, "{on} {allowed}");
+    }
+}
+
+/// A file is found by the end of its path, and an episode's files by its AniDB ID.
+#[tokio::test]
+async fn finds_files_by_path_and_by_episode() {
+    let server = MockServer::start().await;
+    let end = "Hoshizora Relay/[Kobo] Hoshizora Relay - 01 [1A2B3C4D].mkv";
+    let found = ResponseTemplate::new(200).set_body_json(json("file-path-ends-with.json"));
+    Mock::given(method("GET"))
+        .and(path("/api/v3/File/PathEndsWith"))
+        .and(query_param("path", end))
+        .respond_with(found)
+        .mount(&server)
+        .await;
+    let episode = ResponseTemplate::new(200).set_body_json(json("episode-anidb-90011-episode.json"));
+    Mock::given(method("GET")).and(path("/api/v3/Episode/AniDB/90011/Episode")).respond_with(episode).mount(&server).await;
+    let shoko = client(&server, ShokoAuth::ApiKey("key".into()));
+    let files = shoko.files_at(end).await.unwrap();
+    assert_eq!(files.iter().map(|file| file.id).collect::<Vec<_>>(), [501]);
+    assert!(!shoko.episode_files(90011).await.unwrap().is_empty());
+    assert!(shoko.episode_files(90099).await.unwrap().is_empty(), "an episode Shoko does not have has no files");
+}

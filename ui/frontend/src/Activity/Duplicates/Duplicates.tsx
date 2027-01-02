@@ -1,7 +1,10 @@
 // Sonoko: the Duplicates page. Each episode Shoko holds in two or more files, with the file to keep by quality,
 // version and size marked. Deleting goes through Shoko, one file at a time; moving puts the file in the duplicates
-// folder for checking (automatic only when Settings > Download Clients says so).
+// folder for checking (automatic only when Settings > Download Clients says so). An episode with a file whose link is in
+// doubt keeps all its files until the Wrong Links tab settles it.
 import React, { useCallback, useState } from 'react';
+import { Tab, TabList, TabPanel, Tabs } from 'react-tabs';
+import { useSuspects } from 'Activity/Links/links';
 import MoveAllButton from 'Activity/WrongAudio/MoveAllButton';
 import { useMoveLocation } from 'Activity/WrongAudio/useWrongAudio';
 import { errorText, outcomeText } from 'Activity/WrongAudio/WrongAudio';
@@ -27,6 +30,8 @@ import {
   useDeleteLocation,
   useDuplicates,
 } from './useDuplicates';
+import WrongLinks from './WrongLinks';
+import styles from './Duplicates.module.css';
 
 const COLUMNS: Column[] = [
   { name: 'episode', label: () => translate('Episode'), isVisible: true },
@@ -91,14 +96,21 @@ function FileRow({
           <Label kind={kinds.SUCCESS}>{translate('KeepBest')}</Label>
         ) : null}
         {file.copy ? <Label>{translate('IdenticalCopy')}</Label> : null}
+        {file.suspect ? (
+          <Label kind={kinds.WARNING}>{translate('CheckLink')}</Label>
+        ) : null}
       </TableRowCell>
       <TableRowCell>{formatBytes(file.size)}</TableRowCell>
       <TableRowCell>
         <SpinnerIconButton
           name={icons.MOVE}
-          title={translate('MoveToDuplicatesFolder')}
+          title={
+            episode.checkLink
+              ? translate('CheckLinkFirst')
+              : translate('MoveToDuplicatesFolder')
+          }
           isSpinning={move.isPending}
-          isDisabled={!file.locationId}
+          isDisabled={!file.locationId || episode.checkLink}
           onPress={handleMovePress}
         />
         <ConfirmModal
@@ -112,9 +124,13 @@ function FileRow({
         />
         <SpinnerIconButton
           name={icons.DELETE}
-          title={translate('DeleteThroughShoko')}
+          title={
+            episode.checkLink
+              ? translate('CheckLinkFirst')
+              : translate('DeleteThroughShoko')
+          }
           isSpinning={isPending}
-          isDisabled={!file.locationId}
+          isDisabled={!file.locationId || episode.checkLink}
           onPress={handleDeletePress}
         />
         <ConfirmModal
@@ -131,8 +147,54 @@ function FileRow({
   );
 }
 
-function Duplicates() {
+function InLibrary() {
   const { data, isFetching, isFetched, error } = useDuplicates();
+
+  return (
+    <>
+      {isFetching && !isFetched ? <LoadingIndicator /> : null}
+
+      {error ? (
+        <Alert kind={kinds.DANGER}>{translate('DuplicatesLoadError')}</Alert>
+      ) : null}
+
+      {isFetched && !error && !data?.length ? (
+        <Alert kind={kinds.INFO}>{translate('NoDuplicates')}</Alert>
+      ) : null}
+
+      {data?.length ? (
+        <>
+          <Alert kind={kinds.INFO}>{translate('DuplicatesHelpText')}</Alert>
+          <MoveAllButton
+            commandName="MoveDuplicates"
+            folderSetting="duplicatesFolder"
+            folderLabel={translate('DuplicatesFolder')}
+            hintKey="MoveAllDuplicatesInto"
+            message={translate('MoveAllDuplicatesMessage')}
+          />
+          <Table columns={COLUMNS}>
+            <TableBody>
+              {data.flatMap((episode) =>
+                episode.files.map((file) => (
+                  <FileRow
+                    key={`${episode.eid}-${
+                      file.locationId ?? file.shokoFileId
+                    }`}
+                    episode={episode}
+                    file={file}
+                  />
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function Duplicates() {
+  const { data: suspects } = useSuspects();
 
   return (
     <PageContent title={translate('Duplicates')}>
@@ -142,43 +204,28 @@ function Duplicates() {
           title={translate('Duplicates')}
         />
 
-        {isFetching && !isFetched ? <LoadingIndicator /> : null}
+        <Tabs>
+          <TabList className={styles.tabList}>
+            <Tab className={styles.tab} selectedClassName={styles.selectedTab}>
+              {translate('InLibrary')}
+            </Tab>
+            <Tab className={styles.tab} selectedClassName={styles.selectedTab}>
+              {suspects?.records.length
+                ? translate('WrongLinksCount', {
+                    count: suspects.records.length,
+                  })
+                : translate('WrongLinks')}
+            </Tab>
+          </TabList>
 
-        {error ? (
-          <Alert kind={kinds.DANGER}>{translate('DuplicatesLoadError')}</Alert>
-        ) : null}
+          <TabPanel>
+            <InLibrary />
+          </TabPanel>
 
-        {isFetched && !error && !data?.length ? (
-          <Alert kind={kinds.INFO}>{translate('NoDuplicates')}</Alert>
-        ) : null}
-
-        {data?.length ? (
-          <>
-            <Alert kind={kinds.INFO}>{translate('DuplicatesHelpText')}</Alert>
-            <MoveAllButton
-              commandName="MoveDuplicates"
-              folderSetting="duplicatesFolder"
-              folderLabel={translate('DuplicatesFolder')}
-              hintKey="MoveAllDuplicatesInto"
-              message={translate('MoveAllDuplicatesMessage')}
-            />
-            <Table columns={COLUMNS}>
-              <TableBody>
-                {data.flatMap((episode) =>
-                  episode.files.map((file) => (
-                    <FileRow
-                      key={`${episode.eid}-${
-                        file.locationId ?? file.shokoFileId
-                      }`}
-                      episode={episode}
-                      file={file}
-                    />
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </>
-        ) : null}
+          <TabPanel>
+            <WrongLinks />
+          </TabPanel>
+        </Tabs>
       </PageContentBody>
     </PageContent>
   );
