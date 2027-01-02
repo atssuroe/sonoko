@@ -19,6 +19,10 @@
   not remove files from the download client's folder, it copied the first one, failed with "Permission denied", and started
   over. It now copies each file once, goes on with the rest, and leaves clearing the download to its client.
 - A season's batch named like a movie was taken for the movie by itself. It now needs picking by hand.
+- **Activity > Duplicates** missed files that are in two folders, which Shoko lists. They are listed now, and Move All moves the
+  spare ones. Move Duplicates Automatically leaves them alone.
+- Move All left an extra copy of an episode when AniDB also has that episode as a part of a film. It goes now, when the copy that
+  stays holds that part too.
 - **History** was blank when none of the entries on the page had an episode.
 - **Missing Artwork** put every episode Jellyfin has no show for in one huge row.
 - **System > Status** lists the disk space, which was always empty.

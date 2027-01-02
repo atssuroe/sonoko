@@ -478,6 +478,12 @@ Indexers; the task switch stops the schedule, not the feature. System > Tasks sh
 - **Automatic duplicates.** `duplicate_moves` takes the Duplicates page's "keep best" (quality weight, version,
   size) and moves a file only when it is kept in no episode and every episode it covers is a duplicated one that keeps
   another file, so a batch that alone holds an episode stays.
+- **Parts of episodes.** An episode of a show that AniDB also has as a part of a film is linked to both, the film at less
+  than 100%. That part doesn't keep an extra copy in the library when the file kept in its place holds as much of it. Files that
+  hold only a part of an episode are never the one to keep.
+- **Identical copies.** One Shoko file with several locations is what Shoko's own Duplicate Files page lists. Each
+  location is a row; the one in the folder with the most files is kept. Only Move All moves the others, and only after
+  checking that the kept one is there and is not the same file under another path.
 - **Health.** The AudioLanguage warning names files (not grabs) and points to Activity > Wrong Audio; a CleanupFolder
   warning appears when a configured folder does not exist in the container.
 - **Move All.** The pages' Move All runs the `MoveWrongAudio` or `MoveDuplicates` job (housekeeping lane, one of each

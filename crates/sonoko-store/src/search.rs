@@ -32,6 +32,8 @@ pub struct FileOnDisk {
     pub release_group: Option<String>,
     pub crc32: Option<String>,
     pub version: Option<i64>,
+    /// How much of the episode it holds; less than 100 for a part of it.
+    pub percent: i64,
 }
 
 /// A grab not yet finished.
@@ -155,7 +157,7 @@ impl Store {
     /// Every file Shoko has, once per episode it holds (the first location of each file).
     pub async fn files_on_disk(&self) -> Result<Vec<FileOnDisk>> {
         let rows = sqlx::query(
-            "SELECT lfe.eid, lfe.aid, lf.shoko_file_id, lf.path, lf.size, lf.release_group, lf.crc32, lf.version
+            "SELECT lfe.eid, lfe.aid, lf.shoko_file_id, lf.path, lf.size, lf.release_group, lf.crc32, lf.version, lfe.percent
              FROM local_file_episode lfe
              JOIN local_file lf ON lf.id = (SELECT MIN(id) FROM local_file WHERE shoko_file_id = lfe.shoko_file_id)",
         )
@@ -172,6 +174,7 @@ impl Store {
                 release_group: row.get(5),
                 crc32: row.get(6),
                 version: row.get(7),
+                percent: row.get(8),
             })
             .collect())
     }

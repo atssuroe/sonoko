@@ -1900,6 +1900,58 @@ async fn duplicates_move_out_keeping_the_best_and_every_episode() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The same file in two folders: listed, and Move All leaves the one in the folder that holds the most. The task leaves both.
+#[tokio::test]
+async fn identical_copies_are_listed_and_moved_by_hand_only() {
+    let dir = scratch("copies");
+    let state = state().await;
+    seed(&state, &dir).await;
+    let library = dir.join("library");
+    let (show, season) = (library.join("Kaiju Gakuen"), library.join("Kaiju Gakuen/Season 1"));
+    library_file(&state, 90, &season.join("[A] Kaiju Gakuen - 04 (1080p).mkv"), &[104]).await;
+    for (id, name, eid) in [(91, "[A] Kaiju Gakuen - 05 (1080p).mkv", 105), (92, "[A] Kaiju Gakuen - 06 (1080p).mkv", 106)] {
+        library_file(&state, id, &show.join(name), &[eid]).await;
+        video(&season.join(name), 1);
+        sqlx::query(
+            "INSERT INTO local_file (shoko_file_id, shoko_location_id, managed_folder_id, relative_path, path, size, synced_at)
+             VALUES (?, ?, 1, '', ?, 1048576, '')",
+        )
+        .bind(id)
+        .bind(id + 100)
+        .bind(season.join(name).display().to_string())
+        .execute(state.store.pool())
+        .await
+        .unwrap();
+    }
+    let shoko = MockServer::start().await;
+    Mock::given(method("DELETE")).respond_with(ResponseTemplate::new(200)).mount(&shoko).await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(404)).mount(&shoko).await;
+    api(&state, "PUT", "/api/v3/config/shoko", Some(json!({ "url": shoko.uri(), "apiKey": "shoko-key" }))).await;
+    let quarantine = dir.join("duplicates");
+    std::fs::create_dir_all(&quarantine).unwrap();
+    set_handoff(&state, json!({ "duplicatesFolder": quarantine.display().to_string(), "moveDuplicates": true })).await;
+
+    let listed = api(&state, "GET", "/api/v3/duplicates", None).await.body;
+    assert_eq!(listed.as_array().unwrap().len(), 2, "{listed}");
+    let files = &listed[0]["files"];
+    assert_eq!((files[0]["locationId"].as_i64(), files[0]["keep"].as_bool()), (Some(191), Some(true)), "{files}");
+    assert_eq!((files[1]["locationId"].as_i64(), files[1]["copy"].as_bool()), (Some(91), Some(true)), "{files}");
+
+    let task = command(&state, json!({ "name": "CheckLibraryFiles" })).await;
+    assert!(task["message"].as_str().unwrap().contains("moved 0 duplicate file(s)"), "{task}");
+    assert!(show.join("[A] Kaiju Gakuen - 05 (1080p).mkv").is_file());
+
+    let done = command(&state, json!({ "name": "MoveDuplicates" })).await;
+    assert_eq!(done["message"], "Moved 2 identical copies", "{done}");
+    for name in ["[A] Kaiju Gakuen - 05 (1080p).mkv", "[A] Kaiju Gakuen - 06 (1080p).mkv"] {
+        assert!(season.join(name).is_file() && !show.join(name).exists());
+        assert!(quarantine.join("Kaiju Gakuen").join(name).is_file());
+    }
+    assert_eq!(api(&state, "GET", "/api/v3/duplicates", None).await.body, json!([]));
+    assert_eq!(command(&state, json!({ "name": "MoveDuplicates" })).await["message"], "Nothing to move");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// In hardlink mode, a library file that is a hardlink of a torrent still in its client is not moved: Shoko removes
 /// the library link, and the client keeps its copy. Once none of the torrent's files is left in Shoko, its download
 /// shows in Activity as orphaned.

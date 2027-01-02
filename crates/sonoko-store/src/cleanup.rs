@@ -140,6 +140,19 @@ impl Store {
             .collect())
     }
 
+    /// Every place of every file, by file.
+    pub async fn all_locations(&self) -> Result<std::collections::HashMap<i64, Vec<LibraryLocation>>> {
+        let rows = sqlx::query("SELECT shoko_file_id, shoko_location_id, path, size FROM local_file ORDER BY shoko_location_id")
+            .fetch_all(self.pool())
+            .await?;
+        let mut all: std::collections::HashMap<i64, Vec<LibraryLocation>> = std::collections::HashMap::new();
+        for row in &rows {
+            let location = LibraryLocation { shoko_file_id: row.get(0), location_id: row.get(1), path: row.get(2), size: row.get(3) };
+            all.entry(location.shoko_file_id).or_default().push(location);
+        }
+        Ok(all)
+    }
+
     /// Forgets a location Sonoko moved out of the library, before Shoko's own event says so.
     pub async fn forget_location(&self, shoko_file_id: i64, location_id: i64) -> Result<()> {
         crate::mirror::delete_location(&mut *self.pool().acquire().await?, shoko_file_id, location_id).await

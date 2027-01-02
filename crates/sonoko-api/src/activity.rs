@@ -668,43 +668,74 @@ pub async fn duplicates(State(state): State<AppState>) -> Result<Json<Vec<Value>
     Ok(Json(duplicate_groups(&state).await?))
 }
 
-/// The duplicated episodes, each with its files best first and the best marked `keep`.
+/// The places of a file that is in several, the one to keep first: in the folder holding the most files,
+/// so a series stays together, then the first folder by name.
+pub(crate) fn places_to_keep(all: &HashMap<i64, Vec<sonoko_store::LibraryLocation>>) -> HashMap<i64, Vec<sonoko_store::LibraryLocation>> {
+    let folder = |path: &str| path.rsplit_once(['/', '\\']).map_or(String::new(), |(folder, _)| folder.to_string());
+    let mut held: HashMap<String, usize> = HashMap::new();
+    for location in all.values().flatten() {
+        *held.entry(folder(&location.path)).or_default() += 1;
+    }
+    let several = all.iter().filter(|(_, places)| places.len() > 1);
+    several
+        .map(|(file, places)| {
+            let mut places = places.clone();
+            places.sort_by_key(|place| {
+                let folder = folder(&place.path);
+                (std::cmp::Reverse(held[&folder]), folder, place.location_id)
+            });
+            (*file, places)
+        })
+        .collect()
+}
+
+/// The duplicated episodes, each with its files best first and the best marked `keep`. A file that is in several places has
+/// a row for each; all but the one to keep are marked `copy`. Files that hold only a part of an episode don't count.
 pub(crate) async fn duplicate_groups(state: &AppState) -> Result<Vec<Value>, ApiError> {
-    let duplicated = state.store.duplicate_episodes().await?;
-    let files = state.store.files_on_disk().await?;
+    let locations = state.store.all_locations().await?;
+    let several = places_to_keep(&locations);
+    let mut files: HashMap<i64, Vec<sonoko_store::FileOnDisk>> = HashMap::new();
+    for file in state.store.files_on_disk().await?.into_iter().filter(|file| file.percent >= 100) {
+        files.entry(file.eid).or_default().push(file);
+    }
+    let mut duplicated: std::collections::BTreeSet<i64> = state.store.duplicate_episodes().await?.into_iter().map(|(eid, _)| eid).collect();
+    duplicated
+        .extend(files.iter().filter(|(_, files)| files.iter().any(|file| several.contains_key(&file.shoko_file_id))).map(|(eid, _)| *eid));
     let episodes: HashMap<i64, sonoko_store::CatalogEpisode> =
         state.store.catalog_episodes().await?.into_iter().map(|episode| (episode.eid, episode)).collect();
-    let locations = state.store.locations_for_episodes(&duplicated.iter().map(|(eid, _)| *eid).collect::<Vec<_>>()).await?;
     let mut out = Vec::new();
-    for (eid, _) in duplicated {
-        let mut rows: BTreeMap<i64, Value> = BTreeMap::new();
-        for file in files.iter().filter(|file| file.eid == eid) {
-            let name = file.path.rsplit(['/', '\\']).next().unwrap_or(&file.path).to_string();
-            let parsed = sonoko_parser::parse_release(&name);
-            let quality = parsed.as_ref().map_or_else(|| sonoko_parser::parse_quality(&name), |parsed| parsed.quality);
-            let location = locations.iter().find(|(id, _)| *id == file.shoko_file_id).map(|(_, location)| *location);
-            rows.insert(
-                file.shoko_file_id,
-                json!({
+    for eid in duplicated {
+        let mut list: Vec<Value> = Vec::new();
+        for file in files.get(&eid).into_iter().flatten() {
+            let Some(places) = several.get(&file.shoko_file_id).or_else(|| locations.get(&file.shoko_file_id)) else { continue };
+            for (at, place) in places.iter().enumerate() {
+                let name = place.path.rsplit(['/', '\\']).next().unwrap_or(&place.path).to_string();
+                let parsed = sonoko_parser::parse_release(&name);
+                let quality = parsed.as_ref().map_or_else(|| sonoko_parser::parse_quality(&name), |parsed| parsed.quality);
+                list.push(json!({
                     "shokoFileId": file.shoko_file_id,
-                    "locationId": location,
-                    "path": file.path,
+                    "locationId": place.location_id,
+                    "path": place.path,
                     "size": file.size,
                     "releaseGroup": file.release_group.clone().or_else(|| parsed.as_ref().and_then(|parsed| parsed.group.clone())),
                     "quality": quality.quality.name(),
                     "qualityId": quality.quality.id(),
                     "version": file.version.unwrap_or_else(|| i64::from(quality.revision.version)),
-                }),
-            );
+                    "copy": at > 0,
+                }));
+            }
         }
-        let mut list: Vec<Value> = rows.into_values().collect();
         // "Keep best by Sonoko score": highest quality, then version, then size.
         list.sort_by_key(|file| {
-            std::cmp::Reverse((
-                sonoko_decision::quality::ladder_step(file["qualityId"].as_i64().unwrap_or(0)).map_or(0, |step| step.weight),
-                file["version"].as_i64().unwrap_or(1),
-                file["size"].as_i64().unwrap_or(0),
-            ))
+            (
+                file["copy"].as_bool(),
+                std::cmp::Reverse((
+                    sonoko_decision::quality::ladder_step(file["qualityId"].as_i64().unwrap_or(0)).map_or(0, |step| step.weight),
+                    file["version"].as_i64().unwrap_or(1),
+                    file["size"].as_i64().unwrap_or(0),
+                )),
+                file["shokoFileId"].as_i64(),
+            )
         });
         if let Some(first) = list.first_mut() {
             first["keep"] = json!(true);
